@@ -17,6 +17,7 @@ import {
   SHIFT_DEFAULT_START_TIME,
   DEFAULT_PERIOD_DURATION_MINUTES,
   recalculateShiftSchedulePeriods,
+  formatTime12h,
   updateIndividualPeriodSlot,
   resetSinglePeriodToSuggested,
   buildDefaultShiftScheduleConfig
@@ -426,7 +427,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                         Period {slot.periodNumber}
                       </span>
                       <span className="text-xs font-semibold text-slate-700">
-                        {slot.startTime} – {slot.endTime}
+                        {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
                         {slot.durationMinutes} min

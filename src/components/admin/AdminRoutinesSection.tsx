@@ -6,6 +6,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { formatTime12h } from '../../data/shiftScheduleUtils';
 import { Modal } from '../common/Modal';
 import {
   AdminCard,
@@ -349,7 +350,7 @@ export const AdminRoutinesSection: React.FC = () => {
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-600">
-                    {routine.department || '—'} · Semester {routine.semester ?? '—'} · {routine.shift || '—'} {routine.section || ''} · {routine.day || '—'} · {routine.startTime || '—'}–{routine.endTime || '—'}
+                    {routine.department || '—'} · Semester {routine.semester ?? '—'} · {routine.shift || '—'} {routine.section || ''} · {routine.day || '—'} · {formatTime12h(routine.startTime || '—')}–{formatTime12h(routine.endTime || '—')}
                   </p>
                   <p className="mt-0.5 text-[11px] text-slate-500">
                     {routine.teacher ? `Teacher: ${routine.teacher}` : ''}
@@ -485,7 +486,7 @@ export const AdminRoutinesSection: React.FC = () => {
       {confirmArchive && (
         <ConfirmDialog
           title="Archive routine"
-          message={`Archive the ${confirmArchive.subject || 'routine'} slot (${confirmArchive.day || ''} ${confirmArchive.startTime || ''}–${confirmArchive.endTime || ''})? It will no longer be shown to students.`}
+          message={`Archive the ${confirmArchive.subject || 'routine'} slot (${confirmArchive.day || ''} ${formatTime12h(confirmArchive.startTime || '')}–${formatTime12h(confirmArchive.endTime || '')})? It will no longer be shown to students.`}
           confirmLabel="Archive"
           busy={saving}
           onConfirm={() => void runAction(confirmArchive, 'archive')}

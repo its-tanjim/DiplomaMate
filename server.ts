@@ -18693,15 +18693,18 @@ app.put('/api/routines/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
     const body = req.body || {};
 
-    const idx = academicStore.routines.findIndex((r) => r.id === id);
-    if (idx === -1) {
+    // PG-first lookup (same helper as the admin PATCH): after a Render
+    // deploy the JSON store resets to the seed while Postgres keeps the
+    // real rows — a JSON-only lookup 404s a published routine that the
+    // captain/teacher can see in the list. Heal PG-only rows into JSON.
+    const existing = await findRoutineForAdminEdit(id);
+    if (!existing) {
       return res.status(404).json({
         success: false,
         error: 'Routine period not found.'
       });
     }
-
-    const existing = academicStore.routines[idx];
+    const idx = academicStore.routines.findIndex((r) => r.id === id);
 
     // 1. Check authorization for the existing routine's group
     const existingAuth = checkRoutinePublishAuthorization(session, {

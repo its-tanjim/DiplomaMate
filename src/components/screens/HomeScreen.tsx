@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { apiFetch } from '../../services/apiClient';
+import { formatTime12h } from '../../data/shiftScheduleUtils';
 import { 
   CalendarDays, 
   FileText, 
@@ -246,7 +247,7 @@ export const HomeScreen: React.FC = () => {
           <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
             <div className="flex items-center gap-1.5 font-medium text-brand-blue">
               <Clock aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>{t('home.todaysNextClass')} · {nextClass.startTime} - {nextClass.endTime}</span>
+              <span>{t('home.todaysNextClass')} · {formatTime12h(nextClass.startTime)} - {formatTime12h(nextClass.endTime)}</span>
             </div>
             <span className="text-slate-400 text-[11px]">{t('home.period')} #{nextClass.periodNumber}</span>
           </div>
