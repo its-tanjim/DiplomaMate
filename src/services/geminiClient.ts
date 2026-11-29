@@ -244,6 +244,165 @@ export async function callGeminiJson<T>(options: GeminiJsonOptions): Promise<Gem
   }
 }
 
+/**
+ * Call Gemini generateContent for free-form TEXT (AI Study Assistant chat).
+ * Same key/model/base URL/timeout handling as the scan client, but no JSON
+ * schema — the model answers in plain text. Never throws for API problems;
+ * returns a typed failure so callers can turn it into a clean 502/503.
+ */
+export const AI_CHAT_NOT_CONFIGURED_MESSAGE =
+  'AI Study Assistant needs GEMINI_API_KEY — add it in Render env (Render Dashboard → diplomamate service → Environment → add GEMINI_API_KEY, copied from Google AI Studio → Get API key).';
+
+export interface GeminiTextOptions {
+  systemInstruction?: string;
+  contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>;
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+}
+
+export type GeminiTextResult =
+  | { ok: true; reply: string }
+  | {
+      ok: false;
+      error: string;
+      errorCode: GeminiErrorCode;
+      status: number;
+      retryable: boolean;
+    };
+
+function mapGeminiChatHttpError(status: number, bodyText: string, model: string): { error: string; status: number; retryable: boolean } {
+  const body = String(bodyText || '').slice(0, 500);
+  const lower = body.toLowerCase();
+  if (status === 400 && (lower.includes('api_key_invalid') || lower.includes('api key not valid') || lower.includes('api-key'))) {
+    return {
+      status: 503,
+      retryable: false,
+      error:
+        'Gemini rejected the API key (API_KEY_INVALID). Check GEMINI_API_KEY on Render — copy a fresh key from Google AI Studio (aistudio.google.com) and save it as an env var.'
+    };
+  }
+  if (status === 401 || status === 403) {
+    return {
+      status: 503,
+      retryable: false,
+      error:
+        'Gemini rejected the request (unauthorized — HTTP ' + status + '). The GEMINI_API_KEY on Render is missing, invalid, or not enabled for the Gemini API. Check the key in Google AI Studio.'
+    };
+  }
+  if (status === 404) {
+    return {
+      status: 503,
+      retryable: false,
+      error:
+        `Gemini model "${model}" was not found (HTTP 404). Google may have retired it — set env GEMINI_MODEL to a current model from https://ai.google.dev/gemini-api/docs/models and redeploy.`
+    };
+  }
+  if (status === 429) {
+    return {
+      status: 503,
+      retryable: true,
+      error: 'Gemini rate limit reached (HTTP 429 — free-tier quota). Please wait a few minutes and try again.'
+    };
+  }
+  if (status >= 500) {
+    return {
+      status: 503,
+      retryable: true,
+      error: `Gemini service is temporarily unavailable (HTTP ${status}). Please try again in a minute.`
+    };
+  }
+  return {
+    status: 503,
+    retryable: false,
+    error: `Gemini request failed (HTTP ${status}${body ? ': ' + body : ''}). Please try again.`
+  };
+}
+
+export async function callGeminiText(options: GeminiTextOptions): Promise<GeminiTextResult> {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: AI_CHAT_NOT_CONFIGURED_MESSAGE,
+      errorCode: 'AI_SERVICE_UNAVAILABLE',
+      status: 503,
+      retryable: false
+    };
+  }
+  const model = getGeminiModel();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs ?? GEMINI_TIMEOUT_MS);
+  try {
+    const body: Record<string, unknown> = {
+      contents: options.contents,
+      generationConfig: {
+        temperature: 0.7,
+        maxOutputTokens: options.maxOutputTokens ?? 1024
+      }
+    };
+    if (options.systemInstruction) {
+      body.systemInstruction = { parts: [{ text: options.systemInstruction }] };
+    }
+    const res = await fetch(
+      `${GEMINI_API_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      }
+    );
+
+    const bodyText = await res.text();
+    if (!res.ok) {
+      const mapped = mapGeminiChatHttpError(res.status, bodyText, model);
+      return { ok: false, error: mapped.error, errorCode: 'AI_SERVICE_UNAVAILABLE', status: mapped.status, retryable: mapped.retryable };
+    }
+
+    let parsed: any = null;
+    try {
+      parsed = JSON.parse(bodyText);
+    } catch {
+      return {
+        ok: false,
+        error: 'Gemini returned a response that is not valid JSON. Please try again.',
+        errorCode: 'AI_INVALID_RESPONSE',
+        status: 502,
+        retryable: true
+      };
+    }
+    const textPart = parsed?.candidates?.[0]?.content?.parts?.find((p: any) => typeof p?.text === 'string')?.text;
+    const reply = typeof textPart === 'string' ? textPart.trim() : '';
+    if (!reply) {
+      const finishReason = parsed?.candidates?.[0]?.finishReason || 'unknown';
+      return {
+        ok: false,
+        error: `Gemini returned an empty answer (finishReason: ${finishReason}). Please rephrase your question and try again.`,
+        errorCode: 'AI_INVALID_RESPONSE',
+        status: 502,
+        retryable: true
+      };
+    }
+    return { ok: true, reply };
+  } catch (err: any) {
+    const isTimeout = err?.name === 'AbortError';
+    return {
+      ok: false,
+      error: isTimeout
+        ? 'Gemini took too long to answer (60 seconds). Please try a shorter question.'
+        : `Could not reach the Gemini API (${err?.message || 'network error'}). Check the server network and try again.`,
+      errorCode: 'AI_SERVICE_UNAVAILABLE',
+      status: 503,
+      retryable: true
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 // ============================================================================
 // Shared validation helpers
 // ============================================================================

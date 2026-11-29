@@ -22,6 +22,7 @@ import { TeacherProfileSetupScreen } from './components/screens/TeacherProfileSe
 import { BTEBResultsScreen } from './components/screens/BTEBResultsScreen';
 import { BookListScreen } from './components/screens/BookListScreen';
 import { CommunityScreen } from './components/screens/CommunityScreen';
+import { AiStudyAssistantScreen } from './components/screens/AiStudyAssistantScreen';
 import { PrivacyPolicyScreen } from './components/screens/PrivacyPolicyScreen';
 import { TermsScreen } from './components/screens/TermsScreen';
 import { DeleteAccountScreen } from './components/screens/DeleteAccountScreen';
@@ -271,6 +272,7 @@ const AppContent: React.FC = () => {
         {activeScreen === 'captain_verification' && <CaptainVerificationScreen />}
         {activeScreen === 'teacher_setup' && <TeacherProfileSetupScreen />}
         {activeScreen === 'bteb_results' && <BTEBResultsScreen />}
+        {activeScreen === 'ai_study' && <AiStudyAssistantScreen />}
       </main>
 
       {/* Fixed Bottom Ergonomic Thumb Navigation */}
