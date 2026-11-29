@@ -45,6 +45,7 @@ import {
   SHIFT_DEFAULT_START_TIME,
   DEFAULT_PERIOD_DURATION_MINUTES,
   addMinutesToTimeString,
+  formatTime12h,
   updateIndividualPeriodSlot
 } from '../../data/shiftScheduleUtils';
 import { prepareFileForDocumentIntelligence } from '../../services/documentIntelligenceService';
@@ -89,6 +90,16 @@ export const ClassRoutineScreen: React.FC = () => {
   const [activeDay, setActiveDay] = useState<WeekDay>('Saturday');
   const [showAddModal, setShowAddModal] = useState(false);
   const [showScheduleConfigModal, setShowScheduleConfigModal] = useState(false);
+
+  // Editing an existing period (draft or published): the id being edited,
+  // or null when the modal is adding a new period.
+  const [editingPeriodId, setEditingPeriodId] = useState<string | null>(null);
+
+  // Teachers (Verified) and verified captains may manage routines — the
+  // same gate as the Add Period / Scan buttons in the header below.
+  const canManageRoutine =
+    isVerifiedCaptain ||
+    (userProfile.accountType === 'teacher' && userProfile.teacherVerificationStatus === 'Verified');
 
   // Routine Upload & OCR state
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -291,6 +302,35 @@ export const ClassRoutineScreen: React.FC = () => {
     .filter(r => r.day === activeDay)
     .sort((a, b) => a.periodNumber - b.periodNumber);
 
+  // Load an existing period (draft or published) into the period form
+  // for editing. Times are preserved as-is (isFormTimeManuallyEdited)
+  // so picking the period's slot never overwrites them with slot defaults.
+  const handleEditPeriod = (period: RoutinePeriod) => {
+    setEditingPeriodId(period.id);
+    setSelectedPeriodSlotNumber(period.periodNumber);
+    setIsFormTimeManuallyEdited(true);
+    setFormData({
+      day: period.day,
+      periodNumber: period.periodNumber,
+      startTime: period.startTime,
+      endTime: period.endTime,
+      subjectCode: period.subjectCode || '',
+      subjectName: period.subjectName,
+      teacherName: period.teacherName,
+      room: period.room || '',
+      type: period.type || 'Theory',
+      shift: period.shift,
+      section: period.section,
+      publication_status: period.publication_status || 'published'
+    });
+    setShowAddModal(true);
+  };
+
+  const closeAddModal = () => {
+    setEditingPeriodId(null);
+    setShowAddModal(false);
+  };
+
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedPeriodSlotNumber === '' || !formData.periodNumber) {
@@ -299,20 +339,43 @@ export const ClassRoutineScreen: React.FC = () => {
     }
     if (!formData.subjectName.trim() || !formData.teacherName.trim()) return;
 
-    const result = await addRoutinePeriod({
-      ...formData,
-      periodNumber: Number(selectedPeriodSlotNumber),
-      college: userProfile.college,
-      department: routineTechnology,
-      semester: routineSemester,
-      regulation: routineRegulation,
-      shift: selectedShift,
-      section: selectedSection,
-      publication_status: formData.publication_status || 'published'
-    });
+    // Editing an existing period: PUT the changes (same endpoint the
+    // Publish button uses) with the period's own cohort, so the edit can
+    // never drift it into another group. The server re-checks cohort
+    // authorization for the caller's group.
+    if (editingPeriodId) {
+      const editing = routine.find(r => r.id === editingPeriodId);
+      const result = await updateRoutinePeriod(editingPeriodId, {
+        ...formData,
+        periodNumber: Number(selectedPeriodSlotNumber),
+        college: editing?.college,
+        department: editing?.department,
+        semester: editing?.semester,
+        regulation: editing?.regulation,
+        shift: formData.shift,
+        section: formData.section,
+        publication_status: formData.publication_status || 'published'
+      });
+      if (!result.success) {
+        return;
+      }
+      setEditingPeriodId(null);
+    } else {
+      const result = await addRoutinePeriod({
+        ...formData,
+        periodNumber: Number(selectedPeriodSlotNumber),
+        college: userProfile.college,
+        department: routineTechnology,
+        semester: routineSemester,
+        regulation: routineRegulation,
+        shift: selectedShift,
+        section: selectedSection,
+        publication_status: formData.publication_status || 'published'
+      });
 
-    if (!result.success) {
-      return;
+      if (!result.success) {
+        return;
+      }
     }
 
     const defaultStart = activeShiftSchedule.firstPeriodStartTime || SHIFT_DEFAULT_START_TIME[selectedShift];
@@ -553,7 +616,7 @@ export const ClassRoutineScreen: React.FC = () => {
               </button>
             )}
 
-            {isVerifiedCaptain || (userProfile.accountType === 'teacher' && userProfile.teacherVerificationStatus === 'Verified') ? (
+            {canManageRoutine ? (
               <>
                 <button
                   onClick={() => setShowUploadModal(true)}
@@ -583,6 +646,7 @@ export const ClassRoutineScreen: React.FC = () => {
                       shift: selectedShift,
                       section: selectedSection
                     }));
+                    setEditingPeriodId(null);
                     setShowAddModal(true);
                   }}
                   className="bg-brand-blue hover:bg-blue-700 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
@@ -813,8 +877,16 @@ export const ClassRoutineScreen: React.FC = () => {
                   </div>
                 </div>
 
-                {isVerifiedCaptain && (
+                {canManageRoutine && (
                   <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => handleEditPeriod(period)}
+                      className="p-1.5 text-slate-400 hover:text-brand-blue rounded-lg transition-colors cursor-pointer"
+                      aria-label="Edit period"
+                      title="Edit this period"
+                    >
+                      <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
+                    </button>
                     {period.publication_status === 'draft' && (
                       <button
                         onClick={() => updateRoutinePeriod(period.id, { publication_status: 'published' })}
@@ -840,7 +912,7 @@ export const ClassRoutineScreen: React.FC = () => {
               <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-600">
                 <div className="flex items-center gap-1.5">
                   <Clock aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="font-medium text-slate-700">{period.startTime} - {period.endTime}</span>
+                  <span className="font-medium text-slate-700">{formatTime12h(period.startTime)} - {formatTime12h(period.endTime)}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <User aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -968,6 +1040,7 @@ export const ClassRoutineScreen: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setShowUploadModal(false);
+                      setEditingPeriodId(null);
                       setShowAddModal(true);
                     }}
                     className="px-3 py-1 bg-surface border border-red-300 text-red-700 rounded-lg font-semibold text-[11px] cursor-pointer"
@@ -1273,7 +1346,7 @@ export const ClassRoutineScreen: React.FC = () => {
       {/* MANUAL ADD PERIOD MODAL */}
       {showAddModal && (
         <Modal
-          onClose={() => setShowAddModal(false)}
+          onClose={() => closeAddModal()}
           labelledBy="routine-add-period-title"
           panelClassName="bg-surface rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 space-y-3 max-h-[92vh] overflow-y-auto"
           overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
@@ -1281,12 +1354,12 @@ export const ClassRoutineScreen: React.FC = () => {
         >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div>
-                <h3 id="routine-add-period-title" className="font-bold text-sm text-text-primary">Add Class Period</h3>
+                <h3 id="routine-add-period-title" className="font-bold text-sm text-text-primary">{editingPeriodId ? 'Edit Class Period' : 'Add Class Period'}</h3>
                 <p className="text-[11px] text-slate-500">
                   {selectedShift} Shift · 1st Period {activeShiftSchedule.firstPeriodStartTime} ({activeShiftSchedule.defaultDurationMinutes}m default)
                 </p>
               </div>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-400 font-bold p-1" aria-label="Close">✕</button>
+              <button onClick={() => closeAddModal()} className="text-slate-400 font-bold p-1" aria-label="Close">✕</button>
             </div>
 
             <form onSubmit={handleAddSubmit} className="space-y-3 text-xs">
@@ -1339,7 +1412,7 @@ export const ClassRoutineScreen: React.FC = () => {
                   <option value="">-- Select Desired Period --</option>
                   {activeShiftSchedule.periods.map((slot) => (
                     <option key={slot.periodNumber} value={slot.periodNumber}>
-                      Period {slot.periodNumber} ({slot.startTime} - {slot.endTime}) · {slot.durationMinutes}m
+                      Period {slot.periodNumber} ({formatTime12h(slot.startTime)} - {formatTime12h(slot.endTime)}) · {slot.durationMinutes}m
                       {slot.isManuallyEdited ? ' [Custom]' : ''}
                     </option>
                   ))}
@@ -1498,7 +1571,7 @@ export const ClassRoutineScreen: React.FC = () => {
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
+                  onClick={() => closeAddModal()}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold"
                 >
                   Cancel
@@ -1507,7 +1580,7 @@ export const ClassRoutineScreen: React.FC = () => {
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-brand-blue text-white font-semibold shadow-xs"
                 >
-                  {formData.publication_status === 'draft' ? 'Save Draft' : 'Publish Period'}
+                  {editingPeriodId ? 'Save Changes' : formData.publication_status === 'draft' ? 'Save Draft' : 'Publish Period'}
                 </button>
               </div>
             </form>

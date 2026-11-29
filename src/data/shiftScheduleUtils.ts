@@ -64,6 +64,21 @@ export function formatMinutesToTime12h(totalMinutes: number): string {
 }
 
 /**
+ * Formats a stored/display time string as Bangladesh-style 12-hour time
+ * ("13:30" -> "01:30 PM", "00:00" -> "12:00 AM", "12:00" -> "12:00 PM").
+ * Tolerates "HH:MM:SS" and already-12-hour input (returned normalized);
+ * anything that is not a time (e.g. the "—" list fallback) is returned unchanged,
+ * so it is safe to use on display values. Display only — stored values stay 24h.
+ */
+export function formatTime12h(timeStr: string): string {
+  const raw = (timeStr || '').trim();
+  if (!raw) return raw;
+  const cleaned = raw.replace(/^(\d{1,2}:\d{2}):\d{2}(\s*(?:AM|PM))?$/i, '$1$2');
+  if (!/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.test(cleaned)) return raw;
+  return formatMinutesToTime12h(parseTime12hToMinutes(cleaned));
+}
+
+/**
  * Adds a duration in minutes to a 12-hour time string and returns the new 12-hour time string.
  */
 export function addMinutesToTime12h(timeStr: string, minutesToAdd: number, fallbackShift: Shift = 'Morning'): string {
@@ -364,7 +379,7 @@ export function resetSinglePeriodToSuggested(
  * e.g. "Period 1 (08:00 AM - 08:45 AM)"
  */
 export function formatPeriodOptionLabel(slot: PeriodSlotConfig): string {
-  return `Period ${slot.periodNumber} (${slot.startTime} - ${slot.endTime})`;
+  return `Period ${slot.periodNumber} (${formatTime12h(slot.startTime)} - ${formatTime12h(slot.endTime)})`;
 }
 
 /**
