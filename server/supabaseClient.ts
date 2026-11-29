@@ -440,7 +440,8 @@ export interface TeacherRow {
   consent_at: string | null;
   // Added by supabase-audit-batch-v1.0.29.sql; null until that ALTER is
   // run. Guide-teacher flag + the cohort the teacher guides
-  // ({ semester, shift, section }) — written by PUT /api/teachers/profile.
+  // ({ semester, shift } since v1.0.41 — never one section) — written by
+  // PUT /api/teachers/profile and PATCH /api/admin/teachers/:id/scope.
   is_guide_teacher: boolean | null;
   guide_teacher_cohort: unknown | null;
   failed_pin_attempts: number | null;
@@ -483,7 +484,6 @@ export interface TeacherAccount {
   guideTeacherCohort?: {
     semester: number;
     shift: string;
-    section: string;
   };
 }
 
@@ -767,7 +767,10 @@ export function toTeacher(row: TeacherRow): TeacherAccount {
   };
 }
 
-/** Parse the `guide_teacher_cohort` JSONB value ({ semester, shift, section }). */
+/** Parse the `guide_teacher_cohort` JSONB value ({ semester, shift }).
+ * v1.0.41: the cohort is one semester + one shift — never one section.
+ * Rows written before v1.0.41 still carry a `section` key; it is ignored
+ * (the teacher covers both sections of the shift). */
 function parseGuideTeacherCohort(
   value: unknown,
 ): TeacherAccount['guideTeacherCohort'] {
@@ -776,8 +779,7 @@ function parseGuideTeacherCohort(
   const semester = Number(v.semester);
   if (!Number.isInteger(semester) || semester < 1 || semester > 8) return undefined;
   if (v.shift !== 'Morning' && v.shift !== 'Day') return undefined;
-  if (!['A1', 'A2', 'B1', 'B2'].includes(String(v.section))) return undefined;
-  return { semester, shift: String(v.shift), section: String(v.section) };
+  return { semester, shift: String(v.shift) };
 }
 
 export function toCaptain(row: CaptainRow): CaptainRecord {
@@ -1583,7 +1585,7 @@ export interface InsertTeacherInput {
   consentVersion?: string;
   consentAt?: string;
   isGuideTeacher?: boolean;
-  guideTeacherCohort?: { semester: number; shift: string; section: string };
+  guideTeacherCohort?: { semester: number; shift: string };
   failedPinAttempts?: number;
   createdAt?: string;
   adminNotes?: string;

@@ -29,6 +29,7 @@ import {
 import { SearchableCollegeSelect } from '../common/SearchableCollegeSelect';
 import { SearchableDepartmentSelect } from '../common/SearchableDepartmentSelect';
 import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
+import { sectionsForShift, coerceSectionToShift } from '../../utils/cohort';
 
 import { 
   GraduationCap, 
@@ -1285,7 +1286,17 @@ export const WelcomeScreen: React.FC = () => {
                       <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.shift')}</label>
                       <select
                         value={signUpData.shift}
-                        onChange={(e) => setSignUpData({ ...signUpData, shift: e.target.value as Shift })}
+                        onChange={(e) => {
+                          const nextShift = e.target.value as Shift;
+                          setSignUpData({
+                            ...signUpData,
+                            shift: nextShift,
+                            // Section ↔ shift rule (v1.0.41): a section
+                            // belongs to exactly one shift — when the shift
+                            // changes, move the section into the new shift.
+                            section: coerceSectionToShift(signUpData.section || 'A1', nextShift)
+                          });
+                        }}
                         className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                       >
                         <option value="Morning">{t('welcome.shiftMorningShort')}</option>
@@ -1299,10 +1310,9 @@ export const WelcomeScreen: React.FC = () => {
                         onChange={(e) => setSignUpData({ ...signUpData, section: e.target.value as Section })}
                         className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                       >
-                        <option value="A1">A1</option>
-                        <option value="A2">A2</option>
-                        <option value="B1">B1</option>
-                        <option value="B2">B2</option>
+                        {sectionsForShift(signUpData.shift).map(sec => (
+                          <option key={sec} value={sec}>{sec}</option>
+                        ))}
                       </select>
                     </div>
                     <div>

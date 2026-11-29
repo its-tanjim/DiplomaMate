@@ -59,6 +59,7 @@ import { SearchableDepartmentSelect } from '../common/SearchableDepartmentSelect
 import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
 import { TECHNOLOGIES_DIRECTORY } from '../../data/directoryData';
 import { Modal } from '../common/Modal';
+import { sectionsForShift, coerceSectionToShift } from '../../utils/cohort';
 
 const BTEB_CATEGORIES: BtebNoticeCategory[] = [
   'Diploma in Engineering',
@@ -251,6 +252,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
   const [targetSection, setTargetSection] = useState<Section>(
     (userProfile.section as Section) || 'A1'
   );
+
+  // Section ↔ shift rule (v1.0.41): when the target shift changes, move
+  // the target section into the new shift (Morning → A1/B1, Day → A2/B2).
+  const handleTargetShiftChange = (nextShift: Shift) => {
+    setTargetShift(nextShift);
+    setTargetSection(prev => coerceSectionToShift(prev, nextShift));
+  };
 
   const [newAsgData, setNewAsgData] = useState({
     title: '',
@@ -1453,7 +1461,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-text-primary"
               >
                 <option value="ALL">All Sections</option>
-                {(['A1', 'A2', 'B1', 'B2'] as Section[]).map(sec => (
+                {sectionsForShift(userProfile.shift || 'Morning').map(sec => (
                   <option key={sec} value={sec}>
                     Section {sec}
                   </option>
@@ -3865,7 +3873,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       <label className="block font-semibold text-slate-600 mb-1">Shift</label>
                       <select
                         value={targetShift}
-                        onChange={e => setTargetShift(e.target.value as Shift)}
+                        onChange={e => handleTargetShiftChange(e.target.value as Shift)}
                         className="w-full px-2 py-1.5 bg-surface border border-slate-200 rounded-lg font-bold text-text-primary"
                       >
                         <option value="Morning">Morning</option>
@@ -3879,7 +3887,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         onChange={e => setTargetSection(e.target.value as Section)}
                         className="w-full px-2 py-1.5 bg-surface border border-slate-200 rounded-lg font-bold text-text-primary"
                       >
-                        {(['A1', 'A2', 'B1', 'B2'] as Section[]).map(sec => (
+                        {sectionsForShift(targetShift).map(sec => (
                           <option key={sec} value={sec}>
                             Section {sec}
                           </option>
@@ -4152,7 +4160,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       <label className="block font-semibold text-slate-600 mb-1">Shift</label>
                       <select
                         value={targetShift}
-                        onChange={e => setTargetShift(e.target.value as Shift)}
+                        onChange={e => handleTargetShiftChange(e.target.value as Shift)}
                         className="w-full px-2 py-1.5 bg-surface border border-slate-200 rounded-lg font-bold text-text-primary"
                       >
                         <option value="Morning">Morning</option>
@@ -4166,7 +4174,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         onChange={e => setTargetSection(e.target.value as Section)}
                         className="w-full px-2 py-1.5 bg-surface border border-slate-200 rounded-lg font-bold text-text-primary"
                       >
-                        {(['A1', 'A2', 'B1', 'B2'] as Section[]).map(sec => (
+                        {sectionsForShift(targetShift).map(sec => (
                           <option key={sec} value={sec}>
                             Section {sec}
                           </option>

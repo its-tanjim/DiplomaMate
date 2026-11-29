@@ -1266,16 +1266,16 @@ export interface ServerTeacher {
   createdAt: string;
   adminNotes?: string;
   isRegisteredAccount?: boolean;
-  // Guide-teacher flag + cohort (audit batch v1.0.29, B7). Sent by the
-  // client setup form (TeacherProfileSetupScreen) and persisted by
-  // PUT /api/teachers/profile. NOTE: the flag persists only — it gates
-  // nothing server-side today. The teacher-approve cohort check still
-  // uses semestersTaught/shift, not the guide cohort.
+  // Guide-teacher flag + cohort (audit batch v1.0.29, B7; section
+  // removed v1.0.41). A guide teacher is ONE semester + ONE shift —
+  // never one section: they cover both sections of that semester+shift
+  // (e.g. 4th sem Morning → A1 and B1) and captain applications for
+  // both sections go to them. The teacher-approve cohort check uses
+  // semestersTaught/shift, not the guide cohort.
   isGuideTeacher?: boolean;
   guideTeacherCohort?: {
     semester: SemesterNumber;
     shift: Shift;
-    section: Section;
   };
   // Signup consent (compliance audit §5): recorded at registration from
   // the client's consent checkbox. consentAt is the server timestamp, so
@@ -4539,7 +4539,7 @@ app.get('/api/teachers', async (req: Request, res: Response) => {
   if (isSupabaseConfigured()) {
     try {
       // TeacherAccount's guideTeacherCohort is number-typed where
-      // ServerTeacher narrows to SemesterNumber/Shift/Section, so the
+      // ServerTeacher narrows to SemesterNumber/Shift, so the
       // cast is structural — the directory only reads display fields.
       teachers = (await listTeachers()) as unknown as ServerTeacher[];
     } catch (err) {
@@ -4610,7 +4610,11 @@ app.post('/api/teachers/verify', requireSystemAdmin, async (req: Request, res: R
 /**
  * 5B. ADMIN SET TEACHER TAUGHT SCOPE (Founder-only — R1 follow-up)
  * R1 stripped scope fields from the teacher self-service profile, so a
- * teacher's taught scope can now only change here, by the founder.
+ * teacher's taught scope can now only change here, by the founder —
+ * except sectionsTaught and the guide-teacher flag/cohort, which the
+ * teacher may set themselves since v1.0.41 (PUT /api/teachers/profile
+ * validates them against the teacher's own shift). College, department,
+ * semestersTaught and shift still change only here.
  * Validates the scope, applies it to the JSON store, dual-writes to
  * Postgres (warn-and-continue), and audits the change.
  */
@@ -4654,7 +4658,15 @@ app.patch('/api/admin/teachers/:id/scope', requireSystemAdmin, async (req: Reque
       if (!Array.isArray(body.sectionsTaught) || body.sectionsTaught.some(s => typeof s !== 'string' || !s.trim())) {
         return res.status(400).json({ success: false, error: 'sectionsTaught must be an array of section names.' });
       }
-      scopePatch.sectionsTaught = (body.sectionsTaught as string[]).map(s => s.trim());
+      const cleanSections = (body.sectionsTaught as string[]).map(s => s.trim());
+      // v1.0.41: sections must belong to the teacher's shift (the shift
+      // in this same patch wins when one is provided).
+      const effectiveShift = scopePatch.shift || teacher.shift;
+      const outOfShift = cleanSections.filter(s => !ALL_SECTIONS.includes(s) || !isSectionInShift(s, effectiveShift));
+      if (outOfShift.length > 0) {
+        return res.status(400).json({ success: false, error: `Sections ${outOfShift.join(', ')} do not belong to the ${effectiveShift} shift.` });
+      }
+      scopePatch.sectionsTaught = [...new Set(cleanSections)];
       pgPatch.sections_taught = [...scopePatch.sectionsTaught];
     }
     if (body.isGuideTeacher !== undefined) {
@@ -4671,10 +4683,13 @@ app.patch('/api/admin/teachers/:id/scope', requireSystemAdmin, async (req: Reque
       } else if (body.guideTeacherCohort && typeof body.guideTeacherCohort === 'object') {
         const cohort = body.guideTeacherCohort as Record<string, unknown>;
         const semester = Number(cohort.semester);
-        if (!Number.isInteger(semester) || semester < 1 || semester > 8 || !['Morning', 'Day', 'Both'].includes(String(cohort.shift)) || typeof cohort.section !== 'string' || !cohort.section.trim()) {
-          return res.status(400).json({ success: false, error: 'guideTeacherCohort must be { semester 1-8, shift, section } or null.' });
+        // v1.0.41: guide-teacher cohort is ONE semester + ONE shift —
+        // never one section. A `section` key sent by an old client is
+        // ignored (the teacher covers both sections of the shift).
+        if (!Number.isInteger(semester) || semester < 1 || semester > 8 || !['Morning', 'Day', 'Both'].includes(String(cohort.shift))) {
+          return res.status(400).json({ success: false, error: 'guideTeacherCohort must be { semester 1-8, shift } or null.' });
         }
-        scopePatch.guideTeacherCohort = { semester, shift: String(cohort.shift), section: String(cohort.section).trim() } as ServerTeacher['guideTeacherCohort'];
+        scopePatch.guideTeacherCohort = { semester, shift: String(cohort.shift) } as ServerTeacher['guideTeacherCohort'];
         pgPatch.guide_teacher_cohort = { ...scopePatch.guideTeacherCohort };
       } else {
         return res.status(400).json({ success: false, error: 'guideTeacherCohort must be an object or null.' });
@@ -8334,6 +8349,11 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
   if (!['A1', 'A2', 'B1', 'B2'].includes(section)) {
     return res.status(400).json({ success: false, error: 'A valid section is required.' });
   }
+  // Section ↔ shift rule (v1.0.41): Morning → A1/B1, Day → A2/B2.
+  const shift = body.shift === 'Day' ? 'Day' : 'Morning';
+  if (!isSectionInShift(section, shift)) {
+    return res.status(400).json({ success: false, error: `Section ${section} belongs to the ${shift === 'Morning' ? 'Day' : 'Morning'} shift, not ${shift}.` });
+  }
 
   const existingByRoll = academicStore.students.find(student => student.boardRoll === boardRoll);
   const existingByReg = academicStore.students.find(student => student.regNumber === regNumber);
@@ -8409,7 +8429,7 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
     college: college.name,
     department: department.name,
     semester,
-    shift: body.shift === 'Day' ? 'Day' : 'Morning',
+    shift,
     section: section as EnrolledStudent['section'],
     phone: String(body.phone || '').trim(),
     accountType: role,
@@ -9215,6 +9235,17 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
       if (isApprovedCaptain || hasPendingCaptainApplication) {
         return res.status(409).json({ success: false, error: 'Captains cannot change their section/shift — contact the admin.' });
       }
+      // Section ↔ shift rule (v1.0.41): a NEW section/shift selection
+      // must pair up (Morning → A1/B1, Day → A2/B2). A stored legacy
+      // mismatch is grandfathered — it only blocks when the section or
+      // shift itself is being changed.
+      if (shiftChanged || sectionChanged) {
+        const finalShift = newShift ?? student.shift;
+        const finalSection = newSection ?? student.section;
+        if (!isSectionInShift(finalSection, finalShift)) {
+          return res.status(400).json({ success: false, error: `Section ${finalSection} belongs to the ${finalShift === 'Morning' ? 'Day' : 'Morning'} shift, not ${finalShift}.` });
+        }
+      }
       const resolved = resolveExplicitAcademicGroupInput({
         college: student.college,
         department: student.department,
@@ -9713,6 +9744,41 @@ app.post('/api/admin/deletion-requests/:id/reject', requireSystemAdmin, (req: Re
 /**
  * Helper: Check whether an authenticated teacher is verified and authorized to manage a specific class cohort.
  */
+// ---------------------------------------------------------------------------
+// Section ↔ shift rule (v1.0.41, user-confirmed 2026-11-29):
+// Morning shift = sections A1 + B1 only; Day shift = sections A2 + B2
+// only. Every department, every semester. A section belongs to exactly
+// one shift, so Morning + A2 (or Day + A1) is an invalid combination.
+// ---------------------------------------------------------------------------
+const SECTIONS_BY_SHIFT: Record<string, string[]> = {
+  Morning: ['A1', 'B1'],
+  Day: ['A2', 'B2']
+};
+const ALL_SECTIONS = ['A1', 'B1', 'A2', 'B2'];
+function sectionsForShift(shift: string | undefined | null): string[] {
+  if (shift === 'Day') return [...SECTIONS_BY_SHIFT.Day];
+  if (shift === 'Morning') return [...SECTIONS_BY_SHIFT.Morning];
+  return [...ALL_SECTIONS];
+}
+function isSectionInShift(section: string, shift: string | undefined | null): boolean {
+  if (!shift || shift === 'Both') return ALL_SECTIONS.includes(section);
+  return sectionsForShift(shift).includes(section);
+}
+/**
+ * Parse a section query/body value into a list: a single section, or a
+ * comma-separated list for the both-sections view (GET /api/roster).
+ * Returns [] when nothing valid is present.
+ */
+function parseSectionList(value: unknown): string[] {
+  if (typeof value !== 'string' || !value.trim()) return [];
+  const seen = new Set<string>();
+  for (const part of value.split(',')) {
+    const sec = part.trim();
+    if (sec && ALL_SECTIONS.includes(sec)) seen.add(sec);
+  }
+  return [...seen];
+}
+
 function checkTeacherCohortAuthorization(
   session: ServerSession | null,
   target: {
@@ -9800,6 +9866,51 @@ function checkTeacherCohortAuthorization(
       status: 403,
       error: `Forbidden (Shift Scope): You are assigned to ${teacher.shift} Shift, not ${target.shift} Shift.`
     };
+  }
+
+  // Section scope (v1.0.41): a requested section must belong to the
+  // target shift (Morning → A1/B1, Day → A2/B2) and, when the teacher has
+  // sectionsTaught set, to their taught sections. 'All' means the whole
+  // shift (used by cohort-wide items) and skips the section check.
+  // Teachers who never set sectionsTaught (optional, founder-only before
+  // v1.0.41) are authorized by semester + shift + the shift's sections —
+  // never locked out by the missing field.
+  if (target.section && target.section !== 'All') {
+    const requestedSections = parseSectionList(target.section);
+    if (requestedSections.length === 0) {
+      return {
+        authorized: false,
+        status: 400,
+        error: `Forbidden (Section Scope): "${target.section}" is not a valid section (A1, B1, A2, B2).`
+      };
+    }
+    const effectiveShift =
+      target.shift && target.shift !== 'Both'
+        ? String(target.shift)
+        : teacher.shift !== 'Both'
+          ? teacher.shift
+          : null;
+    for (const sec of requestedSections) {
+      if (effectiveShift && !isSectionInShift(sec, effectiveShift)) {
+        const homeShift = sec === 'A2' || sec === 'B2' ? 'Day' : 'Morning';
+        return {
+          authorized: false,
+          status: 403,
+          error: `Forbidden (Section Scope): Section ${sec} belongs to the ${homeShift} shift, not ${effectiveShift}.`
+        };
+      }
+      if (
+        Array.isArray(teacher.sectionsTaught) &&
+        teacher.sectionsTaught.length > 0 &&
+        !teacher.sectionsTaught.includes(sec)
+      ) {
+        return {
+          authorized: false,
+          status: 403,
+          error: `Forbidden (Section Scope): You teach sections [${teacher.sectionsTaught.join(', ')}], not Section ${sec}.`
+        };
+      }
+    }
   }
 
   return { authorized: true, status: 200, teacher };
@@ -9997,18 +10108,17 @@ function getCohortRoster(params: {
  * 10A. UPDATE TEACHER PROFILE ON SERVER (`PUT /api/teachers/profile`)
  *
  * RBAC audit fix (R1): this is a SELF-service endpoint, so it accepts
- * only clearly non-scope fields — name, phone, designation and
- * teachingSubjects. The taught scope (college, department,
- * semestersTaught, shift, sectionsTaught, isGuideTeacher,
- * guideTeacherCohort) is set at registration; there is currently no
- * scope-change endpoint at all (the admin verify flow,
- * `POST /api/teachers/verify`, only flips verificationStatus), so a
- * scope correction needs a direct store edit by the admin until a
- * dedicated admin scope endpoint exists. A teacher must never be able
- * to widen their own cohort access, because the taught scope gates the
- * roster, attendance, routines, notes, assignments, announcements and
- * captain approvals. Scope fields sent here are silently ignored
- * (never persisted, never dual-written).
+ * only clearly non-scope fields — name, phone, designation,
+ * teachingSubjects — plus, since v1.0.41, sectionsTaught,
+ * isGuideTeacher and guideTeacherCohort. The taught scope (college,
+ * department, semestersTaught, shift) is still set at registration and
+ * can only change via the founder-only admin scope endpoint. The
+ * v1.0.41 relaxation is safe: sectionsTaught is validated against the
+ * teacher's OWN shift (Morning → A1/B1 only), so a teacher can never
+ * widen their access to the other shift's sections, and the guide
+ * cohort gates nothing server-side (teacher-approve checks
+ * semestersTaught + shift). Scope fields sent here that fail validation
+ * are rejected with 400 (never silently ignored).
  */
 app.put('/api/teachers/profile', async (req: Request, res: Response) => {
   try {
@@ -10029,7 +10139,10 @@ app.put('/api/teachers/profile', async (req: Request, res: Response) => {
       name,
       designation,
       teachingSubjects,
-      phone
+      phone,
+      sectionsTaught,
+      isGuideTeacher,
+      guideTeacherCohort
     } = req.body;
 
     if (name) teacher.name = String(name).trim();
@@ -10042,6 +10155,49 @@ app.put('/api/teachers/profile', async (req: Request, res: Response) => {
       teacher.teachingSubjects = teachingSubjects.map(String);
     }
 
+    // v1.0.41: the teacher may set the sections they teach — but only
+    // inside their OWN shift (Morning → A1/B1, Day → A2/B2, Both → any
+    // of the 4). Anything outside their shift is a 400, never a silent
+    // widening of cohort access.
+    if (sectionsTaught !== undefined) {
+      if (
+        !Array.isArray(sectionsTaught) ||
+        sectionsTaught.length === 0 ||
+        sectionsTaught.some(s => typeof s !== 'string' || !ALL_SECTIONS.includes(s.trim()))
+      ) {
+        return res.status(400).json({ success: false, error: 'sectionsTaught must be a non-empty array of sections (A1, B1, A2, B2).' });
+      }
+      const cleanSections = (sectionsTaught as string[]).map(s => s.trim());
+      const outOfShift = cleanSections.filter(s => !isSectionInShift(s, teacher.shift));
+      if (outOfShift.length > 0) {
+        return res.status(400).json({ success: false, error: `Sections ${outOfShift.join(', ')} do not belong to your ${teacher.shift} shift.` });
+      }
+      teacher.sectionsTaught = [...new Set(cleanSections)] as Section[];
+    }
+
+    // v1.0.41: guide-teacher cohort is ONE semester + ONE shift — never
+    // one section. A `section` key sent by an old client is ignored.
+    if (isGuideTeacher !== undefined) {
+      if (typeof isGuideTeacher !== 'boolean') {
+        return res.status(400).json({ success: false, error: 'isGuideTeacher must be a boolean.' });
+      }
+      teacher.isGuideTeacher = isGuideTeacher;
+    }
+    if (guideTeacherCohort !== undefined) {
+      if (guideTeacherCohort === null) {
+        teacher.guideTeacherCohort = undefined;
+      } else if (guideTeacherCohort && typeof guideTeacherCohort === 'object') {
+        const cohort = guideTeacherCohort as Record<string, unknown>;
+        const semester = Number(cohort.semester);
+        if (!Number.isInteger(semester) || semester < 1 || semester > 8 || !['Morning', 'Day'].includes(String(cohort.shift))) {
+          return res.status(400).json({ success: false, error: 'guideTeacherCohort must be { semester 1-8, shift } or null.' });
+        }
+        teacher.guideTeacherCohort = { semester, shift: String(cohort.shift) } as ServerTeacher['guideTeacherCohort'];
+      } else {
+        return res.status(400).json({ success: false, error: 'guideTeacherCohort must be an object or null.' });
+      }
+    }
+
     saveAcademicStore(academicStore);
 
     // Supabase dual-write for the fields this endpoint owns.
@@ -10050,6 +10206,9 @@ app.put('/api/teachers/profile', async (req: Request, res: Response) => {
     if (designation) teacherPatch.designation = teacher.designation;
     if (Array.isArray(teachingSubjects) && teachingSubjects.length > 0) teacherPatch.teaching_subjects = teacher.teachingSubjects;
     if (typeof phone === 'string' && phone.trim()) teacherPatch.phone = teacher.phone;
+    if (sectionsTaught !== undefined) teacherPatch.sections_taught = [...(teacher.sectionsTaught || [])];
+    if (isGuideTeacher !== undefined) teacherPatch.is_guide_teacher = teacher.isGuideTeacher ?? null;
+    if (guideTeacherCohort !== undefined) teacherPatch.guide_teacher_cohort = teacher.guideTeacherCohort ? { ...teacher.guideTeacherCohort } : null;
     if (Object.keys(teacherPatch).length > 0) {
       await persistTeacherProfileToSupabase(teacher.id, teacherPatch, 'TeacherProfileUpdate');
     }
@@ -10079,6 +10238,10 @@ app.get('/api/roster', async (req: Request, res: Response) => {
     const semester = Number(req.query.semester) || 6;
     const shift = String(req.query.shift || 'Morning').trim();
     const section = String(req.query.section || 'A1').trim();
+    // Both-sections view (v1.0.41): `section` may be comma-separated
+    // (e.g. A1,B1). The authorization check validates every section.
+    const sections = parseSectionList(section);
+    const effectiveSections = sections.length > 0 ? sections : ['A1'];
 
     if (!session || (session.role !== 'teacher' && session.role !== 'system_admin')) {
       return res.status(403).json({
@@ -10093,7 +10256,7 @@ app.get('/api/roster', async (req: Request, res: Response) => {
         department,
         semester,
         shift,
-        section
+        section: effectiveSections.join(',')
       });
       if (!authCheck.authorized) {
         return res.status(authCheck.status).json({
@@ -10111,25 +10274,37 @@ app.get('/api/roster', async (req: Request, res: Response) => {
     // JSON store below — the route never crashes for a DB error, and the
     // response shape is identical.
     let roster: EnrolledStudent[];
+    const sortMergedRoster = (rows: EnrolledStudent[]): EnrolledStudent[] =>
+      rows.sort((a, b) => {
+        if (a.section !== b.section) return a.section.localeCompare(b.section);
+        const crA = parseInt(a.classRoll, 10) || 999;
+        const crB = parseInt(b.classRoll, 10) || 999;
+        if (crA !== crB) return crA - crB;
+        return a.boardRoll.localeCompare(b.boardRoll);
+      });
     if (isSupabaseConfigured()) {
       try {
-        const cohortRows = await listStudentsByCohort({
-          // D4: canonical ids narrow the SQL slice null-inclusively
-          // (legacy NULL-id rows are kept); filterStudentsByCohort()
-          // below stays the authority on membership.
-          collegeId: normalizeCollege(college).id,
-          departmentId: normalizeTechnology(department).id,
-          semester,
-          shift: shift === 'Day' ? 'Day' : 'Morning',
-          section: section || 'A1'
-        });
-        roster = filterStudentsByCohort(cohortRows, { college, department, semester, shift, section });
+        const merged: EnrolledStudent[] = [];
+        for (const sec of effectiveSections) {
+          const cohortRows = await listStudentsByCohort({
+            // D4: canonical ids narrow the SQL slice null-inclusively
+            // (legacy NULL-id rows are kept); filterStudentsByCohort()
+            // below stays the authority on membership.
+            collegeId: normalizeCollege(college).id,
+            departmentId: normalizeTechnology(department).id,
+            semester,
+            shift: shift === 'Day' ? 'Day' : 'Morning',
+            section: sec
+          });
+          merged.push(...filterStudentsByCohort(cohortRows, { college, department, semester, shift, section: sec }));
+        }
+        roster = sortMergedRoster(merged);
       } catch (err) {
         console.warn('[Roster] Supabase read failed, falling back to JSON store:', err);
-        roster = getCohortRoster({ college, department, semester, shift, section });
+        roster = sortMergedRoster(effectiveSections.flatMap(sec => getCohortRoster({ college, department, semester, shift, section: sec })));
       }
     } else {
-      roster = getCohortRoster({ college, department, semester, shift, section });
+      roster = sortMergedRoster(effectiveSections.flatMap(sec => getCohortRoster({ college, department, semester, shift, section: sec })));
     }
 
     // S5: contact details only for teachers/admins. The 403 gate above
@@ -10146,7 +10321,8 @@ app.get('/api/roster', async (req: Request, res: Response) => {
         departmentId: normalizeTechnology(department).id,
         semester,
         shift,
-        section
+        section: effectiveSections.join(','),
+        sections: effectiveSections
       },
       students: roster.map(student => sanitizeStudentForRoster(student, canSeeRosterContactDetails))
     });
@@ -10783,13 +10959,16 @@ app.get('/api/attendance/sheets', async (req: Request, res: Response) => {
     const date = req.query.date ? String(req.query.date).trim() : '';
     const subjectCode = req.query.subjectCode ? String(req.query.subjectCode).trim() : '';
     const periodLabel = req.query.periodLabel ? String(req.query.periodLabel).trim() : '';
+    // Both-sections view (v1.0.41): `section` may be comma-separated.
+    const sections = parseSectionList(section);
+    const effectiveSections = sections.length > 0 ? sections : ['A1'];
 
     const authCheck = checkTeacherCohortAuthorization(session, {
       college,
       department,
       semester,
       shift,
-      section
+      section: effectiveSections.join(',')
     });
     if (!authCheck.authorized) {
       return res.status(authCheck.status).json({
@@ -10798,16 +10977,20 @@ app.get('/api/attendance/sheets', async (req: Request, res: Response) => {
       });
     }
 
-    const sheets = (await getAttendanceSheetsForCohortAsync({
-      college,
-      department,
-      semester,
-      shift,
-      section,
-      date,
-      subjectCode,
-      periodLabel
-    })).sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt));
+    const merged: AttendanceSheet[] = [];
+    for (const sec of effectiveSections) {
+      merged.push(...(await getAttendanceSheetsForCohortAsync({
+        college,
+        department,
+        semester,
+        shift,
+        section: sec,
+        date,
+        subjectCode,
+        periodLabel
+      })));
+    }
+    const sheets = merged.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt));
 
     return res.status(200).json({
       success: true,
@@ -11156,13 +11339,16 @@ app.get('/api/attendance/monthly', async (req: Request, res: Response) => {
     const year = Number(req.query.year) || 2026;
     const month = Number(req.query.month) || 10; // 1..12
     const subjectCode = req.query.subjectCode ? String(req.query.subjectCode).trim() : 'all';
+    // Both-sections view (v1.0.41): `section` may be comma-separated.
+    const sections = parseSectionList(section);
+    const effectiveSections = sections.length > 0 ? sections : ['A1'];
 
     const authCheck = checkTeacherCohortAuthorization(session, {
       college,
       department,
       semester,
       shift,
-      section
+      section: effectiveSections.join(',')
     });
     if (!authCheck.authorized) {
       return res.status(authCheck.status).json({
@@ -11177,15 +11363,19 @@ app.get('/api/attendance/monthly', async (req: Request, res: Response) => {
     const daysInMonth = new Date(year, month, 0).getDate();
 
     // Filter sheets recorded in this month for this cohort (and optional subject filter)
-    const monthlySheets = (await getAttendanceSheetsForCohortAsync({
-      college,
-      department,
-      semester,
-      shift,
-      section,
-      subjectCode,
-      datePrefix: monthPrefix
-    })).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    const monthlySheets: AttendanceSheet[] = [];
+    for (const sec of effectiveSections) {
+      monthlySheets.push(...(await getAttendanceSheetsForCohortAsync({
+        college,
+        department,
+        semester,
+        shift,
+        section: sec,
+        subjectCode,
+        datePrefix: monthPrefix
+      })));
+    }
+    monthlySheets.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
 
     // Build calendar days list
     const calendarDays: Array<{
@@ -11213,15 +11403,20 @@ app.get('/api/attendance/monthly', async (req: Request, res: Response) => {
 
     // Collect union of cohort roster + any student appearing in monthlySheets
     // Stage 1 data cutover: Postgres-first roster, like GET /api/roster.
-    const roster = await getCohortRosterPostgresFirst({ college, department, semester, shift, section });
-    const studentMap = new Map<string, { id: string; name: string; boardRoll: string; classRoll: string; regNumber: string }>();
+    // Both-sections view (v1.0.41): roster merged across the sections.
+    const roster: EnrolledStudent[] = [];
+    for (const sec of effectiveSections) {
+      roster.push(...(await getCohortRosterPostgresFirst({ college, department, semester, shift, section: sec })));
+    }
+    const studentMap = new Map<string, { id: string; name: string; boardRoll: string; classRoll: string; regNumber: string; section?: string }>();
     for (const s of roster) {
       studentMap.set(s.boardRoll, {
         id: s.id,
         name: s.name,
         boardRoll: s.boardRoll,
         classRoll: s.classRoll,
-        regNumber: s.regNumber
+        regNumber: s.regNumber,
+        section: s.section
       });
     }
     for (const sh of monthlySheets) {
@@ -11232,7 +11427,8 @@ app.get('/api/attendance/monthly', async (req: Request, res: Response) => {
             name: entry.studentName,
             boardRoll: entry.boardRoll,
             classRoll: entry.classRoll,
-            regNumber: entry.regNumber
+            regNumber: entry.regNumber,
+            section: sh.section
           });
         }
       }
@@ -11244,9 +11440,12 @@ app.get('/api/attendance/monthly', async (req: Request, res: Response) => {
       let presentCount = 0;
       let absentCount = 0;
       let notMarkedCount = 0;
+      // A student's sessions are only their OWN section's sheets — the
+      // other section's classes are not their sessions.
+      const ownSectionSheets = monthlySheets.filter(sh => !stu.section || sh.section === stu.section);
 
       for (const calDay of calendarDays) {
-        const sheetsOnDay = monthlySheets.filter(sh => sh.date === calDay.date);
+        const sheetsOnDay = ownSectionSheets.filter(sh => sh.date === calDay.date);
         if (sheetsOnDay.length === 0) {
           dailyStatuses[calDay.date] = {
             status: calDay.isWeeklyOff ? 'holiday' : 'no_session',
@@ -11306,11 +11505,12 @@ app.get('/api/attendance/monthly', async (req: Request, res: Response) => {
         boardRoll: stu.boardRoll,
         classRoll: stu.classRoll,
         regNumber: stu.regNumber,
+        section: stu.section,
         dailyStatuses,
         presentCount,
         absentCount,
         notMarkedCount,
-        recordedSessionsCount: totalRecordedSessions,
+        recordedSessionsCount: ownSectionSheets.length,
         attendancePercentage
       };
     });
@@ -11334,7 +11534,8 @@ app.get('/api/attendance/monthly', async (req: Request, res: Response) => {
         departmentId: canonicalDept.id,
         semester,
         shift,
-        section,
+        section: effectiveSections.join(','),
+        sections: effectiveSections,
         year,
         month,
         subjectCode
@@ -19495,6 +19696,11 @@ app.post('/api/communities', requireCommunityCreator, async (req: Request, res: 
 
     const shiftVal: Shift | 'Both' = body.shift === 'Morning' || body.shift === 'Day' ? body.shift : 'Both';
     const sectionVal: Section | 'All' = body.section === 'A1' || body.section === 'A2' || body.section === 'B1' || body.section === 'B2' ? body.section : 'All';
+    // Section ↔ shift rule (v1.0.41): a community for one section must
+    // target a section of its shift (Morning → A1/B1, Day → A2/B2).
+    if (sectionVal !== 'All' && shiftVal !== 'Both' && !isSectionInShift(sectionVal, shiftVal)) {
+      return res.status(400).json({ success: false, error: `Section ${sectionVal} belongs to the ${shiftVal === 'Morning' ? 'Day' : 'Morning'} shift, not ${shiftVal}.` });
+    }
     const visibilityVal: 'public' | 'private' = body.visibility === 'private' ? 'private' : 'public';
 
     // Format standard suggested name if not provided
@@ -22376,6 +22582,13 @@ app.post('/api/notices/campus', async (req: Request, res: Response) => {
       const normCol = normalizeCollege(teacher.college);
       const normDept = normalizeTechnology(teacher.department);
       const semNum = semester ? (Number(semester) as SemesterNumber) : null;
+      // Section ↔ shift rule (v1.0.41): a notice targeting one section
+      // must target a section of its shift (Morning → A1/B1, Day → A2/B2).
+      const noticeShift = shift === 'Morning' || shift === 'Day' ? shift : 'Both';
+      const noticeSection = (['A1', 'A2', 'B1', 'B2'].includes(String(section)) ? section : 'All') as Section | 'All';
+      if (noticeSection !== 'All' && noticeShift !== 'Both' && !isSectionInShift(noticeSection, noticeShift)) {
+        return res.status(400).json({ success: false, error: `Section ${noticeSection} belongs to the ${noticeShift === 'Morning' ? 'Day' : 'Morning'} shift, not ${noticeShift}.` });
+      }
 
       const newNotice: CampusNoticeItem = {
         id: noticeId,
@@ -22390,8 +22603,8 @@ app.post('/api/notices/campus', async (req: Request, res: Response) => {
         department_id: normDept.id,
         department: normDept.name,
         semester: semNum,
-        shift: (shift === 'Morning' || shift === 'Day' ? shift : 'Both') as Shift | 'Both',
-        section: (['A1', 'A2', 'B1', 'B2'].includes(String(section)) ? section : 'All') as Section | 'All',
+        shift: noticeShift as Shift | 'Both',
+        section: noticeSection,
         targetScope: requestedScope,
         priority: priority === 'Important' ? 'Important' : 'Normal',
         isPinned: Boolean(isPinned),
@@ -22422,6 +22635,12 @@ app.post('/api/notices/campus', async (req: Request, res: Response) => {
     // system_admin
     const normCol = normalizeCollege(String(college || 'Dhaka Polytechnic Institute (DPI), Tejgaon'));
     const normDept = normalizeTechnology(String(department || 'Computer Science & Technology (CST)'));
+    // Section ↔ shift rule (v1.0.41) — same as the teacher branch above.
+    const adminNoticeShift = shift === 'Morning' || shift === 'Day' ? shift : 'Both';
+    const adminNoticeSection = (['A1', 'A2', 'B1', 'B2'].includes(String(section)) ? section : 'All') as Section | 'All';
+    if (adminNoticeSection !== 'All' && adminNoticeShift !== 'Both' && !isSectionInShift(adminNoticeSection, adminNoticeShift)) {
+      return res.status(400).json({ success: false, error: `Section ${adminNoticeSection} belongs to the ${adminNoticeShift === 'Morning' ? 'Day' : 'Morning'} shift, not ${adminNoticeShift}.` });
+    }
     const newNotice: CampusNoticeItem = {
       id: noticeId,
       title: cleanTitle,
@@ -22435,8 +22654,8 @@ app.post('/api/notices/campus', async (req: Request, res: Response) => {
       department_id: normDept.id,
       department: normDept.name,
       semester: semester ? (Number(semester) as SemesterNumber) : null,
-      shift: (shift === 'Morning' || shift === 'Day' ? shift : 'Both') as Shift | 'Both',
-      section: (['A1', 'A2', 'B1', 'B2'].includes(String(section)) ? section : 'All') as Section | 'All',
+      shift: adminNoticeShift as Shift | 'Both',
+      section: adminNoticeSection,
       targetScope: (targetScope as CampusNoticeScope) || 'college',
       priority: priority === 'Important' ? 'Important' : 'Normal',
       isPinned: Boolean(isPinned),

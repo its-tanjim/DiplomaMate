@@ -7,6 +7,7 @@ import {
 } from '../../types';
 import { COLLEGES_DIRECTORY, TECHNOLOGIES_DIRECTORY } from '../../data/directoryData';
 import { useApp } from '../../context/AppContext';
+import { sectionsForShift } from '../../utils/cohort';
 import {
   Activity,
   AlertTriangle,
@@ -802,8 +803,16 @@ export const AdminManagementScreen: React.FC = () => {
               <label className="space-y-1 text-xs font-semibold text-slate-700">College<input list="admin-community-colleges" required value={communityModal.college} onChange={event => setCommunityModal({ ...communityModal, college: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-normal" /><datalist id="admin-community-colleges">{COLLEGES_DIRECTORY.map(item => <option key={item.id} value={item.name} />)}</datalist></label>
               <label className="space-y-1 text-xs font-semibold text-slate-700">Department<input list="admin-community-departments" required value={communityModal.department} onChange={event => setCommunityModal({ ...communityModal, department: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-normal" /><datalist id="admin-community-departments">{TECHNOLOGIES_DIRECTORY.map(item => <option key={item.id} value={item.name} />)}</datalist></label>
               <label className="space-y-1 text-xs font-semibold text-slate-700">Semester<select value={communityModal.semester} onChange={event => setCommunityModal({ ...communityModal, semester: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-normal">{Array.from({ length: 8 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></label>
-              <label className="space-y-1 text-xs font-semibold text-slate-700">Shift<select value={communityModal.shift} onChange={event => setCommunityModal({ ...communityModal, shift: event.target.value as CommunityDraft['shift'] })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-normal"><option>Both</option><option>Morning</option><option>Day</option></select></label>
-              <label className="space-y-1 text-xs font-semibold text-slate-700">Section<select value={communityModal.section} onChange={event => setCommunityModal({ ...communityModal, section: event.target.value as CommunityDraft['section'] })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-normal"><option>All</option><option>A1</option><option>A2</option><option>B1</option><option>B2</option></select></label>
+              <label className="space-y-1 text-xs font-semibold text-slate-700">Shift<select value={communityModal.shift} onChange={event => {
+                const nextShift = event.target.value as CommunityDraft['shift'];
+                // Section ↔ shift rule (v1.0.41): a specific section must
+                // belong to the new shift — otherwise fall back to All.
+                const nextSection = communityModal.section === 'All' || nextShift === 'Both' || sectionsForShift(nextShift).includes(communityModal.section as 'A1' | 'B1' | 'A2' | 'B2')
+                  ? communityModal.section
+                  : 'All';
+                setCommunityModal({ ...communityModal, shift: nextShift, section: nextSection });
+              }} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-normal"><option>Both</option><option>Morning</option><option>Day</option></select></label>
+              <label className="space-y-1 text-xs font-semibold text-slate-700">Section<select value={communityModal.section} onChange={event => setCommunityModal({ ...communityModal, section: event.target.value as CommunityDraft['section'] })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-normal"><option>All</option>{sectionsForShift(communityModal.shift).map(sec => <option key={sec}>{sec}</option>)}</select></label>
               <label className="space-y-1 text-xs font-semibold text-slate-700">Visibility<select value={communityModal.visibility} onChange={event => setCommunityModal({ ...communityModal, visibility: event.target.value as CommunityDraft['visibility'] })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-normal"><option value="public">Public</option><option value="private">Private</option></select></label>
               <label className="space-y-1 text-xs font-semibold text-slate-700 sm:col-span-2">Image URL or upload<input value={communityModal.image_url.startsWith('data:') ? 'Image uploaded' : communityModal.image_url} onChange={event => setCommunityModal({ ...communityModal, image_url: event.target.value })} placeholder="https://..." className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-normal" /><span className="flex items-center gap-2 pt-1"><ImagePlus aria-hidden="true" className="h-4 w-4" /><input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadCommunityImage} className="text-[11px] font-normal" />Photos are compressed automatically</span></label>
             </div>

@@ -30,6 +30,7 @@ import {
   Award
 } from 'lucide-react';
 import { SemesterNumber, Shift, Section, CaptainApplication } from '../../types';
+import { sectionsForShift, sectionsLabel } from '../../utils/cohort';
 import { DEPARTMENTS, MOCK_ENROLLED_STUDENTS, POLYTECHNIC_COLLEGES, normalizeCollege, normalizeTechnology } from '../../data/mockData';
 import { SearchableCollegeSelect } from '../common/SearchableCollegeSelect';
 import { SearchableDepartmentSelect } from '../common/SearchableDepartmentSelect';
@@ -64,9 +65,31 @@ export const TeacherDashboardScreen: React.FC = () => {
   const [selectedShift, setSelectedShift] = useState<Shift>(
     userProfile.shift || 'Morning'
   );
-  const [selectedSection, setSelectedSection] = useState<Section>(
-    (userProfile.section as Section) || 'A1'
+  // Sections in view (v1.0.41): multi-select — one section or both
+  // sections of the shift together. Defaults to the teacher's taught
+  // sections for the shift (both when they teach both / unset).
+  const defaultSectionsForShift = (shift: Shift): Section[] => {
+    const taught = (userProfile.sectionsTaught || []).filter(s => sectionsForShift(shift).includes(s));
+    return taught.length > 0 ? taught : sectionsForShift(shift);
+  };
+  const [selectedSections, setSelectedSections] = useState<Section[]>(
+    defaultSectionsForShift(userProfile.shift || 'Morning')
   );
+
+  const toggleSection = (sec: Section) => {
+    setSelectedSections(prev => {
+      const next = prev.includes(sec) ? prev.filter(s => s !== sec) : [...prev, sec].sort();
+      // Always keep at least one section selected.
+      return next.length === 0 ? prev : next;
+    });
+  };
+
+  const handleShiftChange = (nextShift: Shift) => {
+    setSelectedShift(nextShift);
+    // The new shift has different sections — view both of them (narrowed
+    // to the teacher's taught sections when set).
+    setSelectedSections(defaultSectionsForShift(nextShift));
+  };
 
   // Search & Filter
   const [searchRosterQuery, setSearchRosterQuery] = useState('');
@@ -101,7 +124,8 @@ export const TeacherDashboardScreen: React.FC = () => {
 
   const semestersList: SemesterNumber[] = [1, 2, 3, 4, 5, 6, 7, 8];
   const shiftsList: Shift[] = ['Morning', 'Day'];
-  const sectionsList: Section[] = ['A1', 'A2', 'B1', 'B2'];
+  // Section ↔ shift rule (v1.0.41): Morning → A1/B1, Day → A2/B2.
+  const sectionsList: Section[] = sectionsForShift(selectedShift);
 
   const teacherStatus = userProfile.teacherVerificationStatus || 'Verified';
   const isFacultyVerified = teacherStatus === 'Verified';
@@ -121,7 +145,8 @@ export const TeacherDashboardScreen: React.FC = () => {
       department: selectedDept,
       semester: String(selectedSemester),
       shift: selectedShift,
-      section: selectedSection
+      // Both-sections view: comma-separated sections (server merges).
+      section: selectedSections.join(',')
     });
     apiFetch(`/api/roster?${params.toString()}`, {
       headers: { Authorization: `Bearer ${token}` }
@@ -135,24 +160,31 @@ export const TeacherDashboardScreen: React.FC = () => {
         }
       })
       .catch(() => setServerRoster(null));
-  }, [authToken, isFacultyVerified, selectedCollege, selectedDept, selectedSemester, selectedShift, selectedSection, activeTab]);
+  }, [authToken, isFacultyVerified, selectedCollege, selectedDept, selectedSemester, selectedShift, selectedSections, activeTab]);
 
   const cohortApplications = applications.filter(app => 
     normalizeCollege(app.college).id === teacherCollegeId &&
     normalizeTechnology(app.department).id === selectedDeptId &&
     app.semester === selectedSemester &&
     app.shift === selectedShift &&
-    app.section === selectedSection
+    selectedSections.includes(app.section)
   );
 
   const pendingApplications = cohortApplications.filter(a => a.status === 'Pending');
-  const currentVerifiedCount = getVerifiedCaptainsCount(
-    selectedCollege,
-    selectedDept,
-    selectedSemester,
-    selectedShift,
-    selectedSection
-  );
+  // Captain quota stays 2-per-section: count per selected section.
+  const verifiedCaptainsBySection = sectionsList.map(sec => ({
+    section: sec,
+    count: getVerifiedCaptainsCount(
+      selectedCollege,
+      selectedDept,
+      selectedSemester,
+      selectedShift,
+      sec
+    )
+  }));
+  const verifiedCaptainsText = selectedSections
+    .map(sec => `${sec} ${verifiedCaptainsBySection.find(v => v.section === sec)?.count ?? 0}/2`)
+    .join(' · ');
 
   // Filter roster for this cohort
   const cohortStudents = serverRoster || MOCK_ENROLLED_STUDENTS.filter(s => 
@@ -160,7 +192,7 @@ export const TeacherDashboardScreen: React.FC = () => {
     normalizeTechnology(s.department).id === selectedDeptId &&
     s.semester === selectedSemester &&
     s.shift === selectedShift &&
-    s.section === selectedSection
+    selectedSections.includes(s.section)
   );
 
   const filteredRoster = cohortStudents.filter(s => 
@@ -235,12 +267,17 @@ export const TeacherDashboardScreen: React.FC = () => {
     // published to students!" toast is gone (B5). Teachers must target
     // a cohort explicitly: their session carries no cohort, so the
     // server 400s without semester/shift/section.
-    const res = await addAnnouncement(noticeTitle.trim(), noticeContent.trim(), 'Important', {
-      semester: selectedSemester,
-      shift: selectedShift,
-      section: selectedSection
-    });
-    if (!res.success) return; // form stays open with the error toast
+    // Announcements target one cohort each (server requires a single
+    // section), so a both-sections view posts one announcement per
+    // selected section — same title/content, visible to both sections.
+    for (const sec of selectedSections) {
+      const res = await addAnnouncement(noticeTitle.trim(), noticeContent.trim(), 'Important', {
+        semester: selectedSemester,
+        shift: selectedShift,
+        section: sec
+      });
+      if (!res.success) return; // form stays open with the error toast
+    }
     setNoticeTitle('');
     setNoticeContent('');
     setShowNoticeModal(false);
@@ -522,7 +559,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                   <button
                     key={sh}
                     type="button"
-                    onClick={() => setSelectedShift(sh)}
+                    onClick={() => handleShiftChange(sh)}
                     className={`flex-1 py-1 rounded-lg text-xs font-bold transition-colors ${
                       selectedShift === sh
                         ? 'bg-surface text-blue-700 shadow-xs'
@@ -537,16 +574,16 @@ export const TeacherDashboardScreen: React.FC = () => {
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                5. Section
+                5. Section — one or both
               </label>
               <div className="flex rounded-xl bg-slate-100 p-0.5">
                 {sectionsList.map(sec => (
                   <button
                     key={sec}
                     type="button"
-                    onClick={() => setSelectedSection(sec)}
+                    onClick={() => toggleSection(sec)}
                     className={`flex-1 py-1 rounded-lg text-xs font-bold transition-colors ${
-                      selectedSection === sec
+                      selectedSections.includes(sec)
                         ? 'bg-surface text-blue-700 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
@@ -554,6 +591,17 @@ export const TeacherDashboardScreen: React.FC = () => {
                     {sec}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setSelectedSections([...sectionsList])}
+                  className={`flex-1 py-1 rounded-lg text-xs font-bold transition-colors ${
+                    selectedSections.length === sectionsList.length
+                      ? 'bg-surface text-blue-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Both
+                </button>
               </div>
             </div>
           </div>
@@ -563,11 +611,11 @@ export const TeacherDashboardScreen: React.FC = () => {
             <div className="flex items-center gap-2">
               <span className="font-semibold text-text-primary">Active Cohort:</span>
               <span className="font-bold text-blue-600">
-                Semester {selectedSemester} · {selectedShift} Shift · Section {selectedSection}
+                Semester {selectedSemester} · {selectedShift} Shift · Section {sectionsLabel(selectedSections)}
               </span>
             </div>
             <div className="flex items-center gap-3 text-slate-600">
-              <span>Verified Captains: <strong className="text-teal-700">{currentVerifiedCount} / 2</strong></span>
+              <span>Verified Captains: <strong className="text-teal-700">{verifiedCaptainsText}</strong></span>
               <span>Enrolled Students: <strong className="text-blue-700">{cohortStudents.length}</strong></span>
             </div>
           </div>
@@ -596,8 +644,8 @@ export const TeacherDashboardScreen: React.FC = () => {
             setSelectedSemester={setSelectedSemester}
             selectedShift={selectedShift}
             setSelectedShift={setSelectedShift}
-            selectedSection={selectedSection}
-            setSelectedSection={setSelectedSection}
+            selectedSections={selectedSections}
+            setSelectedSections={setSelectedSections}
           />
         )
       )}
@@ -611,7 +659,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                 Class Captain Verification Requests
               </h2>
               <p className="text-[11px] text-slate-500">
-                Semester {selectedSemester} · {selectedShift} Shift · Section {selectedSection} (Max 2 verified captains)
+                Semester {selectedSemester} · {selectedShift} Shift · Section {sectionsLabel(selectedSections)} (Max 2 verified captains per section)
               </p>
             </div>
             <span className="text-xs bg-blue-50 text-blue-700 font-semibold px-2.5 py-1 rounded-lg border border-blue-200">
@@ -624,7 +672,7 @@ export const TeacherDashboardScreen: React.FC = () => {
               <ShieldCheck aria-hidden="true" className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <h3 className="text-sm font-bold text-text-primary">No Captain Applications for this Section</h3>
               <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                No students in Semester {selectedSemester} (Shift {selectedShift}, Sec {selectedSection}) have submitted Class Captain applications.
+                No students in Semester {selectedSemester} (Shift {selectedShift}, Sec {sectionsLabel(selectedSections)}) have submitted Class Captain applications.
               </p>
             </div>
           ) : (
@@ -774,6 +822,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                   <tr>
                     <th className="py-2.5 px-3">Class Roll</th>
                     <th className="py-2.5 px-3">Student Name</th>
+                    <th className="py-2.5 px-3">Section</th>
                     <th className="py-2.5 px-3 font-mono">BTEB Board Roll</th>
                     <th className="py-2.5 px-3 font-mono">Reg Number</th>
                     <th className="py-2.5 px-3">Attendance</th>
@@ -783,8 +832,8 @@ export const TeacherDashboardScreen: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {filteredRoster.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-6 text-center text-slate-400">
-                        No enrolled students matching criteria for Semester {selectedSemester} Sec {selectedSection}.
+                      <td colSpan={7} className="py-6 text-center text-slate-400">
+                        No enrolled students matching criteria for Semester {selectedSemester} Sec {sectionsLabel(selectedSections)}.
                       </td>
                     </tr>
                   ) : (
@@ -795,6 +844,11 @@ export const TeacherDashboardScreen: React.FC = () => {
                         </td>
                         <td className="py-2 px-3 font-semibold text-text-primary">
                           {st.name}
+                        </td>
+                        <td className="py-2 px-3">
+                          <span className="inline-flex bg-blue-50 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-200">
+                            Sec {st.section}
+                          </span>
                         </td>
                         <td className="py-2 px-3 font-mono text-blue-700 bg-blue-50/40 font-semibold">
                           {st.boardRoll}

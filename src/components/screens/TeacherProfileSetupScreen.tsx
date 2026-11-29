@@ -5,6 +5,7 @@ import { SearchableCollegeSelect } from '../common/SearchableCollegeSelect';
 import { SearchableDepartmentSelect } from '../common/SearchableDepartmentSelect';
 import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
 import { SemesterNumber, Shift, Section, TeacherProfile, CatalogRegulation } from '../../types';
+import { sectionsForShift, isSectionInShift } from '../../utils/cohort';
 import { 
   UserCheck, 
   Phone, 
@@ -43,6 +44,17 @@ export const TeacherProfileSetupScreen: React.FC = () => {
   const [semestersTaught, setSemestersTaught] = useState<SemesterNumber[]>(
     currentTeacherProfile?.semestersTaught || [5, 6]
   );
+  // Sections taught (v1.0.41): multi-select, filtered by the teacher's
+  // shift (Morning → A1/B1, Day → A2/B2, Both → all 4). Defaults to both
+  // sections of the shift — a teacher of a shift teaches both its
+  // sections unless they narrow it down.
+  const [sectionsTaught, setSectionsTaught] = useState<Section[]>(() => {
+    const saved = (currentTeacherProfile?.sectionsTaught || []).filter(s => ['A1', 'B1', 'A2', 'B2'].includes(s));
+    if (saved.length > 0) return saved;
+    // No sections saved yet — default to both sections of the shift.
+    const initialShift = currentTeacherProfile?.shift || 'Morning';
+    return sectionsForShift(initialShift);
+  });
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>(
     currentTeacherProfile?.teachingSubjects || []
   );
@@ -57,9 +69,6 @@ export const TeacherProfileSetupScreen: React.FC = () => {
   const [guideShift, setGuideShift] = useState<Shift>(
     currentTeacherProfile?.guideTeacherCohort?.shift || 'Morning'
   );
-  const [guideSection, setGuideSection] = useState<Section>(
-    currentTeacherProfile?.guideTeacherCohort?.section || 'A1'
-  );
 
   // Office & Contact info
   const [room, setRoom] = useState('');
@@ -73,6 +82,23 @@ export const TeacherProfileSetupScreen: React.FC = () => {
     setSemestersTaught(prev => 
       prev.includes(sem) ? prev.filter(s => s !== sem) : [...prev, sem].sort((a, b) => a - b)
     );
+  };
+
+  const toggleSection = (sec: Section) => {
+    setSectionsTaught(prev =>
+      prev.includes(sec) ? prev.filter(s => s !== sec) : [...prev, sec].sort()
+    );
+  };
+
+  // Changing shift re-scopes the sections: keep only the sections that
+  // belong to the new shift; if none survive, select the new shift's
+  // sections (a teacher of a shift teaches both its sections by default).
+  const handleShiftChange = (nextShift: Shift | 'Both') => {
+    setShift(nextShift);
+    setSectionsTaught(prev => {
+      const kept = prev.filter(s => isSectionInShift(s, nextShift));
+      return kept.length > 0 ? kept : sectionsForShift(nextShift);
+    });
   };
 
   const validate = (): boolean => {
@@ -92,6 +118,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
     if (!college) newErrors.college = 'College selection is required.';
     if (!department) newErrors.department = 'Department selection is required.';
     if (semestersTaught.length === 0) newErrors.semesters = 'Select at least one semester you teach.';
+    if (sectionsTaught.length === 0) newErrors.sections = 'Select at least one section you teach.';
     if (selectedSubjects.length === 0) newErrors.subjects = 'Select or enter at least one teaching subject.';
 
     setErrors(newErrors);
@@ -144,12 +171,12 @@ export const TeacherProfileSetupScreen: React.FC = () => {
         designation: designation.trim(),
         shift,
         semestersTaught,
+        sectionsTaught,
         teachingSubjects: selectedSubjects,
         isGuideTeacher,
         guideTeacherCohort: isGuideTeacher ? {
           semester: guideSemester,
-          shift: guideShift,
-          section: guideSection
+          shift: guideShift
         } : undefined,
         isProfileComplete: true
       };
@@ -337,7 +364,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
                   <button
                     key={s}
                     type="button"
-                    onClick={() => setShift(s)}
+                    onClick={() => handleShiftChange(s)}
                     className={`flex-1 py-1.5 text-xs font-semibold rounded-lg border transition-all ${
                       shift === s
                         ? 'bg-blue-50 border-blue-500 text-blue-700 shadow-xs'
@@ -418,6 +445,34 @@ export const TeacherProfileSetupScreen: React.FC = () => {
           </div>
 
           <div>
+            <label className="block text-xs font-semibold text-text-primary mb-1.5">
+              Sections You Teach <span className="text-rose-500">*</span>
+              <span className="font-normal text-slate-500"> — {shift === 'Both' ? 'all 4 sections' : `${shift} shift: ${sectionsForShift(shift).join(' & ')}`}</span>
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {sectionsForShift(shift).map(sec => {
+                const isSelected = sectionsTaught.includes(sec);
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => toggleSection(sec)}
+                    className={`px-4 py-2 text-xs font-bold rounded-xl border transition-all ${
+                      isSelected
+                        ? 'bg-teal-500 border-teal-600 text-white shadow-xs'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Section {sec}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1">Pick one section or both — you can view and take attendance for either or both together.</p>
+            {errors.sections && <p className="text-[11px] text-rose-500 mt-1">{errors.sections}</p>}
+          </div>
+
+          <div>
             <CatalogSubjectSelect
               technology={department}
               regulation={regulation}
@@ -455,7 +510,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
 
           {isGuideTeacher ? (
             <div className="space-y-3 bg-green-50/40 p-3 rounded-xl border border-green-100">
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[11px] font-semibold text-text-primary mb-1">
                     Cohort Semester
@@ -484,27 +539,12 @@ export const TeacherProfileSetupScreen: React.FC = () => {
                     <option value="Day">Day</option>
                   </select>
                 </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-text-primary mb-1">
-                    Section
-                  </label>
-                  <select
-                    value={guideSection}
-                    onChange={(e) => setGuideSection(e.target.value as Section)}
-                    className="w-full px-2 py-1.5 text-xs bg-surface border border-slate-200 rounded-lg text-text-primary"
-                  >
-                    <option value="A1">Section A1</option>
-                    <option value="B1">Section B1</option>
-                    <option value="A2">Section A2</option>
-                    <option value="B2">Section B2</option>
-                  </select>
-                </div>
               </div>
+              <p className="text-[11px] text-green-800">As guide teacher of this semester + shift you cover both its sections — captain applications from both sections come to you.</p>
             </div>
           ) : (
             <p className="text-xs text-slate-500">
-              Enable this if you are assigned as the primary Guide Teacher for a specific semester, shift, and section.
+              Enable this if you are assigned as the primary Guide Teacher for a specific semester and shift (both its sections).
             </p>
           )}
         </div>
