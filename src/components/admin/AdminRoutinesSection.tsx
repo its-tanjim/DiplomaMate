@@ -22,15 +22,25 @@ import {
   useAdminRequest,
 } from './shared';
 import { CalendarDays, Clock, Pencil, Plus, RefreshCw, X } from 'lucide-react';
-import { TECHNOLOGIES_DIRECTORY } from '../../data/directoryData';
+import { COLLEGES_DIRECTORY, TECHNOLOGIES_DIRECTORY } from '../../data/directoryData';
 import { ShiftScheduleConfigModal } from '../common/ShiftScheduleConfigModal';
-import type { Shift } from '../../types';
+import { sectionsForShift } from '../../utils/cohort';
+import type { Section, Shift } from '../../types';
 
 type RoutineKind = 'class' | 'exam';
 type RoutineStatus = 'draft' | 'published' | 'archived';
 
 type AdminRoutine = {
   id: string;
+  // Server field names (subjectName/teacherName/subjectCode) — the panel
+  // used to read only `subject`/`teacher`, so every listed routine showed
+  // as "Untitled" with no teacher even when the row had a subject.
+  subjectCode?: string;
+  subjectName?: string;
+  teacherName?: string;
+  college?: string;
+  shift?: Shift | string;
+  section?: Section | string;
   department?: string;
   semester?: number | string;
   day?: string;
@@ -46,11 +56,15 @@ type AdminRoutine = {
 
 type RoutineDraft = {
   id?: string;
+  college: string;
   department: string;
   semester: string;
+  shift: Shift;
+  section: Section;
   day: string;
   startTime: string;
   endTime: string;
+  subjectCode: string;
   subject: string;
   room: string;
   teacher: string;
@@ -59,17 +73,46 @@ type RoutineDraft = {
 
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
-const emptyDraft = (): RoutineDraft => ({
-  department: TECHNOLOGIES_DIRECTORY[0]?.name || '',
-  semester: '1',
-  day: 'Saturday',
-  startTime: '09:00',
-  endTime: '09:50',
-  subject: '',
-  room: '',
-  teacher: '',
-  kind: 'class',
-});
+// The college/shift/section last used in this panel are remembered so the
+// admin picks them once, not once per routine (21 entries in a row).
+const ROUTINE_PREF_KEY = 'dm_admin_routine_prefs';
+const readRoutinePrefs = (): { college: string; shift: Shift; section: Section } => {
+  const fallback = { college: COLLEGES_DIRECTORY[0]?.name || '', shift: 'Morning' as Shift, section: 'A1' as Section };
+  try {
+    const raw = window.localStorage.getItem(ROUTINE_PREF_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<typeof fallback>;
+    const shift: Shift = parsed.shift === 'Day' ? 'Day' : 'Morning';
+    const validSections = sectionsForShift(shift);
+    const section = validSections.includes(parsed.section as Section) ? (parsed.section as Section) : validSections[0] || 'A1';
+    return {
+      college: typeof parsed.college === 'string' && parsed.college ? parsed.college : fallback.college,
+      shift,
+      section,
+    };
+  } catch {
+    return fallback;
+  }
+};
+
+const emptyDraft = (): RoutineDraft => {
+  const prefs = readRoutinePrefs();
+  return {
+    college: prefs.college,
+    department: TECHNOLOGIES_DIRECTORY[0]?.name || '',
+    semester: '1',
+    shift: prefs.shift,
+    section: prefs.section,
+    day: 'Saturday',
+    startTime: '09:00',
+    endTime: '09:50',
+    subjectCode: '',
+    subject: '',
+    room: '',
+    teacher: '',
+    kind: 'class',
+  };
+};
 
 const statusCls: Record<string, string> = {
   draft: 'border-slate-200 bg-slate-100 text-slate-600',
@@ -110,7 +153,15 @@ export const AdminRoutinesSection: React.FC = () => {
       const query = params.toString();
       const data = await request(`/api/admin/routines${query ? `?${query}` : ''}`);
       const list = (data.routines || data.items || []) as AdminRoutine[];
-      setRoutines(list);
+      // Normalize the server field names into the panel's display fields —
+      // otherwise routines created via the API (or by the scan save path)
+      // show as "Untitled" with no teacher.
+      setRoutines(list.map(r => ({
+        ...r,
+        subject: r.subjectName ?? r.subject ?? '',
+        teacher: r.teacherName ?? r.teacher ?? '',
+        subjectCode: r.subjectCode ?? '',
+      })));
     } catch (loadError) {
       setRoutines([]);
       setError(
@@ -138,14 +189,23 @@ export const AdminRoutinesSection: React.FC = () => {
     setSaving(true);
     setError('');
     try {
+      // Full cohort: without college/shift/section the server either 400s
+      // ("Invalid academic group: college_id") or files the routine under
+      // Morning/A1 where Day/A2 students never see it.
       const body = {
+        college: draft.college,
         department: draft.department,
         semester: Number(draft.semester),
+        shift: draft.shift,
+        section: draft.section,
         day: draft.day,
         startTime: draft.startTime,
         endTime: draft.endTime,
+        subjectCode: draft.subjectCode.trim(),
+        subjectName: draft.subject.trim(),
         subject: draft.subject.trim(),
         room: draft.room.trim(),
+        teacherName: draft.teacher.trim(),
         teacher: draft.teacher.trim(),
         kind: draft.kind,
       };
@@ -153,6 +213,11 @@ export const AdminRoutinesSection: React.FC = () => {
         draft.id ? `/api/admin/routines/${encodeURIComponent(draft.id)}` : '/api/admin/routines',
         { method: draft.id ? 'PATCH' : 'POST', body: JSON.stringify(body) }
       );
+      try {
+        window.localStorage.setItem(ROUTINE_PREF_KEY, JSON.stringify({ college: draft.college, shift: draft.shift, section: draft.section }));
+      } catch {
+        // Preferences are a convenience — a failed write must not fail the save.
+      }
       setDraft(null);
       notifySuccess(typeof data.message === 'string' ? data.message : draft.id ? 'Routine updated.' : 'Routine created.');
       await load();
@@ -179,13 +244,23 @@ export const AdminRoutinesSection: React.FC = () => {
   };
 
   const openEdit = (routine: AdminRoutine) => {
+    const prefs = readRoutinePrefs();
+    const shift: Shift = routine.shift === 'Day' ? 'Day' : routine.shift === 'Morning' ? 'Morning' : prefs.shift;
+    const validSections = sectionsForShift(shift);
+    const section: Section = validSections.includes(routine.section as Section)
+      ? (routine.section as Section)
+      : validSections[0] || 'A1';
     setDraft({
       id: routine.id,
+      college: routine.college || prefs.college,
       department: routine.department || TECHNOLOGIES_DIRECTORY[0]?.name || '',
       semester: String(routine.semester || '1'),
+      shift,
+      section,
       day: routine.day || 'Saturday',
       startTime: routine.startTime || '09:00',
       endTime: routine.endTime || '09:50',
+      subjectCode: routine.subjectCode || '',
       subject: routine.subject || '',
       room: routine.room || '',
       teacher: routine.teacher || '',
@@ -274,7 +349,7 @@ export const AdminRoutinesSection: React.FC = () => {
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-600">
-                    {routine.department || '—'} · Semester {routine.semester ?? '—'} · {routine.day || '—'} · {routine.startTime || '—'}–{routine.endTime || '—'}
+                    {routine.department || '—'} · Semester {routine.semester ?? '—'} · {routine.shift || '—'} {routine.section || ''} · {routine.day || '—'} · {routine.startTime || '—'}–{routine.endTime || '—'}
                   </p>
                   <p className="mt-0.5 text-[11px] text-slate-500">
                     {routine.teacher ? `Teacher: ${routine.teacher}` : ''}
@@ -319,6 +394,12 @@ export const AdminRoutinesSection: React.FC = () => {
             <button type="button" onClick={() => setDraft(null)} aria-label="Close" className="rounded-lg p-2 hover:bg-slate-100"><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
           <div className="grid gap-3 p-4 sm:grid-cols-2">
+            <label className="space-y-1 text-xs font-semibold text-slate-700 sm:col-span-2">
+              College / Institute
+              <select value={draft.college} onChange={e => setDraft({ ...draft, college: e.target.value })} className={inputCls}>
+                {COLLEGES_DIRECTORY.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
+              </select>
+            </label>
             <label className="space-y-1 text-xs font-semibold text-slate-700">
               Department
               <select value={draft.department} onChange={e => setDraft({ ...draft, department: e.target.value })} className={inputCls}>
@@ -329,6 +410,31 @@ export const AdminRoutinesSection: React.FC = () => {
               Semester
               <select value={draft.semester} onChange={e => setDraft({ ...draft, semester: e.target.value })} className={inputCls}>
                 {Array.from({ length: 8 }, (_, i) => <option key={i + 1} value={String(i + 1)}>{i + 1}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1 text-xs font-semibold text-slate-700">
+              Shift
+              <select
+                value={draft.shift}
+                onChange={e => {
+                  const nextShift = e.target.value as Shift;
+                  const nextSections = sectionsForShift(nextShift);
+                  setDraft({
+                    ...draft,
+                    shift: nextShift,
+                    section: nextSections.includes(draft.section) ? draft.section : nextSections[0] || 'A1',
+                  });
+                }}
+                className={inputCls}
+              >
+                <option value="Morning">Morning</option>
+                <option value="Day">Day</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-xs font-semibold text-slate-700">
+              Section
+              <select value={draft.section} onChange={e => setDraft({ ...draft, section: e.target.value as Section })} className={inputCls}>
+                {sectionsForShift(draft.shift).map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </label>
             <label className="space-y-1 text-xs font-semibold text-slate-700">
@@ -351,6 +457,10 @@ export const AdminRoutinesSection: React.FC = () => {
             <label className="space-y-1 text-xs font-semibold text-slate-700">
               End time
               <input type="time" required value={draft.endTime} onChange={e => setDraft({ ...draft, endTime: e.target.value })} className={inputCls} />
+            </label>
+            <label className="space-y-1 text-xs font-semibold text-slate-700">
+              Subject code
+              <input maxLength={20} value={draft.subjectCode} onChange={e => setDraft({ ...draft, subjectCode: e.target.value })} placeholder="e.g. 29041" className={inputCls} />
             </label>
             <label className="space-y-1 text-xs font-semibold text-slate-700 sm:col-span-2">
               Subject
