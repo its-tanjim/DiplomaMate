@@ -1306,6 +1306,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         designation: teacher.designation,
         teachingSubjects: teacher.teachingSubjects,
         semestersTaught: teacher.semestersTaught,
+        sectionsTaught: teacher.sectionsTaught,
         teacherVerificationStatus: teacher.verificationStatus,
         hasPin: true
       };
@@ -1350,18 +1351,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Teacher profile save (B7 + RBAC audit fix R1): the server PUT is
-  // the source of truth for name / phone / designation /
-  // teachingSubjects ONLY. The taught scope (college, department,
-  // semestersTaught, shift, sectionsTaught, isGuideTeacher,
-  // guideTeacherCohort) is set at registration and is no longer
-  // accepted by the server — the client still keeps those fields
-  // locally (mergedTeacher below) because the setup form collects
-  // them, but they are never sent, so a teacher cannot widen their
-  // own cohort access. The local profile is only updated AFTER the
-  // server accepts the save — a 400/409 rejection or a network
-  // failure returns success:false and the screen keeps the form open
-  // with the server message instead of claiming the profile was saved.
+  // Teacher profile save (B7 + RBAC audit fix R1, relaxed v1.0.41 for
+  // sections/guide-cohort): the server PUT is the source of truth for
+  // name / phone / designation / teachingSubjects AND for sectionsTaught
+  // + isGuideTeacher + guideTeacherCohort. The taught scope (college,
+  // department, semestersTaught, shift) is still set at registration and
+  // is never accepted by the server. The v1.0.41 relaxation is safe
+  // because the server validates sectionsTaught against the teacher's
+  // OWN shift (Morning → A1/B1 only), so a teacher can never widen
+  // their access to the other shift's sections, and the guide cohort
+  // gates nothing server-side (teacher-approve checks semestersTaught
+  // + shift). The local profile is only updated AFTER the server accepts
+  // the save — a 400/409 rejection or a network failure returns
+  // success:false and the screen keeps the form open with the server
+  // message instead of claiming the profile was saved.
   const updateTeacherProfile = async (
     profileUpdates: Partial<TeacherProfile>,
     contactDetails?: { room?: string; consultingHours?: string }
@@ -1377,15 +1380,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     // Sync teacher profile with server-side teacher store FIRST.
-    // R1: send only the non-scope fields the server accepts — scope
-    // fields are kept locally only (see the comment above).
+    // R1 (v1.0.41): send the non-scope fields plus sectionsTaught and
+    // the guide-teacher flag/cohort — the server validates them against
+    // the teacher's own shift, so they cannot widen cohort access.
+    // College / department / semestersTaught / shift stay local-only.
     if (authToken) {
       try {
         const serverProfileUpdates = {
           name: profileUpdates.name,
           phone: profileUpdates.phone,
           designation: profileUpdates.designation,
-          teachingSubjects: profileUpdates.teachingSubjects
+          teachingSubjects: profileUpdates.teachingSubjects,
+          sectionsTaught: profileUpdates.sectionsTaught,
+          isGuideTeacher: profileUpdates.isGuideTeacher,
+          guideTeacherCohort: profileUpdates.guideTeacherCohort
         };
         const profileRes = await apiFetch('/api/teachers/profile', {
           method: 'PUT',
@@ -1424,6 +1432,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       designation: mergedTeacher.designation,
       teachingSubjects: mergedTeacher.teachingSubjects,
       semestersTaught: mergedTeacher.semestersTaught,
+      sectionsTaught: mergedTeacher.sectionsTaught,
       shift: mergedTeacher.shift === 'Both' ? 'Morning' : mergedTeacher.shift
     }));
 

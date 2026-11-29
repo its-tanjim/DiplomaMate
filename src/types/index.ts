@@ -62,10 +62,13 @@ export interface TeacherProfile {
   adminNotes?: string;
   isProfileComplete?: boolean;
   isGuideTeacher?: boolean;
+  // Guide-teacher cohort (v1.0.41): ONE semester + ONE shift — never one
+  // section. A guide teacher covers both sections of their semester+shift
+  // (e.g. 4th sem Morning → A1 and B1); captain applications for both
+  // sections go to them. The old per-section cohort is gone.
   guideTeacherCohort?: {
     semester: SemesterNumber;
     shift: Shift;
-    section: Section;
   };
   regulation?: CatalogRegulation;
 }
@@ -91,6 +94,9 @@ export interface StudentProfile {
   designation?: string;
   teachingSubjects?: string[];
   semestersTaught?: SemesterNumber[];
+  // Teacher view only: sections the teacher teaches (set in the teacher
+  // profile setup; used by the dashboard/attendance section pickers).
+  sectionsTaught?: Section[];
   teacherVerificationStatus?: TeacherVerificationStatus;
   hasPin?: boolean;
 }
@@ -346,6 +352,11 @@ export interface AttendanceRecordEntry {
   status: AttendanceStatus;
   remarks?: string;
   updatedAt?: string;
+  // Section the student belongs to (v1.0.41): carried so a both-sections
+  // sheet can be split back into one saved sheet per section. The server
+  // drops unknown entry fields when sanitizing, so this never persists
+  // on the sheet row itself.
+  section?: Section;
 }
 
 export interface AttendanceAuditEntry {
@@ -396,6 +407,8 @@ export interface MonthlyStudentAttendanceRow {
   boardRoll: string;
   classRoll: string;
   regNumber: string;
+  // Section the student belongs to (v1.0.41, both-sections monthly view).
+  section?: string;
   dailyStatuses: Record<string, {
     status: AttendanceStatus | 'no_session' | 'holiday';
     sessionsCount: number;

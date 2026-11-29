@@ -37,6 +37,7 @@ import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
 import { ShiftScheduleConfigModal } from '../common/ShiftScheduleConfigModal';
 import { formatPeriodOptionLabel } from '../../data/shiftScheduleUtils';
 import { Modal } from '../common/Modal';
+import { sectionsForShift, sectionsLabel } from '../../utils/cohort';
 
 interface TeacherAttendanceSectionProps {
   selectedCollege: string;
@@ -47,8 +48,9 @@ interface TeacherAttendanceSectionProps {
   setSelectedSemester: (sem: SemesterNumber) => void;
   selectedShift: Shift;
   setSelectedShift: (shift: Shift) => void;
-  selectedSection: Section;
-  setSelectedSection: (section: Section) => void;
+  // Sections in view (v1.0.41): one section or both sections of the shift.
+  selectedSections: Section[];
+  setSelectedSections: React.Dispatch<React.SetStateAction<Section[]>>;
 }
 
 const MONTH_NAMES = [
@@ -65,8 +67,8 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
   setSelectedSemester,
   selectedShift,
   setSelectedShift,
-  selectedSection,
-  setSelectedSection
+  selectedSections,
+  setSelectedSections
 }) => {
   const {
     userProfile,
@@ -80,7 +82,27 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
   const semestersList: SemesterNumber[] = [1, 2, 3, 4, 5, 6, 7, 8];
   const shiftsList: Shift[] = ['Morning', 'Day'];
-  const sectionsList: Section[] = ['A1', 'A2', 'B1', 'B2'];
+  // Section ↔ shift rule (v1.0.41): Morning → A1/B1, Day → A2/B2.
+  const sectionsList: Section[] = sectionsForShift(selectedShift);
+
+  const toggleSection = (sec: Section) => {
+    setSelectedSections(prev => {
+      const next = prev.includes(sec) ? prev.filter(s => s !== sec) : [...prev, sec].sort();
+      return next.length === 0 ? prev : next;
+    });
+  };
+
+  // Roster OCR / merge targets ONE section (a roster file is one
+  // class's list): when both sections are in view, the teacher picks
+  // which section the uploaded roster belongs to.
+  const [ocrTargetSection, setOcrTargetSection] = useState<Section>(selectedSections[0]);
+  // Keep the OCR target inside the sections in view (it goes stale when
+  // the teacher switches sections/shift above).
+  useEffect(() => {
+    if (!selectedSections.includes(ocrTargetSection)) {
+      setOcrTargetSection(selectedSections[0]);
+    }
+  }, [selectedSections]);
 
   // Sub-view mode: 'daily' | 'monthly' | 'history'
   const [viewMode, setViewMode] = useState<'daily' | 'monthly' | 'history'>('daily');
@@ -112,8 +134,11 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
   // Requirement C & J: Changing shift loads the shift-specific schedule settings and resets period
   // selection without accidentally changing department, semester, subject, or unrelated fields.
+  // The new shift has different sections — view both of them.
   const handleAttendanceShiftChange = (nextShift: Shift) => {
     setSelectedShift(nextShift);
+    setSelectedSections(sectionsForShift(nextShift));
+    setOcrTargetSection(sectionsForShift(nextShift)[0]);
     setSelectedPeriodLabel('');
   };
 
@@ -207,7 +232,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       selectedDept,
       selectedSemester,
       selectedShift,
-      selectedSection,
+      selectedSections.join(','),
       attendanceDate,
       selectedSubjectCode,
       selectedPeriodLabel
@@ -251,7 +276,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     selectedDept,
     selectedSemester,
     selectedShift,
-    selectedSection,
+    selectedSections,
     attendanceDate,
     selectedSubjectCode,
     selectedPeriodLabel
@@ -276,7 +301,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     selectedDept,
     selectedSemester,
     selectedShift,
-    selectedSection,
+    selectedSections,
     attendanceDate,
     selectedSubjectCode,
     selectedPeriodLabel
@@ -309,7 +334,8 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
         department: selectedDept,
         semester: String(selectedSemester),
         shift: selectedShift,
-        section: selectedSection
+        // Both-sections view: comma-separated sections (server merges).
+        section: selectedSections.join(',')
       });
 
       const [rosterRes, sheetsRes] = await Promise.all([
@@ -334,22 +360,31 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       const cohortSheets: AttendanceSheet[] = sheetsJson.success ? sheetsJson.sheets || [] : [];
       setAllCohortSheets(cohortSheets);
 
-      // Check if an attendance sheet already exists for this exact date + subjectCode + periodLabel
-      const matchedSheet = cohortSheets.find(
+      // Check if attendance sheets already exist for this exact date +
+      // subjectCode + periodLabel — one per section, so a both-sections
+      // view can have two (A1 + B1). Marks merge per section below.
+      const matchedSheets = cohortSheets.filter(
         sh =>
           sh.date === attendanceDate &&
           sh.subjectCode === selectedSubjectCode &&
           sh.periodLabel.toLowerCase() === selectedPeriodLabel.toLowerCase()
       );
+      const matchedSheet = matchedSheets[0] || null;
 
       let loadedEntries: AttendanceRecordEntry[];
       let sheetUpdatedAtMs = 0;
       if (matchedSheet) {
         setExistingSheet(matchedSheet);
-        sheetUpdatedAtMs = Date.parse(matchedSheet.updatedAt || '') || 0;
+        sheetUpdatedAtMs = Math.max(
+          ...matchedSheets.map(sh => Date.parse(sh.updatedAt || '') || 0)
+        );
         const recordByRoll = new Map<string, AttendanceRecordEntry>();
-        matchedSheet.entries.forEach(r => {
-          recordByRoll.set(r.boardRoll, r);
+        matchedSheets.forEach(sh => {
+          sh.entries.forEach(r => {
+            // Stamp each saved row with its section so the save below can
+            // split the combined list back into one sheet per section.
+            recordByRoll.set(r.boardRoll, { ...r, section: sh.section });
+          });
         });
 
         const mergedEntries: AttendanceRecordEntry[] = students.map((st: any) => {
@@ -361,15 +396,18 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
             classRoll: st.classRoll,
             boardRoll: st.boardRoll,
             regNumber: st.regNumber,
+            section: st.section as Section,
             status: 'not_marked' as AttendanceStatus
           };
         });
 
-        // Include any students on the sheet not in base roster
-        matchedSheet.entries.forEach(r => {
-          if (!mergedEntries.some(m => m.boardRoll === r.boardRoll)) {
-            mergedEntries.push(r);
-          }
+        // Include any students on the sheets not in base roster
+        matchedSheets.forEach(sh => {
+          sh.entries.forEach(r => {
+            if (!mergedEntries.some(m => m.boardRoll === r.boardRoll)) {
+              mergedEntries.push({ ...r, section: sh.section });
+            }
+          });
         });
 
         loadedEntries = mergedEntries;
@@ -382,6 +420,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           classRoll: st.classRoll,
           boardRoll: st.boardRoll,
           regNumber: st.regNumber,
+          section: st.section as Section,
           status: 'not_marked' as AttendanceStatus
         }));
       }
@@ -423,7 +462,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     selectedDept,
     selectedSemester,
     selectedShift,
-    selectedSection,
+    selectedSections,
     attendanceDate,
     selectedSubjectCode,
     selectedPeriodLabel
@@ -438,7 +477,8 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
         department: selectedDept,
         semester: String(selectedSemester),
         shift: selectedShift,
-        section: selectedSection,
+        // Both-sections view: comma-separated sections (server merges).
+        section: selectedSections.join(','),
         month: String(selectedMonth),
         year: String(selectedYear),
         subjectCode: monthlySubjectFilter
@@ -482,7 +522,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     selectedDept,
     selectedSemester,
     selectedShift,
-    selectedSection,
+    selectedSections,
     selectedMonth,
     selectedYear,
     monthlySubjectFilter
@@ -533,50 +573,88 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     setIsSavingSheet(true);
     setSaveFeedback(null);
     try {
-      const res = await apiFetch('/api/attendance/sheets', {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          college: selectedCollege,
-          department: selectedDept,
-          semester: selectedSemester,
-          shift: selectedShift,
-          section: selectedSection,
-          date: attendanceDate,
-          subjectCode: selectedSubjectObj.code,
-          subjectName: selectedSubjectObj.name,
-          periodLabel: selectedPeriodLabel,
-          entries: sheetEntries,
-          allowUpdate: allowUpdate || Boolean(existingSheet)
-        })
-      });
-
-      const data = await res.json();
-      if (res.status === 409 && data.existingSheet) {
-        setExistingSheet(data.existingSheet);
-        setSaveFeedback({
-          type: 'warning',
-          message:
-            data.error ||
-            'An attendance sheet already exists for this class, date, and period. Click "Update Attendance Sheet" to save changes.'
-        });
-        return;
+      // Server sheets are one per section, so a both-sections view saves
+      // one sheet per section — entries are grouped by the section stamped
+      // on each row when the roster loaded (legacy rows without one fall
+      // back to the first selected section).
+      const entriesBySection = new Map<Section, AttendanceRecordEntry[]>();
+      for (const entry of sheetEntries) {
+        const sec = (entry.section && selectedSections.includes(entry.section)
+          ? entry.section
+          : selectedSections[0]) as Section;
+        const list = entriesBySection.get(sec) || [];
+        list.push(entry);
+        entriesBySection.set(sec, list);
       }
 
-      if (!res.ok || !data.success) {
+      const savedSections: Section[] = [];
+      let lastSavedSheet: AttendanceSheet | null = null;
+      for (const [sec, entries] of entriesBySection) {
+        if (entries.length === 0) continue;
+        const sectionSheet = allCohortSheets.find(
+          sh =>
+            sh.section === sec &&
+            sh.date === attendanceDate &&
+            sh.subjectCode === selectedSubjectObj.code &&
+            sh.periodLabel.toLowerCase() === selectedPeriodLabel.toLowerCase()
+        );
+        const res = await apiFetch('/api/attendance/sheets', {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            college: selectedCollege,
+            department: selectedDept,
+            semester: selectedSemester,
+            shift: selectedShift,
+            section: sec,
+            date: attendanceDate,
+            subjectCode: selectedSubjectObj.code,
+            subjectName: selectedSubjectObj.name,
+            periodLabel: selectedPeriodLabel,
+            entries,
+            allowUpdate: allowUpdate || Boolean(sectionSheet)
+          })
+        });
+
+        const data = await res.json();
+        if (res.status === 409 && data.existingSheet) {
+          setExistingSheet(data.existingSheet);
+          setSaveFeedback({
+            type: 'warning',
+            message:
+              data.error ||
+              `An attendance sheet already exists for Section ${sec} for this class, date, and period. Click "Update Attendance Sheet" to save changes.`
+          });
+          return;
+        }
+
+        if (!res.ok || !data.success) {
+          setSaveFeedback({
+            type: 'error',
+            message: data.error || `Failed to save attendance sheet for Section ${sec}.`
+          });
+          return;
+        }
+
+        savedSections.push(sec);
+        lastSavedSheet = data.sheet;
+      }
+
+      if (savedSections.length === 0) {
         setSaveFeedback({
           type: 'error',
-          message: data.error || 'Failed to save attendance sheet.'
+          message: 'Cannot save an empty attendance sheet. Load or import a student roster first.'
         });
         return;
       }
 
-      setExistingSheet(data.sheet);
+      if (lastSavedSheet) setExistingSheet(lastSavedSheet);
+      const savedLabel = sectionsLabel(savedSections);
       setSaveFeedback({
         type: 'success',
-        message: data.message || 'Attendance sheet saved and verified!'
+        message: `Attendance sheet saved for Section ${savedLabel}!`
       });
-      showToast(data.message || 'Attendance sheet saved!');
+      showToast(`Attendance saved for Section ${savedLabel}!`);
       // B9: the marks are saved — clear the device draft so it cannot
       // resurrect stale marks, and skip the one persist write that the
       // reload below would otherwise trigger.
@@ -635,7 +713,8 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           department: selectedDept,
           semester: selectedSemester,
           shift: selectedShift,
-          section: selectedSection,
+          // A roster file belongs to ONE section (picked in the modal).
+          section: ocrTargetSection,
           fileName: ocrFileName,
           mimeType: ocrMimeType,
           fileDataUrl: ocrDataUrl || undefined,
@@ -753,7 +832,8 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           department: selectedDept,
           semester: selectedSemester,
           shift: selectedShift,
-          section: selectedSection,
+          // Merged students join ONE section (picked in the modal).
+          section: ocrTargetSection,
           students: validCandidates
         })
       });
@@ -821,6 +901,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     const headers = [
       'Class Roll',
       'Student Name',
+      'Section',
       'Board Roll',
       'Reg Number',
       ...calDays.map(d => `${d.dayOfMonth} ${MONTH_NAMES[selectedMonth - 1].slice(0, 3)}`),
@@ -845,6 +926,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       const line = [
         `"${row.classRoll}"`,
         `"${row.studentName.replace(/"/g, '""')}"`,
+        `"${row.section || ''}"`,
         `"${row.boardRoll}"`,
         `"${row.regNumber}"`,
         ...dayCells,
@@ -861,7 +943,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Attendance_${selectedDept}_Sem${selectedSemester}_${selectedShift}_${selectedSection}_${MONTH_NAMES[selectedMonth - 1]}_${selectedYear}.csv`;
+    a.download = `Attendance_${selectedDept}_Sem${selectedSemester}_${selectedShift}_${selectedSections.join('-')}_${MONTH_NAMES[selectedMonth - 1]}_${selectedYear}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Exported Monthly Attendance CSV!');
@@ -1000,16 +1082,16 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              5. Section
+              5. Section — one or both
             </label>
             <div className="flex rounded-xl bg-slate-100 p-0.5">
               {sectionsList.map(sec => (
                 <button
                   key={sec}
                   type="button"
-                  onClick={() => setSelectedSection(sec)}
+                  onClick={() => toggleSection(sec)}
                   className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    selectedSection === sec
+                    selectedSections.includes(sec)
                       ? 'bg-surface text-blue-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -1017,6 +1099,17 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   {sec}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setSelectedSections([...sectionsList])}
+                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  selectedSections.length === sectionsList.length
+                    ? 'bg-surface text-blue-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Both
+              </button>
             </div>
           </div>
 
@@ -1276,7 +1369,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   No Students Found for This Cohort
                 </h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  No students match Semester {selectedSemester} ({selectedShift} Shift, Section {selectedSection}) or your search filter. You can upload a student list image/PDF to populate the class roster.
+                  No students match Semester {selectedSemester} ({selectedShift} Shift, Section {sectionsLabel(selectedSections)}) or your search filter. You can upload a student list image/PDF to populate the class roster.
                 </p>
                 <button
                   type="button"
@@ -1294,6 +1387,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                     <tr>
                       <th className="py-2.5 px-3 w-16">Class Roll</th>
                       <th className="py-2.5 px-3">Student Name</th>
+                      <th className="py-2.5 px-3">Section</th>
                       <th className="py-2.5 px-3 font-mono">Board Roll</th>
                       <th className="py-2.5 px-3 font-mono hidden sm:table-cell">Reg Number</th>
                       <th className="py-2.5 px-3 text-center">Present (✓)</th>
@@ -1322,6 +1416,15 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                           </td>
                           <td className="py-2.5 px-3 font-semibold text-text-primary">
                             {rec.studentName}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {rec.section ? (
+                              <span className="inline-flex bg-blue-50 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-200">
+                                Sec {rec.section}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 font-mono font-semibold text-blue-700">
                             {rec.boardRoll}
@@ -1444,7 +1547,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   Monthly Attendance Register ({MONTH_NAMES[selectedMonth - 1]} {selectedYear})
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Semester {selectedSemester} · {selectedDept} · {selectedShift} Shift · Section {selectedSection}
+                  Semester {selectedSemester} · {selectedDept} · {selectedShift} Shift · Section {sectionsLabel(selectedSections)}
                 </p>
               </div>
 
@@ -1634,6 +1737,11 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                           <div className="font-bold text-text-primary">
                             <span className="font-mono text-slate-500 mr-1.5">#{row.classRoll}</span>
                             {row.studentName}
+                            {row.section && (
+                              <span className="ml-1.5 inline-flex bg-blue-50 text-blue-700 text-[9px] font-bold px-1.5 py-px rounded-full border border-blue-200 align-middle">
+                                Sec {row.section}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[10px] font-mono text-blue-600">
                             Roll: {row.boardRoll}
@@ -1807,7 +1915,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200">
-              Are you sure you want to mark all <strong>{sheetEntries.length} students</strong> in Semester {selectedSemester} ({selectedShift} Shift, Section {selectedSection}) as <strong>Present</strong>? You can still uncheck individual absentees before saving.
+              Are you sure you want to mark all <strong>{sheetEntries.length} students</strong> in Semester {selectedSemester} ({selectedShift} Shift, Section {sectionsLabel(selectedSections)}) as <strong>Present</strong>? You can still uncheck individual absentees before saving.
             </p>
 
             <div className="flex gap-2 justify-end">
@@ -1850,7 +1958,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                     Upload Student Roster from Image or PDF (OCR)
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Extracts student Names & Roll Numbers for Semester {selectedSemester} · {selectedShift} · Sec {selectedSection}. Does NOT mark any student Present automatically.
+                    Extracts student Names & Roll Numbers for Semester {selectedSemester} · {selectedShift} · Sec {ocrTargetSection}. Does NOT mark any student Present automatically.
                   </p>
                 </div>
               </div>
@@ -1861,6 +1969,23 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                aria-label="Close">
                 ✕
               </button>
+            </div>
+
+            {/* Roster belongs to ONE section — a roster file is one class's list */}
+            <div className="flex items-center gap-2 text-xs">
+              <label className="font-semibold text-text-primary shrink-0">
+                This roster belongs to Section
+              </label>
+              <select
+                value={ocrTargetSection}
+                onChange={e => setOcrTargetSection(e.target.value as Section)}
+                className="px-2.5 py-1.5 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
+              >
+                {selectedSections.map(sec => (
+                  <option key={sec} value={sec}>Section {sec}</option>
+                ))}
+              </select>
+              <span className="text-[11px] text-slate-500">Uploaded students join this section's roster.</span>
             </div>
 
             {/* Step 1: Upload File or Paste Roster Text */}
