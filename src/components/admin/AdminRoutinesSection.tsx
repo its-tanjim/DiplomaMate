@@ -21,8 +21,10 @@ import {
   selectCls,
   useAdminRequest,
 } from './shared';
-import { CalendarDays, Pencil, Plus, RefreshCw, X } from 'lucide-react';
+import { CalendarDays, Clock, Pencil, Plus, RefreshCw, X } from 'lucide-react';
 import { TECHNOLOGIES_DIRECTORY } from '../../data/directoryData';
+import { ShiftScheduleConfigModal } from '../common/ShiftScheduleConfigModal';
+import type { Shift } from '../../types';
 
 type RoutineKind = 'class' | 'exam';
 type RoutineStatus = 'draft' | 'published' | 'archived';
@@ -76,7 +78,7 @@ const statusCls: Record<string, string> = {
 };
 
 export const AdminRoutinesSection: React.FC = () => {
-  const { isServerVerifiedAdmin } = useApp();
+  const { isServerVerifiedAdmin, shiftSchedules, saveShiftSchedule, resetShiftSchedule } = useApp();
   const { request } = useAdminRequest();
   const [routines, setRoutines] = useState<AdminRoutine[]>([]);
   const [loading, setLoading] = useState(true);
@@ -88,6 +90,14 @@ export const AdminRoutinesSection: React.FC = () => {
   const [day, setDay] = useState('');
   const [draft, setDraft] = useState<RoutineDraft | null>(null);
   const [confirmArchive, setConfirmArchive] = useState<AdminRoutine | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleShift, setScheduleShift] = useState<Shift>('Morning');
+
+  const scheduleSummary = (shift: Shift): string => {
+    const s = shiftSchedules[shift];
+    if (!s) return '—';
+    return `${s.firstPeriodStartTime} · ${s.defaultDurationMinutes} min · ${s.numberOfPeriods} periods`;
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -205,6 +215,31 @@ export const AdminRoutinesSection: React.FC = () => {
           </div>
         }
       />
+      <AdminCard>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Clock aria-hidden="true" className="h-4 w-4 shrink-0 text-blue-600" />
+              <h3 className="text-sm font-bold text-text-primary">Period &amp; Shift Schedule</h3>
+            </div>
+            <p className="mt-1 text-xs text-slate-600">
+              Shared Morning/Day period timings used by the routine and attendance forms. Changes here save to the server and apply to everyone.
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Morning: {scheduleSummary('Morning')} · Day: {scheduleSummary('Day')}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => { setScheduleShift('Morning'); setScheduleOpen(true); }}
+              className={primaryBtnCls}
+            >
+              Configure Schedule
+            </button>
+          </div>
+        </div>
+      </AdminCard>
       <div className="flex flex-wrap gap-2">
         <select value={department} onChange={e => setDepartment(e.target.value)} className={selectCls} aria-label="Filter by department">
           <option value="">All departments</option>
@@ -347,6 +382,20 @@ export const AdminRoutinesSection: React.FC = () => {
           onCancel={() => setConfirmArchive(null)}
         />
       )}
+
+      {/* Period & Shift Schedule — the real save path. In the main app
+          this modal is read-only (an admin session there is redirected
+          here), so the shared schedule can only be changed from the
+          Admin panel, where the save reaches the server as founder. */}
+      <ShiftScheduleConfigModal
+        isOpen={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+        initialShift={scheduleShift}
+        shiftSchedules={shiftSchedules}
+        onSaveSchedule={saveShiftSchedule}
+        onResetSchedule={resetShiftSchedule}
+        onShiftChanged={setScheduleShift}
+      />
     </div>
   );
 };

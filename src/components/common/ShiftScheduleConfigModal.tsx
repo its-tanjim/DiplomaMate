@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Clock,
   Sun,
@@ -34,6 +34,15 @@ interface ShiftScheduleConfigModalProps {
   ) => Promise<ShiftScheduleConfig>;
   onResetSchedule: (shift: Shift, periodNumber?: number) => Promise<ShiftScheduleConfig>;
   onShiftChanged?: (shift: Shift) => void;
+  /**
+   * Read-only mode: timings stay visible but nothing can be edited and
+   * no Save/Reset is offered. The main app always uses this — a
+   * system_admin session there is redirected to the separate admin app,
+   * so a save from the main app could never reach the server (it stayed
+   * local-only and the next launch overwrote it with server defaults).
+   * The admin panel passes readOnly={false}.
+   */
+  readOnly?: boolean;
 }
 
 export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> = ({
@@ -43,7 +52,8 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
   shiftSchedules,
   onSaveSchedule,
   onResetSchedule,
-  onShiftChanged
+  onShiftChanged,
+  readOnly = false
 }) => {
   const [editingShift, setEditingShift] = useState<Shift>(initialShift);
   const [draftConfig, setDraftConfig] = useState<ShiftScheduleConfig>(() =>
@@ -51,19 +61,44 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
   );
   const [isSaving, setIsSaving] = useState(false);
 
-  // Sync draft when modal opens or when editingShift changes
+  // Tracks the last server value the draft was synced from, so a late
+  // fetch can re-sync the draft without wiping in-progress edits.
+  const prevOpenRef = useRef(false);
+  const lastSourceRef = useRef('');
+
+  // Sync draft when the modal opens, and re-sync when the server values
+  // arrive while it is open (shiftSchedules was missing from the deps
+  // before: opening the modal before the fetch landed showed defaults,
+  // and saving then overwrote the real schedule with defaults).
+  // A re-sync only happens while the user has not edited the draft yet.
   useEffect(() => {
-    if (isOpen) {
+    const justOpened = isOpen && !prevOpenRef.current;
+    prevOpenRef.current = isOpen;
+    if (!isOpen) return;
+    if (justOpened) {
       setEditingShift(initialShift);
       const source = shiftSchedules[initialShift] || buildDefaultShiftScheduleConfig(initialShift);
-      setDraftConfig(JSON.parse(JSON.stringify(source)));
+      const sourceJson = JSON.stringify(source);
+      setDraftConfig(JSON.parse(sourceJson));
+      lastSourceRef.current = sourceJson;
+      return;
     }
-  }, [isOpen, initialShift]);
+    const source = shiftSchedules[editingShift] || buildDefaultShiftScheduleConfig(editingShift);
+    const sourceJson = JSON.stringify(source);
+    if (sourceJson !== lastSourceRef.current && JSON.stringify(draftConfig) === lastSourceRef.current) {
+      setDraftConfig(JSON.parse(sourceJson));
+      lastSourceRef.current = sourceJson;
+    }
+    // editingShift/draftConfig are read from the render that triggered
+    // this effect; they are intentionally not deps (see comment above).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialShift, shiftSchedules]);
 
   const handleSwitchShiftTab = (targetShift: Shift) => {
     setEditingShift(targetShift);
     const source = shiftSchedules[targetShift] || buildDefaultShiftScheduleConfig(targetShift);
     setDraftConfig(JSON.parse(JSON.stringify(source)));
+    lastSourceRef.current = JSON.stringify(source);
     if (onShiftChanged) {
       onShiftChanged(targetShift);
     }
@@ -175,7 +210,9 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
     setIsSaving(true);
     try {
       const fresh = await onResetSchedule(editingShift);
-      setDraftConfig(JSON.parse(JSON.stringify(fresh)));
+      const freshJson = JSON.stringify(fresh);
+      setDraftConfig(JSON.parse(freshJson));
+      lastSourceRef.current = freshJson;
     } finally {
       setIsSaving(false);
     }
@@ -258,6 +295,15 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
 
         {/* Scrollable Body */}
         <div className="overflow-y-auto flex-1 space-y-4 pr-1">
+          {readOnly && (
+            <div className="bg-blue-50/90 border border-blue-200 rounded-xl p-2.5 flex items-start gap-2 text-[11px] text-blue-900">
+              <AlertCircle aria-hidden="true" size={14} className="text-blue-600 shrink-0 mt-px" />
+              <span>
+                <strong>View only.</strong> Only the admin can change the shared schedule — edit it in the Admin panel under Routines → Period &amp; Shift Schedule.
+              </span>
+            </div>
+          )}
+          <fieldset disabled={readOnly} className="space-y-4 border-0 m-0 p-0 min-w-0">
           {/* Global Shift Controls */}
           <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 space-y-3">
             <div className="flex items-center justify-between">
@@ -265,15 +311,17 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                 <Clock aria-hidden="true" size={13} className="text-blue-600" />
                 {editingShift} Shift Base Parameters
               </span>
-              <button
-                type="button"
-                onClick={handleResetFullShiftToDefaults}
-                disabled={isSaving}
-                className="text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-200 flex items-center gap-1 transition-colors"
-              >
-                <RotateCcw aria-hidden="true" size={11} />
-                <span>Reset {editingShift} Defaults</span>
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={handleResetFullShiftToDefaults}
+                  disabled={isSaving}
+                  className="text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-200 flex items-center gap-1 transition-colors"
+                >
+                  <RotateCcw aria-hidden="true" size={11} />
+                  <span>Reset {editingShift} Defaults</span>
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -465,6 +513,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
               );
             })}
           </div>
+          </fieldset>
         </div>
 
         {/* Footer Actions */}
@@ -476,15 +525,17 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
           >
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={isSaving}
-            className="px-5 py-2.5 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold flex items-center space-x-2 shadow-md transition-all"
-          >
-            <Save aria-hidden="true" size={15} />
-            <span>{isSaving ? 'Saving...' : `Save ${editingShift} Shift Schedule`}</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={isSaving}
+              className="px-5 py-2.5 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold flex items-center space-x-2 shadow-md transition-all"
+            >
+              <Save aria-hidden="true" size={15} />
+              <span>{isSaving ? 'Saving...' : `Save ${editingShift} Shift Schedule`}</span>
+            </button>
+          )}
         </div>
     </Modal>
   );

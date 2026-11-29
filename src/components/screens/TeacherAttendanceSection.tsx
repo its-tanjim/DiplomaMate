@@ -2286,7 +2286,10 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
         </Modal>
       )}
 
-      {/* Configurable Shift & Period Schedule Modal */}
+      {/* Configurable Shift & Period Schedule Modal — view only in the
+          main app: a system_admin session here is redirected to the
+          separate admin app, so a save from here could never reach the
+          server. Editing lives in the Admin panel (Routines). */}
       <ShiftScheduleConfigModal
         isOpen={showScheduleConfigModal}
         onClose={() => setShowScheduleConfigModal(false)}
@@ -2295,6 +2298,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
         onSaveSchedule={saveShiftSchedule}
         onResetSchedule={resetShiftSchedule}
         onShiftChanged={nextShift => handleAttendanceShiftChange(nextShift)}
+        readOnly
       />
     </div>
   );

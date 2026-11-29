@@ -3267,15 +3267,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(`${shift} Shift period schedule saved.`);
           return data.schedule;
         }
-      } catch {
-        // Fallback to localUpdated
+        throw new Error(
+          typeof data.error === 'string' && data.error
+            ? data.error
+            : `Could not save ${shift} Shift schedule (server ${res.status}).`
+        );
+      } catch (err) {
+        // A failed server save must never pretend it succeeded: roll
+        // back the optimistic local update, show the real error, and
+        // throw so the modal stays open instead of closing as "saved".
+        // (Before this, a failed PUT fell through to a generic
+        // "updated" toast while the next launch overwrote the local
+        // copy with server defaults — the save looked done, then
+        // silently vanished.)
+        setShiftSchedules(prev => ({
+          ...prev,
+          [shift]: current
+        }));
+        const message = err instanceof Error ? err.message : 'Could not save shift schedule.';
+        showToast(message);
+        throw err instanceof Error ? err : new Error(message);
       }
     }
 
+    // Reached only for non-admin accounts: the system_admin branch
+    // above always returns (saved) or throws (failed). Local-only by
+    // design, and labelled as such.
     showToast(
-      userProfile.accountType === 'system_admin'
-        ? `${shift} Shift period schedule updated.`
-        : `${shift} Shift period schedule updated on this device only — only the admin can change the shared schedule.`
+      `${shift} Shift period schedule updated on this device only — only the admin can change the shared schedule.`
     );
     return localUpdated;
   };
@@ -3322,17 +3341,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(data.message || `${targetShift} Shift schedule reset.`);
           return data.schedule;
         }
-      } catch {
-        // Fallback to localReset
+        throw new Error(
+          typeof data.error === 'string' && data.error
+            ? data.error
+            : `Could not reset ${targetShift} Shift schedule (server ${res.status}).`
+        );
+      } catch (err) {
+        // Same rule as save: a failed server reset must not pretend it
+        // worked — roll back the optimistic local reset and surface it.
+        setShiftSchedules(prev => ({
+          ...prev,
+          [targetShift]: current
+        }));
+        const message = err instanceof Error ? err.message : 'Could not reset shift schedule.';
+        showToast(message);
+        throw err instanceof Error ? err : new Error(message);
       }
     }
 
+    // Reached only for non-admin accounts: the system_admin branch
+    // above always returns (reset) or throws (failed). Local-only by
+    // design, and labelled as such.
     showToast(
-      userProfile.accountType === 'system_admin'
-        ? periodNumber
-          ? `Period ${periodNumber} reset to suggested timing.`
-          : `${targetShift} Shift reset to default (${SHIFT_DEFAULT_START_TIME[targetShift]}, ${DEFAULT_PERIOD_DURATION_MINUTES} min).`
-        : `Timings reset on this device only — only the admin can change the shared schedule.`
+      `Timings reset on this device only — only the admin can change the shared schedule.`
     );
     return localReset;
   };
