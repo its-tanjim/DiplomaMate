@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { ShieldCheck, UserCheck, Bell, GraduationCap, Users, BookOpen, Settings } from 'lucide-react';
 import { fetchUnseenBroadcastCount } from '../../services/notificationsService';
 
@@ -11,6 +12,7 @@ export const MobileHeader: React.FC = () => {
     activeScreen, 
     setActiveScreen,
   } = useApp();
+  const { t } = useLanguage();
 
   // Broadcast inbox dot: unseen admin announcements. The bell opens the
   // Notifications inbox now (Reminders stay on the bottom nav).
@@ -54,11 +56,11 @@ export const MobileHeader: React.FC = () => {
         {/* Center: Shift & Section Badge */}
         {accountType !== 'system_admin' && (
           <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-text-secondary bg-slate-100 px-3 py-1 rounded-md border border-border-app">
-            <span className="text-text-primary font-semibold">{userProfile.shift} Shift</span>
+            <span className="text-text-primary font-semibold">{userProfile.shift === 'Morning' ? t('header.morning') : t('header.day')} {t('header.shift')}</span>
             <span className="text-text-muted">·</span>
-            <span>Sec {userProfile.section}</span>
+            <span>{t('header.section')} {userProfile.section}</span>
             <span className="text-text-muted">·</span>
-            <span>Sem {userProfile.semester}</span>
+            <span>{t('header.semester')} {userProfile.semester}</span>
           </div>
         )}
 
@@ -68,38 +70,38 @@ export const MobileHeader: React.FC = () => {
           {accountType === 'system_admin' && isServerVerifiedAdmin ? (
             <button 
               onClick={() => window.location.replace('https://admin.diplomamate.online/')}
-              title="System Administrator Account"
+              title={t('header.systemAdminAccount')}
               className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 border border-border-app text-text-secondary text-xs font-semibold whitespace-nowrap hover:bg-slate-200 transition-colors"
             >
               <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>System Admin</span>
+              <span>{t('header.systemAdmin')}</span>
             </button>
           ) : accountType === 'teacher' ? (
             <button 
               onClick={() => setActiveScreen('profile')}
-              title="Teacher Account"
+              title={t('header.teacherAccount')}
               className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 border border-border-app text-text-secondary text-xs font-semibold whitespace-nowrap hover:bg-slate-200 transition-colors"
             >
               <GraduationCap aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Teacher</span>
+              <span>{t('header.teacher')}</span>
             </button>
           ) : accountType === 'class_captain' ? (
             <button 
               onClick={() => setActiveScreen('profile')}
-              title="Class Captain Account"
+              title={t('header.captainAccount')}
               className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 border border-border-app text-text-secondary text-xs font-semibold whitespace-nowrap hover:bg-slate-200 transition-colors"
             >
               <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Class Captain</span>
+              <span>{t('header.classCaptain')}</span>
             </button>
           ) : (
             <button 
               onClick={() => setActiveScreen('profile')}
-              title="Student Account"
+              title={t('header.studentAccount')}
               className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-100 border border-border-app text-text-secondary text-xs font-semibold whitespace-nowrap hover:bg-slate-200 transition-colors"
             >
               <UserCheck aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Student</span>
+              <span>{t('header.student')}</span>
             </button>
           )}
 
@@ -112,10 +114,10 @@ export const MobileHeader: React.FC = () => {
                 ? 'bg-brand-blue text-white border-brand-blue'
                 : 'bg-transparent text-text-secondary border-transparent hover:text-text-primary'
             }`}
-            title="Academic Community Hub & Peer Discussions"
+            title={t('header.communityTitle')}
           >
             <Users aria-hidden="true" className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Community</span>
+            <span className="hidden sm:inline">{t('header.community')}</span>
           </button>
 
           {/* Quick Book List Button */}
@@ -127,10 +129,10 @@ export const MobileHeader: React.FC = () => {
                 ? 'bg-brand-blue text-white border-brand-blue'
                 : 'bg-transparent text-text-secondary border-transparent hover:text-text-primary'
             }`}
-            title="Book List & Central Subject Catalog"
+            title={t('header.bookListTitle')}
           >
             <BookOpen aria-hidden="true" className="w-4 h-4" />
-            <span className="hidden sm:inline">Book List</span>
+            <span className="hidden sm:inline">{t('header.bookList')}</span>
           </button>
 
           {/* Notifications bell — broadcast inbox */}
@@ -138,7 +140,7 @@ export const MobileHeader: React.FC = () => {
             onClick={() => setActiveScreen('notifications')}
             className={`min-h-10 min-w-9 p-2 rounded-xl text-text-secondary hover:text-text-primary hover:bg-slate-100 transition-colors relative flex items-center justify-center ${activeScreen === 'notifications' ? 'bg-slate-100 text-brand-blue' : ''}`}
             aria-label="View Notifications"
-            title="Notifications"
+            title={t('header.notifications')}
           >
             <Bell aria-hidden="true" className="w-4 h-4" />
             {unseenNotifications > 0 && (
@@ -151,7 +153,7 @@ export const MobileHeader: React.FC = () => {
             onClick={() => setActiveScreen('settings')}
             className={`min-h-10 min-w-9 p-2 rounded-xl text-text-secondary hover:text-text-primary hover:bg-slate-100 transition-colors flex items-center justify-center ${activeScreen === 'settings' ? 'bg-slate-100 text-brand-blue' : ''}`}
             aria-label="Settings"
-            title="Settings"
+            title={t('header.settings')}
           >
             <Settings aria-hidden="true" className="w-4 h-4" />
           </button>

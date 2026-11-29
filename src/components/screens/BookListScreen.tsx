@@ -15,6 +15,7 @@ import {
   Info
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { TECHNOLOGIES_DIRECTORY, normalizeTechnology } from '../../data/directoryData';
 import { buildStarterSubjectCatalog } from '../../data/starterSubjectCatalog';
 import {
@@ -25,6 +26,7 @@ import {
 
 export const BookListScreen: React.FC = () => {
   const { userProfile, currentTeacherProfile, isServerVerifiedAdmin } = useApp();
+  const { t } = useLanguage();
 
   // Resolve user's default technology and semester if available
   const defaultTechId = useMemo(() => {
@@ -185,15 +187,15 @@ export const BookListScreen: React.FC = () => {
                 onClick={() => window.location.replace('https://admin.diplomamate.online/')}
                 className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold hover:bg-amber-500/30 transition-colors"
               >
-                Manage Catalog (Admin)
+                {t('booklist.manageCatalog')}
               </button>
             )}
           </div>
           <h1 className="text-lg sm:text-xl font-extrabold tracking-tight">
-            Diploma Book List & Subject Directory
+            {t('booklist.title')}
           </h1>
           <p className="text-xs text-blue-200/90 leading-relaxed">
-            Select your Technology/Department, Regulation (2016 or 2022), and Semester (1–8) to view official BTEB subject codes, names, marks, and verification status.
+            {t('booklist.subtitle')}
           </p>
         </div>
       </div>
@@ -204,7 +206,7 @@ export const BookListScreen: React.FC = () => {
           <div className="flex items-center gap-1.5">
             <Filter className="w-4 h-4 text-blue-600" />
             <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-              Select Curriculum Filters (বিভাগ, প্রবিধান ও পর্ব)
+              {t('booklist.filtersTitle')}
             </h2>
           </div>
           <div className="flex items-center gap-2">
@@ -214,7 +216,7 @@ export const BookListScreen: React.FC = () => {
               className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1"
             >
               <Sparkles className="w-3 h-3" />
-              My Cohort
+              {t('booklist.myCohort')}
             </button>
             <span className="text-slate-300">|</span>
             <button
@@ -227,7 +229,7 @@ export const BookListScreen: React.FC = () => {
               className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 flex items-center gap-1"
             >
               <RotateCcw className="w-3 h-3" />
-              Clear
+              {t('booklist.clear')}
             </button>
           </div>
         </div>
@@ -238,7 +240,7 @@ export const BookListScreen: React.FC = () => {
             htmlFor="booklist-technology-select"
             className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5"
           >
-            1. Technology / Department (টেকনোলজি / বিভাগ) *
+            {t('booklist.techLabel')}
           </label>
           <select
             id="booklist-technology-select"
@@ -246,7 +248,7 @@ export const BookListScreen: React.FC = () => {
             onChange={(e) => setSelectedTechnologyKey(e.target.value)}
             className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-surface transition-colors"
           >
-            <option value="">-- Select Technology / Department (19 Technologies) --</option>
+            <option value="">{t('booklist.techPlaceholder')}</option>
             {TECHNOLOGIES_DIRECTORY.map((tech) => (
               <option key={tech.id} value={tech.id}>
                 {tech.name} [{tech.shortCode}]
@@ -259,7 +261,7 @@ export const BookListScreen: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-              2. Regulation (প্রবিধান: ২০১৬ / ২০২২) *
+              {t('booklist.regLabel')}
             </label>
             <div className="grid grid-cols-2 gap-2">
               {(['2016', '2022'] as CatalogRegulation[]).map((reg) => {
@@ -275,7 +277,7 @@ export const BookListScreen: React.FC = () => {
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    <span>{reg} Regulation</span>
+                    <span>{reg} {t('booklist.regulationWord')}</span>
                     {active && <CheckCircle2 className="w-3.5 h-3.5" />}
                   </button>
                 );
@@ -288,7 +290,7 @@ export const BookListScreen: React.FC = () => {
               htmlFor="booklist-semester-select"
               className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5"
             >
-              3. Semester (পর্ব: ১ম – ৮ম) *
+              {t('booklist.semLabel')}
             </label>
             <select
               id="booklist-semester-select"
@@ -298,10 +300,10 @@ export const BookListScreen: React.FC = () => {
               }
               className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-surface transition-colors"
             >
-              <option value="">-- Select Semester (1 to 8) --</option>
+              <option value="">{t('booklist.semPlaceholder')}</option>
               {([1, 2, 3, 4, 5, 6, 7, 8] as SemesterNumber[]).map((sem) => (
                 <option key={sem} value={sem}>
-                  Semester {sem} ({sem === 1 ? '1st' : sem === 2 ? '2nd' : sem === 3 ? '3rd' : `${sem}th`} Semester)
+                  {t('booklist.semesterWord')} {sem} ({sem === 1 ? t('semester.ordinal1st') : sem === 2 ? t('semester.ordinal2nd') : sem === 3 ? t('semester.ordinal3rd') : `${sem}${t('semester.ordinalTh')}`} {t('booklist.semesterWord')})
                 </option>
               ))}
             </select>
@@ -339,7 +341,7 @@ export const BookListScreen: React.FC = () => {
             <Layers className="w-5 h-5" />
           </div>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Please complete all three selections above (Technology/Department, Regulation 2016 or 2022, and Semester 1–8) to load the matching subject book list.
+            {t('booklist.completeSelections')}
           </p>
         </div>
       )}
@@ -355,18 +357,18 @@ export const BookListScreen: React.FC = () => {
                   {selectedTechObj?.name}
                 </h3>
                 <p className="text-[11px] text-slate-500 font-medium">
-                  Regulation {selectedRegulation} • Semester {selectedSemester} •{' '}
-                  <span className="font-bold text-blue-600">{records.length} Subject{records.length === 1 ? '' : 's'}</span>
+                  {t('booklist.regulationLabel')} {selectedRegulation} • {t('booklist.semesterLabel')} {selectedSemester} •{' '}
+                  <span className="font-bold text-blue-600">{records.length} {records.length === 1 ? t('booklist.subjectSingular') : t('booklist.subjectPlural')}</span>
                 </p>
               </div>
               {records.length > 0 && (
                 <div className="flex items-center gap-1.5 text-[10px] font-bold">
                   <span className="px-2 py-0.5 rounded-md bg-green-50 text-green-700 border border-green-200">
-                    {verifiedCount} Verified
+                    {verifiedCount} {t('booklist.verified')}
                   </span>
                   {provisionalCount > 0 && (
                     <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
-                      {provisionalCount} Provisional
+                      {provisionalCount} {t('booklist.provisional')}
                     </span>
                   )}
                 </div>
@@ -382,7 +384,7 @@ export const BookListScreen: React.FC = () => {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search by subject code (e.g. 66661) or subject name..."
+                    placeholder={t('booklist.searchPlaceholder')}
                     className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:bg-surface"
                   />
                 </div>
@@ -397,10 +399,10 @@ export const BookListScreen: React.FC = () => {
                       onChange={(e) => setSortBy(e.target.value as any)}
                       className="w-full pl-8 pr-2 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-blue-600"
                     >
-                      <option value="code">Sort: Code (Asc)</option>
-                      <option value="name">Sort: Name (A–Z)</option>
-                      <option value="marks">Sort: Marks</option>
-                      <option value="status">Sort: Verification</option>
+                      <option value="code">{t('booklist.sortCode')}</option>
+                      <option value="name">{t('booklist.sortName')}</option>
+                      <option value="marks">{t('booklist.sortMarks')}</option>
+                      <option value="status">{t('booklist.sortStatus')}</option>
                     </select>
                   </div>
 
@@ -410,9 +412,9 @@ export const BookListScreen: React.FC = () => {
                     onChange={(e) => setStatusFilter(e.target.value as any)}
                     className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-blue-600"
                   >
-                    <option value="ALL">All Status</option>
-                    <option value="verified">Verified</option>
-                    <option value="provisional">Provisional</option>
+                    <option value="ALL">{t('booklist.allStatus')}</option>
+                    <option value="verified">{t('booklist.verified')}</option>
+                    <option value="provisional">{t('booklist.provisional')}</option>
                   </select>
                 </div>
               </div>
@@ -422,7 +424,7 @@ export const BookListScreen: React.FC = () => {
           {/* Loading State */}
           {loading && (
             <div className="bg-surface rounded-2xl p-6 border border-slate-200/80 text-center text-xs text-slate-500 font-semibold">
-              Loading subject book list...
+              {t('booklist.loading')}
             </div>
           )}
 
@@ -433,13 +435,13 @@ export const BookListScreen: React.FC = () => {
                 <AlertCircle className="w-6 h-6" />
               </div>
               <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                Book list is not available for this selection yet.
+                {t('semester.emptyTitle')}
               </h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                No verified or provisional curriculum subjects have been imported yet for{' '}
-                <span className="font-bold text-slate-700">{selectedTechObj?.name}</span> under{' '}
-                <span className="font-bold text-slate-700">Regulation {selectedRegulation}</span>,{' '}
-                <span className="font-bold text-slate-700">Semester {selectedSemester}</span>.
+                {t('booklist.noSubjectsStart')}{' '}
+                <span className="font-bold text-slate-700">{selectedTechObj?.name}</span>{t('booklist.noSubjectsMid')}{' '}
+                <span className="font-bold text-slate-700">{t('booklist.regulationLabel')} {selectedRegulation}</span>,{' '}
+                <span className="font-bold text-slate-700">{t('booklist.semesterLabel')} {selectedSemester}</span>{t('booklist.noSubjectsEnd')}
               </p>
             </div>
           )}
@@ -448,7 +450,7 @@ export const BookListScreen: React.FC = () => {
           {!loading && records.length > 0 && displayedSubjects.length === 0 && (
             <div className="bg-surface rounded-2xl p-5 border border-slate-200/80 text-center space-y-2">
               <p className="text-xs font-bold text-slate-700">
-                No subjects match your search "{searchQuery}".
+                {t('booklist.noMatchStart')}{searchQuery}{t('booklist.noMatchEnd')}
               </p>
               <button
                 type="button"
@@ -458,7 +460,7 @@ export const BookListScreen: React.FC = () => {
                 }}
                 className="text-xs font-bold text-blue-600 hover:underline"
               >
-                Reset search filter
+                {t('booklist.resetFilter')}
               </button>
             </div>
           )}
@@ -480,7 +482,7 @@ export const BookListScreen: React.FC = () => {
                             #{idx + 1}
                           </span>
                           <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-mono text-xs font-extrabold">
-                            Code: {subj.subject_code}
+                            {t('booklist.codeLabel')} {subj.subject_code}
                           </span>
                           {subj.subject_type && (
                             <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
@@ -495,17 +497,17 @@ export const BookListScreen: React.FC = () => {
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-600">
                           <span>
-                            <strong className="text-slate-800">Regulation:</strong> {subj.regulation}
+                            <strong className="text-slate-800">{t('booklist.regulationColon')}</strong> {subj.regulation}
                           </span>
                           <span>•</span>
                           <span>
-                            <strong className="text-slate-800">Semester:</strong> {subj.semester}
+                            <strong className="text-slate-800">{t('booklist.semesterColon')}</strong> {subj.semester}
                           </span>
                           {subj.credits !== null && subj.credits !== undefined && (
                             <>
                               <span>•</span>
                               <span>
-                                <strong className="text-slate-800">Credits:</strong> {subj.credits}
+                                <strong className="text-slate-800">{t('booklist.creditsColon')}</strong> {subj.credits}
                               </span>
                             </>
                           )}
@@ -513,7 +515,7 @@ export const BookListScreen: React.FC = () => {
                             <>
                               <span>•</span>
                               <span>
-                                <strong className="text-slate-800">Marks:</strong> {subj.marks}
+                                <strong className="text-slate-800">{t('booklist.marksColon')}</strong> {subj.marks}
                               </span>
                             </>
                           )}
@@ -521,7 +523,7 @@ export const BookListScreen: React.FC = () => {
                             <>
                               <span>•</span>
                               <span>
-                                <strong className="text-slate-800">Theory/Wk:</strong> {subj.theory_per_week}
+                                <strong className="text-slate-800">{t('booklist.theoryColon')}</strong> {subj.theory_per_week}
                               </span>
                             </>
                           )}
@@ -529,7 +531,7 @@ export const BookListScreen: React.FC = () => {
                             <>
                               <span>•</span>
                               <span>
-                                <strong className="text-slate-800">Practical/Wk:</strong> {subj.practical_per_week}
+                                <strong className="text-slate-800">{t('booklist.practicalColon')}</strong> {subj.practical_per_week}
                               </span>
                             </>
                           )}
@@ -557,7 +559,7 @@ export const BookListScreen: React.FC = () => {
                           ) : (
                             <Clock className="w-3.5 h-3.5 text-amber-600" />
                           )}
-                          {subj.verification_status}
+                          {subj.verification_status === 'verified' ? t('booklist.verified') : subj.verification_status === 'provisional' ? t('booklist.provisional') : t('booklist.unverified')}
                         </span>
 
                         {subj.source_url && (
@@ -567,7 +569,7 @@ export const BookListScreen: React.FC = () => {
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-600 hover:underline"
                           >
-                            <span>BTEB Source</span>
+                            <span>{t('booklist.btebSource')}</span>
                             <ExternalLink className="w-2.5 h-2.5" />
                           </a>
                         )}

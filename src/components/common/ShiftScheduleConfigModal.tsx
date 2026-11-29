@@ -24,6 +24,7 @@ import {
 } from '../../data/shiftScheduleUtils';
 import { TimePicker } from './TimePicker';
 import { Modal } from './Modal';
+import { useOptionalLanguage } from '../../context/LanguageContext';
 
 interface ShiftScheduleConfigModalProps {
   isOpen: boolean;
@@ -56,6 +57,13 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
   onShiftChanged,
   readOnly = false
 }) => {
+  // The modal is shared with the admin app, which has no
+  // LanguageProvider: useOptionalLanguage falls back to English there.
+  const { t } = useOptionalLanguage();
+
+  // Display name for a shift in the current language; the stored
+  // value stays English (it is data).
+  const shiftName = (s: Shift): string => (s === 'Morning' ? t('routine.shiftMorning') : t('routine.shiftDay'));
   const [editingShift, setEditingShift] = useState<Shift>(initialShift);
   const [draftConfig, setDraftConfig] = useState<ShiftScheduleConfig>(() =>
     shiftSchedules[initialShift] || buildDefaultShiftScheduleConfig(initialShift)
@@ -250,10 +258,10 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
             </div>
             <div>
               <h3 id="shift-schedule-title" className="text-base font-bold text-slate-900">
-                Configurable Period & Shift Schedule
+                {t('schedule.title')}
               </h3>
               <p className="text-[11px] text-slate-500">
-                Morning (08:00 AM default) & Day (01:30 PM default) settings are stored separately
+                {t('schedule.subtitle')}
               </p>
             </div>
           </div>
@@ -278,7 +286,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
             }`}
           >
             <Sun aria-hidden="true" size={14} className={editingShift === 'Morning' ? 'text-amber-500' : 'text-slate-400'} />
-            <span>Morning Shift (Default 08:00 AM)</span>
+            <span>{t('schedule.morningTab')}</span>
           </button>
           <button
             type="button"
@@ -290,7 +298,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
             }`}
           >
             <Moon aria-hidden="true" size={14} className={editingShift === 'Day' ? 'text-blue-600' : 'text-slate-400'} />
-            <span>Day Shift (Default 01:30 PM)</span>
+            <span>{t('schedule.dayTab')}</span>
           </button>
         </div>
 
@@ -300,7 +308,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
             <div className="bg-blue-50/90 border border-blue-200 rounded-xl p-2.5 flex items-start gap-2 text-[11px] text-blue-900">
               <AlertCircle aria-hidden="true" size={14} className="text-blue-600 shrink-0 mt-px" />
               <span>
-                <strong>View only.</strong> Only the admin can change the shared schedule — edit it in the Admin panel under Routines → Period &amp; Shift Schedule.
+                <strong>{t('schedule.viewOnly')}</strong> {t('schedule.viewOnlyRest')}
               </span>
             </div>
           )}
@@ -310,7 +318,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                 <Clock aria-hidden="true" size={13} className="text-blue-600" />
-                {editingShift} Shift Base Parameters
+                {shiftName(editingShift)} {t('schedule.baseParamsSuffix')}
               </span>
               {!readOnly && (
                 <button
@@ -320,7 +328,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                   className="text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-200 flex items-center gap-1 transition-colors"
                 >
                   <RotateCcw aria-hidden="true" size={11} />
-                  <span>Reset {editingShift} Defaults</span>
+                  <span>{t('schedule.resetDefaults').replace('{shift}', shiftName(editingShift))}</span>
                 </button>
               )}
             </div>
@@ -329,19 +337,19 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
               {/* 1. First Period Start Time */}
               <div>
                 <TimePicker
-                  label="1st Period Start Time"
+                  label={t('schedule.firstPeriodStart')}
                   value={draftConfig.firstPeriodStartTime}
                   onChange={handleFirstPeriodStartChange}
                 />
                 <p className="text-[10px] text-slate-500 mt-1">
-                  Default for {editingShift}: <strong>{SHIFT_DEFAULT_START_TIME[editingShift]}</strong>
+                  {t('schedule.defaultFor').replace('{shift}', shiftName(editingShift))} <strong>{SHIFT_DEFAULT_START_TIME[editingShift]}</strong>
                 </p>
               </div>
 
               {/* 2. Default Period Duration */}
               <div>
                 <label className="text-xs font-semibold text-slate-600 block mb-1">
-                  Default Period Duration (Min)
+                  {t('schedule.durationLabel')}
                 </label>
                 <div className="flex items-center space-x-1.5">
                   <input
@@ -365,7 +373,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                           : 'bg-surface text-slate-600 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {mins}m{mins === 45 ? ' (Def)' : ''}
+                      {mins}{t('schedule.minShort')}{mins === 45 ? ' ' + t('schedule.defaultTag') : ''}
                     </button>
                   ))}
                 </div>
@@ -374,7 +382,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
               {/* 3. Number of Periods */}
               <div>
                 <label className="text-xs font-semibold text-slate-600 block mb-1">
-                  Number of Periods (1 - 12)
+                  {t('schedule.periodCountLabel')}
                 </label>
                 <select
                   value={draftConfig.numberOfPeriods}
@@ -383,7 +391,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                 >
                   {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(cnt => (
                     <option key={cnt} value={cnt}>
-                      {cnt} {cnt === 1 ? 'Period' : 'Periods'} {cnt === 7 ? '(Standard)' : ''}
+                      {cnt} {cnt === 1 ? t('schedule.periodSingular') : t('schedule.periodsPlural')} {cnt === 7 ? t('schedule.standardTag') : ''}
                     </option>
                   ))}
                 </select>
@@ -395,7 +403,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                 <div className="flex items-center space-x-2">
                   <AlertCircle aria-hidden="true" size={14} className="text-amber-600 shrink-0" />
                   <span>
-                    <strong>{manualOverrideCount}</strong> period(s) have manual time overrides and are preserved automatically when base settings change.
+                    {t('schedule.manualOverrides').replace('{count}', String(manualOverrideCount))}
                   </span>
                 </div>
               </div>
@@ -406,7 +414,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
           <div className="space-y-2.5">
             <div className="flex items-center justify-between px-1">
               <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                Individual Period Timings & Breaks ({draftConfig.periods.length} Periods)
+                {t('schedule.periodTimings')} ({draftConfig.periods.length} {t('schedule.periodsWord')})
               </h4>
             </div>
 
@@ -424,21 +432,21 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div className="flex items-center space-x-2">
                       <span className="px-2.5 py-0.5 rounded-lg bg-blue-950 text-white text-xs font-bold">
-                        Period {slot.periodNumber}
+                        {t('schedule.periodWord')} {slot.periodNumber}
                       </span>
                       <span className="text-xs font-semibold text-slate-700">
                         {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                        {slot.durationMinutes} min
+                        {slot.durationMinutes} {t('schedule.minWord')}
                       </span>
                       {slot.isManuallyEdited ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300">
-                          <Edit3 aria-hidden="true" size={10} /> Manual Override Preserved
+                          <Edit3 aria-hidden="true" size={10} /> {t('schedule.manualOverride')}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-green-50 text-green-700 border border-green-200">
-                          <CheckCircle2 aria-hidden="true" size={10} /> Auto-Calculated
+                          <CheckCircle2 aria-hidden="true" size={10} /> {t('schedule.autoCalculated')}
                         </span>
                       )}
                     </div>
@@ -450,21 +458,21 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                         className="text-[11px] font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200 flex items-center gap-1"
                       >
                         <RotateCcw aria-hidden="true" size={11} />
-                        <span>Reset Period {slot.periodNumber}</span>
+                        <span>{t('schedule.resetPeriod').replace('{n}', String(slot.periodNumber))}</span>
                       </button>
                     )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                     <TimePicker
-                      label={`P${slot.periodNumber} Start Time`}
+                      label={'P' + slot.periodNumber + ' ' + t('schedule.startTime')}
                       value={slot.startTime}
                       onChange={val =>
                         handleIndividualPeriodTimeEdit(slot.periodNumber, { startTime: val })
                       }
                     />
                     <TimePicker
-                      label={`P${slot.periodNumber} End Time`}
+                      label={'P' + slot.periodNumber + ' ' + t('schedule.endTime')}
                       value={slot.endTime}
                       onChange={val =>
                         handleIndividualPeriodTimeEdit(slot.periodNumber, { endTime: val })
@@ -474,7 +482,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                       <div>
                         <label className="text-xs font-semibold text-slate-600 flex items-center gap-1 mb-1">
                           <Coffee aria-hidden="true" size={11} className="text-amber-600" />
-                          <span>Break After P{slot.periodNumber} (Min)</span>
+                          <span>{t('schedule.breakAfter').replace('{n}', String(slot.periodNumber))}</span>
                         </label>
                         <div className="flex items-center space-x-1">
                           <input
@@ -499,14 +507,14 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                                   : 'bg-surface text-slate-600 border-slate-200 hover:bg-slate-50'
                               }`}
                             >
-                              {bm}m
+                              {bm}{t('schedule.minShort')}
                             </button>
                           ))}
                         </div>
                       </div>
                     ) : (
                       <div className="text-[11px] text-slate-400 italic pb-2">
-                        Final period of {editingShift} Shift
+                        {t('schedule.finalPeriod').replace('{shift}', shiftName(editingShift))}
                       </div>
                     )}
                   </div>
@@ -524,7 +532,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
             onClick={onClose}
             className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
           >
-            Cancel
+            {t('teacher.cancel')}
           </button>
           {!readOnly && (
             <button
@@ -534,7 +542,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
               className="px-5 py-2.5 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold flex items-center space-x-2 shadow-md transition-all"
             >
               <Save aria-hidden="true" size={15} />
-              <span>{isSaving ? 'Saving...' : `Save ${editingShift} Shift Schedule`}</span>
+              <span>{isSaving ? t('schedule.saving') : t('schedule.saveShift').replace('{shift}', shiftName(editingShift))}</span>
             </button>
           )}
         </div>

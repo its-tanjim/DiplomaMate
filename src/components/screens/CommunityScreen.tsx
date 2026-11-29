@@ -48,6 +48,7 @@ import {
 } from '../../types';
 import { POLYTECHNIC_COLLEGES, DEPARTMENTS } from '../../data/mockData';
 import { Modal } from '../common/Modal';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const CommunityScreen: React.FC = () => {
   const { 
@@ -57,6 +58,8 @@ export const CommunityScreen: React.FC = () => {
     setActiveScreen, 
     isServerVerifiedAdmin 
   } = useApp();
+
+  const { t } = useLanguage();
 
   // Community creation: server-verified admins, verified teachers, and
   // verified Class Captains can all create academic communities. Plain
@@ -261,10 +264,10 @@ export const CommunityScreen: React.FC = () => {
           setUserMemberships(map);
         }
       } else {
-        setErrorMsg(data.error || 'Failed to load communities.');
+        setErrorMsg(data.error || t('community.errLoadCommunities'));
       }
     } catch {
-      setErrorMsg('Network error while connecting to academic community service.');
+      setErrorMsg(t('community.errLoadCommunitiesNetwork'));
     } finally {
       setLoading(false);
     }
@@ -292,10 +295,10 @@ export const CommunityScreen: React.FC = () => {
       if (data.success) {
         setMessages(data.messages || []);
       } else {
-        setErrorMsg(data.error || 'Failed to load messages.');
+        setErrorMsg(data.error || t('community.errLoadMessages'));
       }
     } catch {
-      setErrorMsg('Failed to load community chat feed.');
+      setErrorMsg(t('community.errLoadFeed'));
     } finally {
       setLoadingMessages(false);
     }
@@ -366,7 +369,7 @@ export const CommunityScreen: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        showToast(data.message || 'Joined academic group successfully!');
+        showToast(data.message || t('community.joinedSuccess'));
         // Update the membership right away so "My Groups" reflects the
         // join immediately, even before the reload below returns.
         if (data.membership) {
@@ -377,10 +380,10 @@ export const CommunityScreen: React.FC = () => {
           setSelectedCommunity(community);
         }
       } else {
-        setErrorMsg(data.error || 'Failed to join group.');
+        setErrorMsg(data.error || t('community.errJoin'));
       }
     } catch {
-      setErrorMsg('Network error attempting to join group.');
+      setErrorMsg(t('community.errJoinNetwork'));
     }
   };
 
@@ -393,14 +396,14 @@ export const CommunityScreen: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        showToast('You have left the community.');
+        showToast(t('community.leftSuccess'));
         setSelectedCommunity(null);
         await loadCommunities();
       } else {
-        setErrorMsg(data.error || 'Failed to leave community.');
+        setErrorMsg(data.error || t('community.errLeave'));
       }
     } catch {
-      setErrorMsg('Network error leaving community.');
+      setErrorMsg(t('community.errLeaveNetwork'));
     }
   };
 
@@ -425,7 +428,7 @@ export const CommunityScreen: React.FC = () => {
         showToast(data.message);
       }
     } catch {
-      setErrorMsg('Failed to update notification settings.');
+      setErrorMsg(t('community.errMute'));
     }
   };
 
@@ -445,13 +448,13 @@ export const CommunityScreen: React.FC = () => {
                        file.name.endsWith('.doc');
 
     if (isVideo && file.size > 15 * 1024 * 1024) {
-      setErrorMsg('Video files cannot exceed 15 MB in size.');
+      setErrorMsg(t('community.errVideoSize'));
       e.target.value = '';
       return;
     }
 
     if (!isVideo && file.size > 10 * 1024 * 1024) {
-      setErrorMsg('Document and study notes files cannot exceed 10 MB in size.');
+      setErrorMsg(t('community.errDocSize'));
       e.target.value = '';
       return;
     }
@@ -542,10 +545,10 @@ export const CommunityScreen: React.FC = () => {
         }
         if (fileInputRef.current) fileInputRef.current.value = '';
       } else {
-        setErrorMsg(data.error || 'Failed to post message.');
+        setErrorMsg(data.error || t('community.errPostMessage'));
       }
     } catch {
-      setErrorMsg('Network error posting message.');
+      setErrorMsg(t('community.errPostMessageNetwork'));
     } finally {
       setIsSubmittingMessage(false);
     }
@@ -559,14 +562,14 @@ export const CommunityScreen: React.FC = () => {
     try {
       const res = await apiFetch(att.file_url, { headers: getHeaders() });
       if (!res.ok) {
-        setErrorMsg('Could not download this file.');
+        setErrorMsg(t('community.errDownloadFile'));
         return;
       }
       const blob = await res.blob();
       const ok = await nativeService.downloadBlob(blob, att.file_name);
-      if (!ok) setErrorMsg('Could not download this file.');
+      if (!ok) setErrorMsg(t('community.errDownloadFile'));
     } catch {
-      setErrorMsg('Network error downloading file.');
+      setErrorMsg(t('community.errDownloadNetwork'));
     }
   };
 
@@ -583,10 +586,10 @@ export const CommunityScreen: React.FC = () => {
         setMessages(prev => prev.map(m => m.id === msgId ? { ...m, is_pinned: data.is_pinned } : m));
         showToast(data.message);
       } else {
-        setErrorMsg(data.error || 'Failed to toggle pin.');
+        setErrorMsg(data.error || t('community.errTogglePin'));
       }
     } catch {
-      setErrorMsg('Failed to update pinned status.');
+      setErrorMsg(t('community.errPinStatus'));
     }
   };
 
@@ -601,12 +604,12 @@ export const CommunityScreen: React.FC = () => {
       const data = await res.json();
       if (data.success) {
         setMessages(prev => prev.filter(m => m.id !== msgId));
-        showToast('Message removed.');
+        showToast(t('community.messageRemoved'));
       } else {
-        setErrorMsg(data.error || 'Failed to delete message.');
+        setErrorMsg(data.error || t('community.errDeleteMessage'));
       }
     } catch {
-      setErrorMsg('Failed to delete message.');
+      setErrorMsg(t('community.errDeleteMessage'));
     }
   };
 
@@ -625,15 +628,15 @@ export const CommunityScreen: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        showToast('Thank you. Your report has been submitted to moderators and administrators.');
+        showToast(t('community.reportThanks'));
         setShowReportModal(false);
         setReportingTarget(null);
         setReportDetails('');
       } else {
-        setErrorMsg(data.error || 'Failed to submit report.');
+        setErrorMsg(data.error || t('community.errSubmitReport'));
       }
     } catch {
-      setErrorMsg('Network error submitting report.');
+      setErrorMsg(t('community.errSubmitReportNetwork'));
     }
   };
 
@@ -641,7 +644,7 @@ export const CommunityScreen: React.FC = () => {
   const handleCreateCommunity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createName.trim()) {
-      setErrorMsg('Please provide a community name.');
+      setErrorMsg(t('community.errNeedName'));
       return;
     }
 
@@ -665,17 +668,17 @@ export const CommunityScreen: React.FC = () => {
       });
       const data = await res.json();
       if (data.success && data.community) {
-        showToast(`Created "${data.community.name}" successfully!`);
+        showToast(`${t('community.createdPrefix')}${data.community.name}${t('community.createdSuffix')}`);
         setShowCreateModal(false);
         setCreateName('');
         setCreateDescription('');
         await loadCommunities();
         setSelectedCommunity(data.community);
       } else {
-        setErrorMsg(data.error || 'Failed to create academic community.');
+        setErrorMsg(data.error || t('community.errCreate'));
       }
     } catch {
-      setErrorMsg('Network error creating community.');
+      setErrorMsg(t('community.errCreateNetwork'));
     } finally {
       setIsCreating(false);
     }
@@ -753,7 +756,7 @@ export const CommunityScreen: React.FC = () => {
                 }}
                 className="p-1.5 -ml-1 rounded-lg bg-surface/10 hover:bg-surface/20 text-white transition-colors cursor-pointer shrink-0"
                 aria-label="Back to Communities Hub"
-                title="Back to Communities Hub"
+                title={t('community.backHubTitle')}
               >
                 <ChevronLeft aria-hidden="true" className="w-5 h-5" />
               </button>
@@ -765,11 +768,11 @@ export const CommunityScreen: React.FC = () => {
                   </h2>
                   {selectedCommunity.visibility === 'private' ? (
                     <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/30">
-                      <Lock aria-hidden="true" className="w-2.5 h-2.5" /> Private
+                      <Lock aria-hidden="true" className="w-2.5 h-2.5" /> {t('community.privateWord')}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-500/20 text-teal-200 border border-teal-400/30">
-                      <Globe aria-hidden="true" className="w-2.5 h-2.5" /> Public
+                      <Globe aria-hidden="true" className="w-2.5 h-2.5" /> {t('community.publicWord')}
                     </span>
                   )}
                 </div>
@@ -779,9 +782,9 @@ export const CommunityScreen: React.FC = () => {
                   <span>·</span>
                   <span className="font-medium text-white">{selectedCommunity.department}</span>
                   <span>·</span>
-                  <span>Sem {selectedCommunity.semester}</span>
+                  <span>{t('community.semesterWord')} {selectedCommunity.semester}</span>
                   <span>·</span>
-                  <span>{selectedCommunity.member_count} Members</span>
+                  <span>{selectedCommunity.member_count} {t('community.membersWord')}</span>
                 </div>
               </div>
             </div>
@@ -797,7 +800,7 @@ export const CommunityScreen: React.FC = () => {
                     : 'bg-surface/10 text-white hover:bg-surface/20'
                 }`}
                 aria-label={userMemberships[selectedCommunity.id]?.is_muted ? 'Unmute Group Notifications' : 'Mute Group Notifications'}
-                title={userMemberships[selectedCommunity.id]?.is_muted ? 'Unmute Group Notifications' : 'Mute Group Notifications'}
+                title={userMemberships[selectedCommunity.id]?.is_muted ? t('community.unmuteTitle') : t('community.muteTitle')}
               >
                 {userMemberships[selectedCommunity.id]?.is_muted ? (
                   <BellOff aria-hidden="true" className="w-4 h-4" />
@@ -811,7 +814,7 @@ export const CommunityScreen: React.FC = () => {
                 onClick={() => setShowMembersModal(true)}
                 className="p-2 rounded-lg bg-surface/10 hover:bg-surface/20 text-white transition-colors cursor-pointer"
                 aria-label="View Group Members"
-                title="View Group Members"
+                title={t('community.viewMembersTitle')}
               >
                 <Users aria-hidden="true" className="w-4 h-4" />
               </button>
@@ -821,7 +824,7 @@ export const CommunityScreen: React.FC = () => {
                 onClick={() => handleLeave(selectedCommunity.id)}
                 className="p-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 transition-colors cursor-pointer"
                 aria-label="Leave Community"
-                title="Leave Community"
+                title={t('community.leaveTitle')}
               >
                 <LogOut aria-hidden="true" className="w-4 h-4" />
               </button>
@@ -835,9 +838,9 @@ export const CommunityScreen: React.FC = () => {
                 <Pin aria-hidden="true" className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 rotate-45" />
                 <div className="min-w-0">
                   <div className="font-semibold text-amber-900 flex items-center gap-1.5">
-                    <span>Pinned Announcement</span>
+                    <span>{t('community.pinnedAnnouncement')}</span>
                     <span className="text-[10px] text-amber-700 font-normal">
-                      by {pinnedAnnouncements[0].sender_name} ({pinnedAnnouncements[0].sender_role})
+                      {t('community.byPrefix')}{pinnedAnnouncements[0].sender_name} ({pinnedAnnouncements[0].sender_role})
                     </span>
                   </div>
                   <p className="text-amber-900 mt-0.5 line-clamp-2">
@@ -849,7 +852,7 @@ export const CommunityScreen: React.FC = () => {
                 onClick={() => setShowPinnedOnly(prev => !prev)}
                 className="shrink-0 text-[11px] font-bold text-amber-800 hover:text-amber-950 underline cursor-pointer"
               >
-                {showPinnedOnly ? 'Show All' : 'Filter Pinned'}
+                {showPinnedOnly ? t('community.showAll') : t('community.filterPinned')}
               </button>
             </div>
           )}
@@ -860,7 +863,7 @@ export const CommunityScreen: React.FC = () => {
               <Search aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search messages, notes, PDFs..."
+                placeholder={t('community.searchPh')}
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-surface border border-slate-200 rounded-lg focus:outline-none focus:border-brand-blue"
@@ -883,7 +886,7 @@ export const CommunityScreen: React.FC = () => {
                   filterType === 'all' ? 'bg-brand-blue text-white' : 'bg-surface text-slate-600 border border-slate-200'
                 }`}
               >
-                All
+                {t('community.filterAll')}
               </button>
               <button
                 onClick={() => setFilterType('files')}
@@ -891,7 +894,7 @@ export const CommunityScreen: React.FC = () => {
                   filterType === 'files' ? 'bg-brand-blue text-white' : 'bg-surface text-slate-600 border border-slate-200'
                 }`}
               >
-                <FileText aria-hidden="true" className="w-3 h-3" /> Files & Videos
+                <FileText aria-hidden="true" className="w-3 h-3" /> {t('community.filterFiles')}
               </button>
             </div>
           </div>
@@ -901,14 +904,14 @@ export const CommunityScreen: React.FC = () => {
             {loadingMessages ? (
               <div className="flex flex-col items-center justify-center py-12 text-slate-400 text-xs gap-2">
                 <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-                <span>Loading academic messages...</span>
+                <span>{t('community.loadingMessages')}</span>
               </div>
             ) : messages.length === 0 ? (
               <div className="text-center py-12 px-4 text-slate-500">
                 <div className="w-12 h-12 rounded-full bg-blue-100/70 text-brand-blue mx-auto flex items-center justify-center mb-2.5">
                   <MessageSquare aria-hidden="true" className="w-6 h-6" />
                 </div>
-                <h4 className="font-bold text-sm text-text-primary">No messages yet</h4>
+                <h4 className="font-bold text-sm text-text-primary">{t('community.noMessages')}</h4>
               </div>
             ) : (
               messages
@@ -935,19 +938,19 @@ export const CommunityScreen: React.FC = () => {
                         {/* Role Badges */}
                         {msg.sender_role === 'teacher' ? (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                            <GraduationCap aria-hidden="true" className="w-3 h-3" /> Teacher
+                            <GraduationCap aria-hidden="true" className="w-3 h-3" /> {t('community.roleTeacher')}
                           </span>
                         ) : msg.sender_role === 'class_captain' ? (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200">
-                            <ShieldCheck aria-hidden="true" className="w-3 h-3" /> Class Captain
+                            <ShieldCheck aria-hidden="true" className="w-3 h-3" /> {t('community.roleCaptain')}
                           </span>
                         ) : (
-                          <span className="text-[10px] text-slate-400">Student</span>
+                          <span className="text-[10px] text-slate-400">{t('community.roleStudent')}</span>
                         )}
 
                         {msg.is_moderator && (
                           <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1 rounded border border-amber-200">
-                            Mod
+                            {t('community.roleMod')}
                           </span>
                         )}
 
@@ -966,7 +969,7 @@ export const CommunityScreen: React.FC = () => {
                         {/* Pinned Indicator on Message */}
                         {msg.is_pinned && (
                           <div className={`flex items-center gap-1 text-[10px] font-bold mb-1.5 ${isAuthor ? 'text-amber-200' : 'text-amber-700'}`}>
-                            <Pin aria-hidden="true" className="w-3 h-3 rotate-45" /> Pinned Study Note
+                            <Pin aria-hidden="true" className="w-3 h-3 rotate-45" /> {t('community.pinnedNote')}
                           </div>
                         )}
 
@@ -1019,10 +1022,10 @@ export const CommunityScreen: React.FC = () => {
                                           ? 'bg-surface text-blue-700 hover:bg-blue-50'
                                           : 'bg-blue-50 text-brand-blue hover:bg-blue-100'
                                       }`}
-                                      title="Download File"
+                                      title={t('community.downloadFileTitle')}
                                     >
                                       <Download aria-hidden="true" className="w-3.5 h-3.5" />
-                                      <span className="hidden sm:inline">Download</span>
+                                      <span className="hidden sm:inline">{t('community.download')}</span>
                                     </button>
                                   </div>
                                 )}
@@ -1042,7 +1045,7 @@ export const CommunityScreen: React.FC = () => {
                               className="hover:underline flex items-center gap-0.5 cursor-pointer"
                             >
                               <Pin aria-hidden="true" className="w-2.5 h-2.5" />
-                              <span>{msg.is_pinned ? 'Unpin' : 'Pin'}</span>
+                              <span>{msg.is_pinned ? t('community.unpin') : t('community.pin')}</span>
                             </button>
                           )}
 
@@ -1053,7 +1056,7 @@ export const CommunityScreen: React.FC = () => {
                               className="hover:text-rose-400 flex items-center gap-0.5 cursor-pointer"
                             >
                               <Trash2 aria-hidden="true" className="w-2.5 h-2.5" />
-                              <span>Delete</span>
+                              <span>{t('community.delete')}</span>
                             </button>
                           )}
 
@@ -1067,7 +1070,7 @@ export const CommunityScreen: React.FC = () => {
                               className="hover:text-rose-500 flex items-center gap-0.5 cursor-pointer"
                             >
                               <AlertTriangle aria-hidden="true" className="w-2.5 h-2.5" />
-                              <span>Report</span>
+                              <span>{t('community.report')}</span>
                             </button>
                           )}
                         </div>
@@ -1122,7 +1125,7 @@ export const CommunityScreen: React.FC = () => {
               onClick={() => fileInputRef.current?.click()}
               className="p-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-brand-blue transition-colors cursor-pointer shrink-0"
               aria-label="Share PDF, Study Note, or Lab Video"
-              title="Share PDF, Study Note, or Lab Video (Max 15MB video, 10MB PDF)"
+              title={t('community.shareTitle')}
             >
               <Upload aria-hidden="true" className="w-4 h-4" />
             </button>
@@ -1130,7 +1133,7 @@ export const CommunityScreen: React.FC = () => {
             {/* Text Input */}
             <input
               type="text"
-              placeholder={`Message ${selectedCommunity.name}...`}
+              placeholder={`${t('community.messagePrefix')}${selectedCommunity.name}...`}
               value={newMsgContent}
               onChange={e => setNewMsgContent(e.target.value)}
               className="flex-1 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-brand-blue focus:bg-surface transition-colors"
@@ -1142,7 +1145,7 @@ export const CommunityScreen: React.FC = () => {
                 type="button"
                 onClick={() => setPinOnSend(prev => !prev)}
                 aria-pressed={pinOnSend}
-                title={pinOnSend ? 'Pinned — this message will be pinned when sent' : 'Pin this message when sent'}
+                title={pinOnSend ? t('community.pinnedOnSendTitle') : t('community.pinOnSendTitle')}
                 className={`p-2.5 rounded-xl border transition-colors cursor-pointer shrink-0 ${
                   pinOnSend
                     ? 'bg-amber-100 border-amber-300 text-amber-700'
@@ -1159,7 +1162,7 @@ export const CommunityScreen: React.FC = () => {
               disabled={isSubmittingMessage || (!newMsgContent.trim() && !attachment)}
               className="p-2.5 rounded-xl bg-brand-blue hover:bg-blue-700 disabled:opacity-50 text-white transition-colors cursor-pointer shrink-0"
               aria-label="Send message"
-              title="Send message"
+              title={t('community.sendTitle')}
             >
               <Send aria-hidden="true" className="w-4 h-4" />
             </button>
@@ -1175,7 +1178,7 @@ export const CommunityScreen: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10">
               <div>
                 <h1 className="ios-large-title text-xl sm:text-2xl font-bold tracking-tight text-white">
-                  Academic Community Hub
+                  {t('community.hubTitle')}
                 </h1>
 
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-blue-200 mt-2 font-mono">
@@ -1188,7 +1191,7 @@ export const CommunityScreen: React.FC = () => {
                   </span>
                   <span>·</span>
                   <span className="bg-surface/10 px-2 py-0.5 rounded border border-white/10">
-                    Semester {userProfile.semester}
+                    {t('community.semesterWord')} {userProfile.semester}
                   </span>
                 </div>
               </div>
@@ -1203,7 +1206,7 @@ export const CommunityScreen: React.FC = () => {
                   className="bg-teal-500 hover:bg-teal-600 text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer shrink-0 self-start sm:self-auto"
                 >
                   <Plus aria-hidden="true" className="w-4 h-4" />
-                  <span>Create Academic Group</span>
+                  <span>{t('community.createGroup')}</span>
                 </button>
               )}
             </div>
@@ -1221,7 +1224,7 @@ export const CommunityScreen: React.FC = () => {
                 }`}
               >
                 <Users aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>My Groups ({myJoinedCommunities.length})</span>
+                <span>{t('community.myGroups')} ({myJoinedCommunities.length})</span>
               </button>
 
               <button
@@ -1233,7 +1236,7 @@ export const CommunityScreen: React.FC = () => {
                 }`}
               >
                 <Globe aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Discover Cohort Groups ({discoverableCommunities.length})</span>
+                <span>{t('community.discoverGroups')} ({discoverableCommunities.length})</span>
               </button>
 
               {accountType === 'system_admin' && isServerVerifiedAdmin && (
@@ -1246,7 +1249,7 @@ export const CommunityScreen: React.FC = () => {
                   }`}
                 >
                   <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5 text-teal-400" />
-                  <span>Admin Moderation</span>
+                  <span>{t('community.adminModeration')}</span>
                 </button>
               )}
             </div>
@@ -1256,7 +1259,7 @@ export const CommunityScreen: React.FC = () => {
               disabled={loading}
               className="text-[11px] text-slate-500 hover:text-brand-blue cursor-pointer"
             >
-              {loading ? 'Refreshing...' : 'Refresh'}
+              {loading ? t('community.refreshing') : t('community.refresh')}
             </button>
           </div>
 
@@ -1269,20 +1272,20 @@ export const CommunityScreen: React.FC = () => {
                     <Users aria-hidden="true" className="w-6 h-6" />
                   </div>
                   <h3 className="font-bold text-base text-text-primary">
-                    {communities.length === 0 ? 'No communities created yet' : 'No joined communities yet'}
+                    {communities.length === 0 ? t('community.noCommunities') : t('community.noJoined')}
                   </h3>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
                     {communities.length === 0
                       ? canCreateCommunity
-                        ? 'Create an academic community for students to collaborate.'
-                        : 'No academic communities have been created yet. Check back later.'
-                      : 'You have not joined any academic groups. Check the "Discover Cohort Groups" tab to find and join study groups for your polytechnic department.'}
+                        ? t('community.createHint')
+                        : t('community.noCommunitiesLater')
+                      : t('community.notJoinedHint')}
                   </p>
                   <button
                     onClick={() => setActiveTab('discover')}
                     className="mt-4 px-4 py-2 bg-brand-blue hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
                   >
-                    Discover Eligible Groups
+                    {t('community.discoverEligible')}
                   </button>
                 </div>
               ) : (
@@ -1307,38 +1310,38 @@ export const CommunityScreen: React.FC = () => {
                                   {comm.name}
                                 </h3>
                                 <p className="text-[11px] text-slate-500">
-                                  {comm.department} · Sem {comm.semester}
+                                  {comm.department} · {t('community.semesterWord')} {comm.semester}
                                 </p>
                               </div>
                             </div>
 
                             {comm.visibility === 'private' ? (
                               <span className="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                                <Lock aria-hidden="true" className="w-2.5 h-2.5" /> Private
+                                <Lock aria-hidden="true" className="w-2.5 h-2.5" /> {t('community.privateWord')}
                               </span>
                             ) : (
                               <span className="text-[10px] bg-teal-50 text-teal-700 border border-teal-200 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                                <Globe aria-hidden="true" className="w-2.5 h-2.5" /> Public
+                                <Globe aria-hidden="true" className="w-2.5 h-2.5" /> {t('community.publicWord')}
                               </span>
                             )}
                           </div>
 
                           <p className="text-xs text-slate-600 line-clamp-2 mt-1">
-                            {comm.description || 'Academic group for course discussions and lecture materials.'}
+                            {comm.description || t('community.defaultDesc')}
                           </p>
 
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 mt-3 pt-2.5 border-t border-slate-100">
                             <span className="flex items-center gap-1 font-medium text-slate-700">
                               <Users aria-hidden="true" className="w-3.5 h-3.5 text-slate-400" />
-                              {comm.member_count} Members
+                              {comm.member_count} {t('community.membersWord')}
                             </span>
                             <span>·</span>
-                            <span>{comm.shift} Shift</span>
+                            <span>{comm.shift} {t('community.shiftWord')}</span>
                             {isMuted && (
                               <>
                                 <span>·</span>
                                 <span className="text-amber-600 flex items-center gap-0.5 font-medium">
-                                  <BellOff aria-hidden="true" className="w-3 h-3" /> Muted
+                                  <BellOff aria-hidden="true" className="w-3 h-3" /> {t('community.muted')}
                                 </span>
                               </>
                             )}
@@ -1351,7 +1354,7 @@ export const CommunityScreen: React.FC = () => {
                             className="flex-1 py-2 px-3 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <MessageSquare aria-hidden="true" className="w-3.5 h-3.5" />
-                            <span>Enter Room</span>
+                            <span>{t('community.enterRoom')}</span>
                           </button>
                         </div>
                       </div>
@@ -1370,9 +1373,9 @@ export const CommunityScreen: React.FC = () => {
                   <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center mb-3">
                     <Globe aria-hidden="true" className="w-6 h-6" />
                   </div>
-                  <h3 className="font-bold text-base text-text-primary">No additional cohort groups found</h3>
+                  <h3 className="font-bold text-base text-text-primary">{t('community.noMoreGroups')}</h3>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
-                    You have joined all current groups matching your academic profile ({userProfile.department}, Semester {userProfile.semester}).                     New groups are created by system administrators and will appear here.
+                    {t('community.joinedAllPrefix')}{userProfile.department}, {t('community.semesterWord')} {userProfile.semester}).                     {t('community.joinedAllSuffix')}
                   </p>
                 </div>
               ) : (
@@ -1397,30 +1400,30 @@ export const CommunityScreen: React.FC = () => {
                                   {comm.name}
                                 </h3>
                                 <p className="text-[11px] text-slate-500">
-                                  {comm.department} · Sem {comm.semester}
+                                  {comm.department} · {t('community.semesterWord')} {comm.semester}
                                 </p>
                               </div>
                             </div>
 
                             {comm.visibility === 'private' ? (
                               <span className="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                                <Lock aria-hidden="true" className="w-2.5 h-2.5" /> Private
+                                <Lock aria-hidden="true" className="w-2.5 h-2.5" /> {t('community.privateWord')}
                               </span>
                             ) : (
                               <span className="text-[10px] bg-teal-50 text-teal-700 border border-teal-200 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                                <Globe aria-hidden="true" className="w-2.5 h-2.5" /> Public
+                                <Globe aria-hidden="true" className="w-2.5 h-2.5" /> {t('community.publicWord')}
                               </span>
                             )}
                           </div>
 
                           <p className="text-xs text-slate-600 line-clamp-2 mt-1">
-                            {comm.description || 'Student discussion group'}
+                            {comm.description || t('community.studentDescDefault')}
                           </p>
 
                           <div className="text-[11px] text-slate-500 mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2">
-                            <span>Created by:</span>
+                            <span>{t('community.createdBy')}</span>
                             <span className="font-semibold text-slate-700">
-                              {comm.created_by_name} ({comm.created_by_role === 'teacher' ? 'Faculty' : 'CR'})
+                              {comm.created_by_name} ({comm.created_by_role === 'teacher' ? t('community.facultyWord') : 'CR'})
                             </span>
                           </div>
                         </div>
@@ -1429,7 +1432,7 @@ export const CommunityScreen: React.FC = () => {
                           {isPending ? (
                             <div className="py-2 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold text-center flex items-center justify-center gap-1">
                               <Clock aria-hidden="true" className="w-3.5 h-3.5" />
-                              <span>Request Pending Approval</span>
+                              <span>{t('community.requestPending')}</span>
                             </div>
                           ) : (
                             <button
@@ -1437,7 +1440,7 @@ export const CommunityScreen: React.FC = () => {
                               className="w-full py-2 px-3 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
                             >
                               <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                              <span>{comm.visibility === 'private' ? 'Request to Join' : 'Join Academic Group'}</span>
+                              <span>{comm.visibility === 'private' ? t('community.requestJoin') : t('community.joinGroup')}</span>
                             </button>
                           )}
                         </div>
@@ -1454,7 +1457,7 @@ export const CommunityScreen: React.FC = () => {
             <div className="bg-surface rounded-2xl border border-slate-200/90 p-4 shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-sm text-text-primary">Community Abuse & Reports Queue</h3>
+                  <h3 className="font-bold text-sm text-text-primary">{t('community.reportsQueue')}</h3>
                 </div>
               </div>
 
@@ -1462,32 +1465,32 @@ export const CommunityScreen: React.FC = () => {
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
                     <tr>
-                      <th className="p-3">Community Name</th>
-                      <th className="p-3">Cohort</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">Members</th>
-                      <th className="p-3 text-right">Actions</th>
+                      <th className="p-3">{t('community.tableCommunity')}</th>
+                      <th className="p-3">{t('community.tableCohort')}</th>
+                      <th className="p-3">{t('community.tableStatus')}</th>
+                      <th className="p-3">{t('community.tableMembers')}</th>
+                      <th className="p-3 text-right">{t('community.tableActions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {communities.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="p-6 text-center text-slate-500">
-                          No communities created yet.
+                          {t('community.noCommunitiesTable')}
                         </td>
                       </tr>
                     ) : communities.map((comm) => (
                       <tr key={comm.id} className="hover:bg-slate-50/80">
                         <td className="p-3 font-semibold text-slate-800">{comm.name}</td>
-                        <td className="p-3 text-slate-600">{comm.department} · Sem {comm.semester}</td>
+                        <td className="p-3 text-slate-600">{comm.department} · {t('community.semesterWord')} {comm.semester}</td>
                         <td className="p-3">
                           {comm.is_active ? (
                             <span className="text-[10px] bg-teal-50 text-teal-700 font-bold px-2 py-0.5 rounded border border-teal-200">
-                              Active
+                              {t('community.active')}
                             </span>
                           ) : (
                             <span className="text-[10px] bg-rose-50 text-rose-700 font-bold px-2 py-0.5 rounded border border-rose-200">
-                              Suspended
+                              {t('community.suspended')}
                             </span>
                           )}
                         </td>
@@ -1506,12 +1509,12 @@ export const CommunityScreen: React.FC = () => {
                                   await loadCommunities();
                                 }
                               } catch {
-                                setErrorMsg('Failed to toggle status.');
+                                setErrorMsg(t('community.errToggleStatus'));
                               }
                             }}
                             className="px-2.5 py-1 text-[11px] rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium"
                           >
-                            {comm.is_active ? 'Deactivate' : 'Reactivate'}
+                            {comm.is_active ? t('community.deactivate') : t('community.reactivate')}
                           </button>
                         </td>
                       </tr>
@@ -1538,7 +1541,7 @@ export const CommunityScreen: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Users aria-hidden="true" className="w-5 h-5 text-brand-blue" />
-                <h3 id="community-create-title" className="font-bold text-base text-text-primary">Create Academic Community</h3>
+                <h3 id="community-create-title" className="font-bold text-base text-text-primary">{t('community.createTitle')}</h3>
               </div>
               <button
                 onClick={() => setShowCreateModal(false)}
@@ -1552,13 +1555,13 @@ export const CommunityScreen: React.FC = () => {
             <form onSubmit={handleCreateCommunity} className="space-y-3.5 mt-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Community Name *
+                  {t('community.nameLabel')}
                 </label>
                 <input
                   type="text"
                   value={createName}
                   onChange={e => setCreateName(e.target.value)}
-                  placeholder="e.g. CST 6th Semester Study Group"
+                  placeholder={t('community.namePh')}
                   required
                   className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus:outline-none focus:border-brand-blue"
                 />
@@ -1566,12 +1569,12 @@ export const CommunityScreen: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Description / Purpose
+                  {t('community.descLabel')}
                 </label>
                 <textarea
                   value={createDescription}
                   onChange={e => setCreateDescription(e.target.value)}
-                  placeholder="What is this group for?"
+                  placeholder={t('community.descPh')}
                   rows={2}
                   className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-brand-blue"
                 />
@@ -1581,7 +1584,7 @@ export const CommunityScreen: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Department / Tech
+                    {t('community.deptLabel')}
                   </label>
                   {accountType === 'teacher' ? (
                     <select
@@ -1605,7 +1608,7 @@ export const CommunityScreen: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Semester
+                    {t('community.semesterLabel')}
                   </label>
                   {accountType === 'teacher' ? (
                     <select
@@ -1614,14 +1617,14 @@ export const CommunityScreen: React.FC = () => {
                       className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2"
                     >
                       {[1, 2, 3, 4, 5, 6, 7, 8].map(s => (
-                        <option key={s} value={s}>Semester {s}</option>
+                        <option key={s} value={s}>{t('community.semesterWord')} {s}</option>
                       ))}
                     </select>
                   ) : (
                     <input
                       type="text"
                       disabled
-                      value={`Semester ${userProfile.semester}`}
+                      value={`${t('community.semesterWord')} ${userProfile.semester}`}
                       className="w-full text-xs bg-slate-100 border border-slate-200 rounded-xl px-2.5 py-2 text-slate-500 font-medium"
                     />
                   )}
@@ -1631,7 +1634,7 @@ export const CommunityScreen: React.FC = () => {
               {/* Visibility Setting */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Community Visibility
+                  {t('community.visibilityLabel')}
                 </label>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <label className={`border rounded-xl p-2.5 flex items-start gap-2 cursor-pointer transition-colors ${
@@ -1647,10 +1650,10 @@ export const CommunityScreen: React.FC = () => {
                     />
                     <div>
                       <p className="font-bold text-slate-800 flex items-center gap-1">
-                        <Globe aria-hidden="true" className="w-3 h-3 text-teal-600" /> Public
+                        <Globe aria-hidden="true" className="w-3 h-3 text-teal-600" /> {t('community.publicWord')}
                       </p>
                       <p className="text-[10px] text-slate-500 mt-0.5">
-                        Discoverable by any student in this department & semester.
+                        {t('community.publicDesc')}
                       </p>
                     </div>
                   </label>
@@ -1668,10 +1671,10 @@ export const CommunityScreen: React.FC = () => {
                     />
                     <div>
                       <p className="font-bold text-slate-800 flex items-center gap-1">
-                        <Lock aria-hidden="true" className="w-3 h-3 text-amber-600" /> Private
+                        <Lock aria-hidden="true" className="w-3 h-3 text-amber-600" /> {t('community.privateWord')}
                       </p>
                       <p className="text-[10px] text-slate-500 mt-0.5">
-                        Requires moderator approval to join.
+                        {t('community.privateDesc')}
                       </p>
                     </div>
                   </label>
@@ -1684,14 +1687,14 @@ export const CommunityScreen: React.FC = () => {
                   onClick={() => setShowCreateModal(false)}
                   className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800"
                 >
-                  Cancel
+                  {t('community.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isCreating}
                   className="px-4 py-2 text-xs font-semibold rounded-xl bg-brand-blue hover:bg-blue-700 disabled:opacity-50 text-white shadow-xs"
                 >
-                  {isCreating ? 'Creating...' : 'Create Group'}
+                  {isCreating ? t('community.creating') : t('community.createGroupBtn')}
                 </button>
               </div>
             </form>
@@ -1713,7 +1716,7 @@ export const CommunityScreen: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Users aria-hidden="true" className="w-5 h-5 text-brand-blue" />
                 <h3 id="community-members-title" className="font-bold text-sm text-text-primary">
-                  Group Members ({members.length})
+                  {t('community.groupMembers')} ({members.length})
                 </h3>
               </div>
               <button
@@ -1733,22 +1736,22 @@ export const CommunityScreen: React.FC = () => {
                       <span>{mem.user_name}</span>
                       {mem.membership_role === 'owner' && (
                         <span className="text-[10px] bg-blue-50 text-blue-700 font-semibold px-1 rounded border border-blue-200">
-                          Creator
+                          {t('community.creator')}
                         </span>
                       )}
                       {mem.membership_role === 'moderator' && (
                         <span className="text-[10px] bg-amber-50 text-amber-700 font-semibold px-1 rounded border border-amber-200">
-                          Moderator
+                          {t('community.moderator')}
                         </span>
                       )}
                     </div>
                     <p className="text-[10px] text-slate-400">
-                      Joined {new Date(mem.joined_at).toLocaleDateString()}
+                      {t('community.joinedPrefix')}{new Date(mem.joined_at).toLocaleDateString()}
                     </p>
                   </div>
 
                   <span className="text-[10px] text-slate-500 font-medium capitalize">
-                    {mem.user_role === 'class_captain' ? 'Class Captain' : mem.user_role}
+                    {mem.user_role === 'class_captain' ? t('community.roleCaptain') : mem.user_role}
                   </span>
                 </div>
               ))}
@@ -1770,7 +1773,7 @@ export const CommunityScreen: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 text-rose-600">
                 <AlertTriangle aria-hidden="true" className="w-5 h-5" />
-                <h3 id="community-report-title" className="font-bold text-sm text-text-primary">Report Content or User</h3>
+                <h3 id="community-report-title" className="font-bold text-sm text-text-primary">{t('community.reportTitle')}</h3>
               </div>
               <button
                 onClick={() => setShowReportModal(false)}
@@ -1783,26 +1786,26 @@ export const CommunityScreen: React.FC = () => {
 
             <div className="space-y-3 mt-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Reason for Report</label>
+                <label className="block font-bold text-slate-700 mb-1">{t('community.reasonLabel')}</label>
                 <select
                   value={reportReason}
                   onChange={e => setReportReason(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
                 >
-                  <option value="Inappropriate content">Inappropriate / Offensive content</option>
-                  <option value="Harassment or Bullying">Harassment or Bullying</option>
-                  <option value="Academic Dishonesty">Academic Dishonesty / Exam Leak</option>
-                  <option value="Spam or Advertising">Spam or Unsolicited Promotion</option>
-                  <option value="Other">Other Violation</option>
+                  <option value="Inappropriate content">{t('community.reasonInappropriate')}</option>
+                  <option value="Harassment or Bullying">{t('community.reasonHarassment')}</option>
+                  <option value="Academic Dishonesty">{t('community.reasonDishonesty')}</option>
+                  <option value="Spam or Advertising">{t('community.reasonSpam')}</option>
+                  <option value="Other">{t('community.reasonOther')}</option>
                 </select>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Details (Optional)</label>
+                <label className="block font-bold text-slate-700 mb-1">{t('community.detailsLabel')}</label>
                 <textarea
                   value={reportDetails}
                   onChange={e => setReportDetails(e.target.value)}
-                  placeholder="Provide context for moderators..."
+                  placeholder={t('community.detailsPh')}
                   rows={3}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-rose-500"
                 />
@@ -1814,14 +1817,14 @@ export const CommunityScreen: React.FC = () => {
                   onClick={() => setShowReportModal(false)}
                   className="px-3 py-1.5 text-xs text-slate-600 hover:text-slate-800"
                 >
-                  Cancel
+                  {t('community.cancel')}
                 </button>
                 <button
                   type="button"
                   onClick={handleSubmitReport}
                   className="px-4 py-1.5 text-xs font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs"
                 >
-                  Submit Report
+                  {t('community.submitReport')}
                 </button>
               </div>
             </div>

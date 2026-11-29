@@ -13,6 +13,7 @@ import {
 import { evaluateVersionControl, getAppConfig } from '../services/appConfigService';
 import { nativeService } from '../services/nativeService';
 import { Modal } from './common/Modal';
+import { useLanguage } from '../context/LanguageContext';
 
 // Update popup modal (v1.0.47 — replaces the old AppUpdateBanner).
 // The banner was easy to miss (an inline strip under the header) and,
@@ -32,6 +33,7 @@ import { Modal } from './common/Modal';
 //  - The Settings manual check dispatches SHOW_UPDATE_EVENT and the
 //    modal opens immediately, bypassing the throttle and the snooze.
 export const AppUpdateModal: React.FC = () => {
+  const { t } = useLanguage();
   const [update, setUpdate] = useState<AppUpdateInfo | null>(null);
   const [required, setRequired] = useState(false);
 
@@ -128,12 +130,10 @@ export const AppUpdateModal: React.FC = () => {
         </div>
         <div>
           <h2 id="app-update-title" className={`text-base font-bold ${accent.title}`}>
-            {required ? `Update required — ${update.tag}` : `A new update is available — ${update.tag}`}
+            {required ? `${t('update.requiredTitle')} ${update.tag}` : `${t('update.availableTitle')} ${update.tag}`}
           </h2>
           <p className={`text-xs ${accent.body} leading-relaxed mt-1.5`}>
-            {required
-              ? 'Your version is below the minimum supported version. Please update to keep using DiplomaMate.'
-              : 'A newer version of DiplomaMate is ready with the latest improvements and fixes.'}
+            {required ? t('update.requiredBody') : t('update.availableBody')}
           </p>
         </div>
         <div className="space-y-2 pt-1">
@@ -143,7 +143,7 @@ export const AppUpdateModal: React.FC = () => {
             className={`w-full py-3 px-4 rounded-xl ${accent.button} text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer`}
           >
             <Download aria-hidden="true" className="w-4 h-4" />
-            <span>Download Update</span>
+            <span>{t('update.download')}</span>
           </button>
           {!required && (
             <button
@@ -151,7 +151,7 @@ export const AppUpdateModal: React.FC = () => {
               onClick={snooze}
               className="w-full py-2.5 px-4 rounded-xl text-teal-900 text-xs font-semibold cursor-pointer hover:bg-teal-50"
             >
-              Later
+              {t('update.later')}
             </button>
           )}
         </div>

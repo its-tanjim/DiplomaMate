@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bot, Send, Sparkles, Trash2, User } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { sendAiChatMessage, type AiChatTurn } from '../../services/aiStudyService';
 
 // AI Study Assistant — chat with Gemini about diploma study topics.
@@ -8,13 +9,6 @@ import { sendAiChatMessage, type AiChatTurn } from '../../services/aiStudyServic
 // messages. The Gemini key lives on the server only; the client never sees it.
 
 const MAX_STORED_MESSAGES = 50;
-
-const SUGGESTIONS = [
-  'Java-te loop bujhiye dao',
-  'CGPA kivabe hisab kore?',
-  'Data Structure: stack vs queue',
-  "Ohm's law ta shohoj kore bujhao"
-];
 
 function storageKey(boardRoll: string): string {
   return `diplomamate_ai_chat_${boardRoll || 'guest'}`;
@@ -36,7 +30,9 @@ function loadHistory(boardRoll: string): AiChatTurn[] {
 
 export const AiStudyAssistantScreen: React.FC = () => {
   const { setActiveScreen, showToast, userProfile } = useApp();
+  const { t } = useLanguage();
   const boardRoll = String((userProfile as any)?.boardRoll || (userProfile as any)?.roll || 'guest');
+  const suggestions = [t('ai.suggestion1'), t('ai.suggestion2'), t('ai.suggestion3'), t('ai.suggestion4')];
   const [messages, setMessages] = useState<AiChatTurn[]>(() => loadHistory(boardRoll));
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -63,7 +59,7 @@ export const AiStudyAssistantScreen: React.FC = () => {
     } catch {
       // ignore
     }
-    showToast('Chat cleared.');
+    showToast(t('ai.chatCleared'));
   };
 
   const handleSend = async (preset?: string) => {
@@ -78,7 +74,7 @@ export const AiStudyAssistantScreen: React.FC = () => {
       const reply = await sendAiChatMessage(text, next.slice(-10));
       setMessages(prev => [...prev, { role: 'assistant' as const, text: reply }].slice(-MAX_STORED_MESSAGES));
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not get an answer. Please try again.';
+      const msg = err instanceof Error ? err.message : t('ai.noAnswer');
       showToast(msg);
       setMessages(prev => [...prev, { role: 'assistant' as const, text: msg }].slice(-MAX_STORED_MESSAGES));
     } finally {
@@ -102,8 +98,8 @@ export const AiStudyAssistantScreen: React.FC = () => {
           <Sparkles className="w-5 h-5" />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-bold text-text-primary leading-tight">AI Study Assistant</h1>
-          <p className="text-xs text-slate-500 truncate">Ask anything about your diploma subjects</p>
+          <h1 className="text-lg font-bold text-text-primary leading-tight">{t('ai.title')}</h1>
+          <p className="text-xs text-slate-500 truncate">{t('ai.subtitle')}</p>
         </div>
         {messages.length > 0 && (
           <button
@@ -126,12 +122,11 @@ export const AiStudyAssistantScreen: React.FC = () => {
                 <Bot className="w-4 h-4" />
               </div>
               <p className="text-sm text-slate-700 leading-relaxed">
-                Hi! I am your AI study helper. Ask me about any subject, a concept you are stuck on,
-                or a problem to solve step by step — in Bangla or English.
+                {t('ai.greeting')}
               </p>
             </div>
             <div className="flex flex-wrap gap-2 mt-4">
-              {SUGGESTIONS.map(s => (
+              {suggestions.map(s => (
                 <button
                   key={s}
                   onClick={() => void handleSend(s)}
@@ -161,7 +156,7 @@ export const AiStudyAssistantScreen: React.FC = () => {
               )}
               {m.role === 'user' && (
                 <span className="flex items-center gap-1 text-[11px] font-semibold text-blue-100 mb-1 justify-end">
-                  <User className="w-3.5 h-3.5" /> You
+                  <User className="w-3.5 h-3.5" /> {t('ai.you')}
                 </span>
               )}
               {m.text}
@@ -194,7 +189,7 @@ export const AiStudyAssistantScreen: React.FC = () => {
           }}
           rows={1}
           maxLength={2000}
-          placeholder="Ask a study question…"
+          placeholder={t('ai.placeholder')}
           aria-label="Ask a study question"
           className="flex-1 bg-surface border border-slate-200 rounded-2xl px-4 py-2.5 text-sm text-text-primary placeholder:text-slate-400 resize-none focus:outline-none focus:ring-2 focus:ring-violet-400"
         />
@@ -208,7 +203,7 @@ export const AiStudyAssistantScreen: React.FC = () => {
         </button>
       </div>
       <p className="text-[11px] text-slate-400 mt-2 text-center">
-        AI can make mistakes — double-check important answers with your teacher or textbook.
+        {t('ai.disclaimer')}
       </p>
     </div>
   );

@@ -17,6 +17,7 @@ import {
   SubjectCatalogRecord
 } from '../../types';
 import { TECHNOLOGIES_DIRECTORY } from '../../data/directoryData';
+import { useLanguage } from '../../context/LanguageContext';
 import { buildStarterSubjectCatalog } from '../../data/starterSubjectCatalog';
 
 interface CatalogSubjectSelectProps {
@@ -74,13 +75,14 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
   onSelect,
   selectedSubjects = [],
   onMultiSelect,
-  label = 'Subject (Central BTEB Catalog)',
-  placeholder = 'Search by subject code or name...',
+  label = '',
+  placeholder = '',
   allowExceptionalManualEntry = true,
   required = false,
   compact = false,
   catalogVersion = 0
 }) => {
+  const { t } = useLanguage();
   const [internalRegulation, setInternalRegulation] = useState<CatalogRegulation>(propRegulation || '2022');
   const activeRegulation: CatalogRegulation = propRegulation || internalRegulation;
 
@@ -324,13 +326,13 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
           <BookOpen aria-hidden="true" className="w-3.5 h-3.5 text-blue-600" />
-          <span>{label}</span>
+          <span>{label || t('common.subjectCatalog')}</span>
           {required && <span className="text-rose-500">*</span>}
         </label>
 
         {showRegulationSelector && (
           <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
-            <span className="text-[10px] font-semibold text-slate-500 px-1.5">Reg:</span>
+            <span className="text-[10px] font-semibold text-slate-500 px-1.5">{t('common.reg')}</span>
             {(['2022', '2016'] as CatalogRegulation[]).map((reg) => (
               <button
                 key={reg}
@@ -358,11 +360,11 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
             <span>Reg {activeRegulation}</span>
             <span className="text-blue-300">•</span>
             <span>
-              Sem {normalizedSemesters.join(', ')}
+              {t('common.sem')} {normalizedSemesters.join(', ')}
             </span>
           </div>
           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface text-blue-700 border border-blue-200/70 shrink-0">
-            {loading ? 'Loading...' : `${records.length} catalog subject${records.length === 1 ? '' : 's'}`}
+            {loading ? t('common.loading') : `${records.length} ${records.length === 1 ? t('common.catalogSubject') : t('common.catalogSubjects')}`}
           </span>
         </div>
       )}
@@ -373,7 +375,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
           {records.length === 0 && !loading ? (
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center space-y-2">
               <p className="text-xs font-bold text-slate-700">
-                Book list is not available for this selection yet.
+                {t('common.bookListUnavailable')}
               </p>
               {allowExceptionalManualEntry && (
                 <button
@@ -382,7 +384,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-slate-300 text-slate-700 text-[11px] font-bold hover:bg-slate-100 transition-colors"
                 >
                   <Edit3 aria-hidden="true" className="w-3.5 h-3.5 text-blue-600" />
-                  Use Exceptional Manual Subject Entry
+                  {t('common.manualEntryButton')}
                 </button>
               )}
             </div>
@@ -413,7 +415,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                       </div>
                     ) : (
                       <span className="text-xs sm:text-sm text-slate-400">
-                        Select subject from {records.length} available in catalog...
+                        {t('common.selectSubjectFrom')} {records.length} {t('common.availableInCatalog')}
                       </span>
                     )}
                     <ChevronDown aria-hidden="true" className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -427,7 +429,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                           type="text"
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder={placeholder}
+                          placeholder={placeholder || t('common.searchSubject')}
                           autoFocus
                           className="w-full bg-transparent text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue rounded-md"
                         />
@@ -446,7 +448,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                       <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
                         {filteredRecords.length === 0 ? (
                           <div className="p-4 text-center text-xs text-slate-500">
-                            No subjects matching "{searchQuery}" in this semester's catalog.
+                            {t('common.noSubjectsMatch1')}"{searchQuery}"{t('common.noSubjectsMatch2')}
                           </div>
                         ) : (
                           filteredRecords.map((rec) => {
@@ -477,7 +479,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                                     </span>
                                   </div>
                                   <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500">
-                                    <span>Sem {rec.semester}</span>
+                                    <span>{t('common.sem')} {rec.semester}</span>
                                     {rec.subject_type && (
                                       <>
                                         <span>•</span>
@@ -487,13 +489,13 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                                     {rec.marks !== null && rec.marks !== undefined && (
                                       <>
                                         <span>•</span>
-                                        <span>{rec.marks} Marks</span>
+                                        <span>{rec.marks} {t('common.marks')}</span>
                                       </>
                                     )}
                                     {rec.credits !== null && rec.credits !== undefined && (
                                       <>
                                         <span>•</span>
-                                        <span>{rec.credits} Cr</span>
+                                        <span>{rec.credits} {t('common.credits')}</span>
                                       </>
                                     )}
                                   </div>
@@ -534,7 +536,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={placeholder}
+                      placeholder={placeholder || t('common.searchSubject')}
                       className="w-full bg-transparent text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue rounded-md"
                     />
                     {searchQuery && (
@@ -581,7 +583,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                   <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
                     {filteredRecords.length === 0 ? (
                       <div className="p-3 text-center text-xs text-slate-500">
-                        No catalog subjects matching "{searchQuery}".
+                        {t('common.noCatalogMatch1')}"{searchQuery}"{t('common.noCatalogMatch2')}
                       </div>
                     ) : (
                       filteredRecords.map((rec) => {
@@ -605,7 +607,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                                 <span className="text-xs font-bold text-slate-900">
                                   {rec.subject_name}
                                 </span>
-                                <span className="text-[10px] text-slate-400">Sem {rec.semester}</span>
+                                <span className="text-[10px] text-slate-400">{t('common.sem')} {rec.semester}</span>
                               </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
@@ -640,7 +642,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
               {allowExceptionalManualEntry && (
                 <div className="flex items-center justify-between pt-0.5">
                   <span className="text-[10px] text-slate-400">
-                    Auto-populated from BTEB {activeRegulation} Central Catalog
+                    {t('common.autoPopulated')} {activeRegulation} {t('common.centralCatalog')}
                   </span>
                   <button
                     type="button"
@@ -651,7 +653,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                     }}
                     className="text-[10px] font-bold text-slate-500 hover:text-blue-600 underline"
                   >
-                    Exceptional Manual Entry
+                    {t('common.exceptionalManual')}
                   </button>
                 </div>
               )}
@@ -666,7 +668,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1">
               <Edit3 aria-hidden="true" className="w-3 h-3" />
-              Exceptional Manual Subject Entry (Non-Catalog)
+              {t('common.manualEntryTitle')}
             </span>
             {records.length > 0 && (
               <button
@@ -674,13 +676,13 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                 onClick={() => setManualMode(false)}
                 className="text-[10px] font-bold text-blue-700 hover:underline"
               >
-                Back to Central Catalog ({records.length})
+                {t('common.backToCatalog')} ({records.length})
               </button>
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
-              <label className="block text-[10px] font-bold text-slate-600 mb-1">Subject Code</label>
+              <label className="block text-[10px] font-bold text-slate-600 mb-1">{t('common.subjectCode')}</label>
               <input
                 type="text"
                 value={isMulti ? manualCode : selectedCode}
@@ -696,7 +698,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[10px] font-bold text-slate-600 mb-1">Subject Name</label>
+              <label className="block text-[10px] font-bold text-slate-600 mb-1">{t('common.subjectName')}</label>
               <div className="flex gap-1.5">
                 <input
                   type="text"
@@ -708,7 +710,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                       onSelect({ code: selectedCode, name: val, type: 'Manual Entry', marks: null });
                     }
                   }}
-                  placeholder="Enter official subject title"
+                  placeholder={t('common.subjectTitlePlaceholder')}
                   className="w-full px-2.5 py-2 bg-surface border border-amber-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-blue-500"
                 />
                 {isMulti && (
@@ -717,7 +719,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                     onClick={applyManualSubject}
                     className="px-3 py-2 bg-amber-600 text-white rounded-lg text-xs font-bold hover:bg-amber-700 shrink-0 flex items-center gap-1"
                   >
-                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> {t('common.add')}
                   </button>
                 )}
               </div>

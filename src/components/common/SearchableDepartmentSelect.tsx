@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Search, Cpu, ChevronDown, Check, X, Sparkles } from 'lucide-react';
 import { TECHNOLOGIES_DIRECTORY, normalizeTechnology } from '../../data/directoryData';
 import { TechnologyItem } from '../../types';
+import { useLanguage } from '../../context/LanguageContext';
 
 interface SearchableDepartmentSelectProps {
   value: string;
@@ -24,6 +25,11 @@ export const SearchableDepartmentSelect: React.FC<SearchableDepartmentSelectProp
   required = false,
   className = ''
 }) => {
+  const { t } = useLanguage();
+  // The English default label/placeholder are this component's own
+  // chrome: translate them when the caller passed nothing custom.
+  const displayLabel = label === 'Department / Technology' ? t('common.department') : label;
+  const displayPlaceholder = placeholder === 'Search technologies...' ? t('common.searchTechnologies') : placeholder;
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState<number>(0);
@@ -109,11 +115,11 @@ export const SearchableDepartmentSelect: React.FC<SearchableDepartmentSelectProp
 
   return (
     <div className={`relative ${className}`} ref={containerRef}>
-      {label && (
+      {displayLabel && (
         <label className="block text-xs font-semibold text-text-primary mb-1.5 flex items-center justify-between">
           <span className="flex items-center gap-1.5">
             <Cpu aria-hidden="true" className="w-3.5 h-3.5 text-teal-600" />
-            <span>{label}</span>
+            <span>{displayLabel}</span>
             {required && <span className="text-rose-500">*</span>}
           </span>
         </label>
@@ -156,7 +162,7 @@ export const SearchableDepartmentSelect: React.FC<SearchableDepartmentSelectProp
               </span>
             </div>
           ) : (
-            <span className="text-slate-400 truncate">Select department / technology...</span>
+            <span className="text-slate-400 truncate">{t('common.selectDepartment')}</span>
           )}
         </div>
 
@@ -196,7 +202,7 @@ export const SearchableDepartmentSelect: React.FC<SearchableDepartmentSelectProp
                   setHighlightedIndex(0);
                 }}
                 onKeyDown={handleKeyDown}
-                placeholder={placeholder}
+                placeholder={displayPlaceholder}
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-surface border border-slate-200 rounded-lg text-text-primary placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500"
               />
             </div>
@@ -210,9 +216,9 @@ export const SearchableDepartmentSelect: React.FC<SearchableDepartmentSelectProp
           >
             {filteredTechs.length === 0 ? (
               <li className="p-4 text-center text-slate-400 text-xs">
-                No matching technology found for "{query}".
+                {t('common.noTechMatch1')}"{query}"{t('common.noTechMatch2')}
                 <div className="mt-1 text-[11px] text-slate-500">
-                  Try searching by abbreviation (e.g. CST, RAC, MECH).
+                  {t('common.tryAbbreviation')}
                 </div>
               </li>
             ) : (
@@ -254,8 +260,8 @@ export const SearchableDepartmentSelect: React.FC<SearchableDepartmentSelectProp
           </ul>
 
           <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
-            <span>Showing {filteredTechs.length} of 19 official technologies</span>
-            <span>Use ↑↓ keys & Enter</span>
+            <span>{t('common.showingOf')} {filteredTechs.length} {t('common.ofTechnologies')}</span>
+            <span>{t('common.useKeys')}</span>
           </div>
         </div>
       )}

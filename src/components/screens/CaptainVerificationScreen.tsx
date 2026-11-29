@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import {
   ShieldCheck,
   Clock,
@@ -25,6 +26,7 @@ export const CaptainVerificationScreen: React.FC = () => {
     showToast
   } = useApp();
 
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<'apply' | 'teacher_endorse' | 'status'>('apply');
   // Direct approval request — no form. The student's profile details are
   // sent straight to the semester's Guide Teacher and the Institute Admin.
@@ -60,7 +62,7 @@ export const CaptainVerificationScreen: React.FC = () => {
     setApplyError(null);
 
     if (currentQuotaCount >= 2 && (!myApplication || myApplication.status !== 'Approved')) {
-      setApplyError('Section quota reached! This section already has 2 verified Class Captains.');
+      setApplyError(t('captain.quotaReached'));
       return;
     }
 
@@ -98,11 +100,11 @@ export const CaptainVerificationScreen: React.FC = () => {
   const handleTeacherEndorseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!teacherSelectedAppId) {
-      setTeacherError('Please select a student application to endorse.');
+      setTeacherError(t('captain.selectAppError'));
       return;
     }
     if (!teacherPin.trim()) {
-      setTeacherError('Please enter your authorized Teacher Faculty PIN.');
+      setTeacherError(t('captain.enterPinError'));
       return;
     }
 
@@ -137,7 +139,7 @@ export const CaptainVerificationScreen: React.FC = () => {
               onClick={() => setActiveScreen('profile')}
               className="p-1 rounded-lg hover:bg-slate-100 text-slate-500"
               aria-label="Back to profile"
-              title="Back to profile"
+              title={t('captain.backToProfile')}
             >
               <ArrowLeft aria-hidden="true" className="w-5 h-5" />
             </button>
@@ -146,10 +148,10 @@ export const CaptainVerificationScreen: React.FC = () => {
             </div>
             <div>
               <h1 className="ios-large-title text-base sm:text-lg font-bold text-text-primary">
-                Class Captain Verification
+                {t('captain.title')}
               </h1>
               <p className="text-xs text-slate-500">
-                Class Captain Verification
+                {t('captain.title')}
               </p>
             </div>
           </div>
@@ -166,7 +168,7 @@ export const CaptainVerificationScreen: React.FC = () => {
             }`}
           >
             <Send aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>1. Apply Directly</span>
+            <span>{t('captain.tabApply')}</span>
           </button>
 
           <button
@@ -178,7 +180,7 @@ export const CaptainVerificationScreen: React.FC = () => {
             }`}
           >
             <Key aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>2. Teacher PIN Sign-off</span>
+            <span>{t('captain.tabTeacher')}</span>
           </button>
 
           <button
@@ -190,7 +192,7 @@ export const CaptainVerificationScreen: React.FC = () => {
             }`}
           >
             <Clock aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>3. Status ({myApplication ? myApplication.status : 'None'})</span>
+            <span>{t('captain.tabStatus')} ({myApplication ? myApplication.status : t('captain.statusNone')})</span>
           </button>
         </div>
       </div>
@@ -199,10 +201,10 @@ export const CaptainVerificationScreen: React.FC = () => {
       <div className="bg-blue-50/80 border border-blue-200/80 rounded-2xl p-3.5 flex items-start gap-3">
         <Building2 aria-hidden="true" className="w-5 h-5 text-brand-blue shrink-0 mt-0.5" />
         <div className="text-xs text-blue-900 leading-relaxed">
-          <span className="font-bold">Quota Governance Rule: </span>
-          Each department section ({userProfile.department}, Sem {userProfile.semester}, {userProfile.shift} Shift, Sec {userProfile.section}) is limited to 
-          <span className="font-bold text-brand-blue"> maximum 2 verified Class Captains</span>.
-          Currently verified: <span className="font-bold text-teal-800">{currentQuotaCount} / 2 slots occupied</span>.
+          <span className="font-bold">{t('captain.quotaRule')} </span>
+          {t('captain.quotaText1')} ({userProfile.department}, {t('captain.sem')} {userProfile.semester}, {userProfile.shift === 'Morning' ? t('captain.morning') : t('captain.day')} {t('captain.shift')}, {t('captain.sec')} {userProfile.section}) {t('captain.quotaText2')}
+          <span className="font-bold text-brand-blue"> {t('captain.max2Captains')}</span>.
+          {t('captain.currentlyVerified')} <span className="font-bold text-teal-800">{currentQuotaCount} / 2 {t('captain.slotsOccupied')}</span>.
         </div>
       </div>
 
@@ -218,10 +220,10 @@ export const CaptainVerificationScreen: React.FC = () => {
               </div>
               <div>
                 <h2 className="text-sm font-bold text-text-primary">
-                  Send Captain Approval Request
+                  {t('captain.sendRequest')}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  No form to fill. Your profile details below are sent directly to your semester&apos;s Guide Teacher and the Institute Admin for approval.
+                  {t('captain.sendRequestHint')}
                 </p>
               </div>
             </div>
@@ -229,35 +231,35 @@ export const CaptainVerificationScreen: React.FC = () => {
             {/* Details that will be sent — read-only, taken from the student profile */}
             <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
               <div>
-                <span className="text-slate-400 block text-[10px]">Student Name</span>
+                <span className="text-slate-400 block text-[10px]">{t('captain.studentName')}</span>
                 <span className="font-semibold text-text-primary">{userProfile.name}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px]">Board Roll</span>
+                <span className="text-slate-400 block text-[10px]">{t('captain.boardRoll')}</span>
                 <span className="font-mono font-semibold text-text-primary">{userProfile.boardRoll}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px]">Institute</span>
+                <span className="text-slate-400 block text-[10px]">{t('captain.institute')}</span>
                 <span className="font-semibold text-text-primary">{userProfile.college}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px]">Department</span>
+                <span className="text-slate-400 block text-[10px]">{t('captain.department')}</span>
                 <span className="font-semibold text-text-primary">{userProfile.department}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px]">Semester</span>
-                <span className="font-semibold text-text-primary">{userProfile.semester}th · {userProfile.shift} Shift · Sec {userProfile.section}</span>
+                <span className="text-slate-400 block text-[10px]">{t('captain.semester')}</span>
+                <span className="font-semibold text-text-primary">{userProfile.semester}{t('captain.semOrdinal')} · {userProfile.shift === 'Morning' ? t('captain.morning') : t('captain.day')} {t('captain.shift')} · {t('captain.sec')} {userProfile.section}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px]">Registration No</span>
+                <span className="text-slate-400 block text-[10px]">{t('captain.registrationNo')}</span>
                 <span className="font-mono font-semibold text-text-primary">{userProfile.regNumber}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px]">Phone</span>
+                <span className="text-slate-400 block text-[10px]">{t('captain.phone')}</span>
                 <span className="font-semibold text-text-primary">{userProfile.phone || '—'}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px]">Session</span>
+                <span className="text-slate-400 block text-[10px]">{t('captain.session')}</span>
                 <span className="font-semibold text-text-primary">{userProfile.session}</span>
               </div>
             </div>
@@ -273,7 +275,7 @@ export const CaptainVerificationScreen: React.FC = () => {
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
                   <Clock aria-hidden="true" className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
                   <div>
-                    <span className="font-semibold">Request already sent. </span>
+                    <span className="font-semibold">{t('captain.requestAlreadySent')} </span>
                   </div>
                 </div>
                 <button
@@ -282,15 +284,15 @@ export const CaptainVerificationScreen: React.FC = () => {
                   disabled={isCheckingStatus}
                   className="w-full py-3 rounded-xl font-bold text-xs text-white bg-brand-blue hover:bg-blue-700 shadow-xs transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  {isCheckingStatus ? 'Checking…' : 'Check Request Status'}
+                  {isCheckingStatus ? t('captain.checking') : t('captain.checkStatus')}
                 </button>
               </div>
             ) : myApplication?.status === 'Approved' ? (
               <div className="p-3 bg-teal-50 border border-teal-200 rounded-xl text-xs text-teal-900 flex items-start gap-2">
                 <CheckCircle2 aria-hidden="true" className="w-4 h-4 shrink-0 text-teal-600 mt-0.5" />
                 <div>
-                  <span className="font-semibold">You are already a verified Class Captain. </span>
-                  No new request needed.
+                  <span className="font-semibold">{t('captain.alreadyCaptain')} </span>
+                  {t('captain.noNewRequest')}
                 </div>
               </div>
             ) : (
@@ -305,7 +307,7 @@ export const CaptainVerificationScreen: React.FC = () => {
                 }`}
               >
                 <Send aria-hidden="true" className="w-4 h-4" />
-                <span>{isSubmitting ? 'Sending Request...' : 'Send Approval Request to Guide Teacher & Admin'}</span>
+                <span>{isSubmitting ? t('captain.sending') : t('captain.sendToTeacherAdmin')}</span>
               </button>
             )}
           </div>
@@ -321,10 +323,10 @@ export const CaptainVerificationScreen: React.FC = () => {
             </div>
             <div>
               <h2 className="text-sm font-bold text-text-primary">
-                Teacher Faculty Digital Verification
-              </h2>
+                  {t('captain.teacherVerification')}
+                </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Approving here is final — the student becomes Class Captain immediately. No further admin step is needed.
+                {t('captain.teacherVerificationHint')}
               </p>
             </div>
           </div>
@@ -332,7 +334,7 @@ export const CaptainVerificationScreen: React.FC = () => {
           <form onSubmit={handleTeacherEndorseSubmit} className="space-y-4 text-xs">
             <div>
               <label className="block font-semibold text-text-primary mb-1">
-                Select Pending Student Application *
+                {t('captain.selectApplication')}
               </label>
               <select
                 value={teacherSelectedAppId}
@@ -340,30 +342,30 @@ export const CaptainVerificationScreen: React.FC = () => {
                 required
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary text-xs"
               >
-                <option value="">-- Choose student application --</option>
+                <option value="">{t('captain.chooseApplication')}</option>
                 {applications
                   .filter(app => app.status === 'Pending')
                   .map(app => (
                     <option key={app.id} value={app.id}>
-                      {app.studentName} — Roll: {app.boardRoll} (Sec {app.section}, {app.shift} Shift)
+                      {app.studentName} — {t('captain.optRoll')} {app.boardRoll} ({t('captain.optSec')} {app.section}, {app.shift === 'Morning' ? t('captain.morning') : t('captain.day')} {t('captain.optShift')})
                     </option>
                   ))}
               </select>
               {applications.filter(a => a.status === 'Pending').length === 0 && (
                 <p className="text-[11px] text-slate-400 mt-1">
-                  No applications currently pending approval.
+                  {t('captain.noPending')}
                 </p>
               )}
             </div>
 
             <div>
               <label className="block font-semibold text-text-primary mb-1">
-                Authorized Teacher Faculty PIN / Secret Code *
+                {t('captain.teacherPinLabel')}
               </label>
               <input
                 type="password"
                 required
-                placeholder="Enter your registered teacher PIN"
+                placeholder={t('captain.teacherPinPlaceholder')}
                 value={teacherPin}
                 onChange={(e) => setTeacherPin(e.target.value)}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary font-mono"
@@ -372,11 +374,11 @@ export const CaptainVerificationScreen: React.FC = () => {
 
             <div>
               <label className="block font-semibold text-text-primary mb-1">
-                Faculty Approval Remarks / Observations (Optional)
+                {t('captain.remarksLabel')}
               </label>
               <textarea
                 rows={2}
-                placeholder="Comments (optional)"
+                placeholder={t('captain.commentsPlaceholder')}
                 value={teacherComments}
                 onChange={(e) => setTeacherComments(e.target.value)}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -396,7 +398,7 @@ export const CaptainVerificationScreen: React.FC = () => {
               className="w-full py-2.5 rounded-xl bg-brand-teal hover:bg-teal-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               <ShieldCheck aria-hidden="true" className="w-4 h-4" />
-              <span>{isEndorsing ? 'Verifying PIN & Approving...' : 'Approve Student as Class Captain'}</span>
+              <span>{isEndorsing ? t('captain.verifying') : t('captain.approveButton')}</span>
             </button>
           </form>
         </div>
@@ -410,10 +412,10 @@ export const CaptainVerificationScreen: React.FC = () => {
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="font-bold text-sm text-text-primary">
-                    Your Captain Application
+                    {t('captain.yourApplication')}
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Application ID: <span className="font-mono">{myApplication.id}</span>
+                    {t('captain.applicationId')} <span className="font-mono">{myApplication.id}</span>
                   </p>
                 </div>
 
@@ -433,16 +435,16 @@ export const CaptainVerificationScreen: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
                 <div>
-                  <span className="text-slate-400">Department:</span> {myApplication.department}
+                  <span className="text-slate-400">{t('captain.departmentLabel')}</span> {myApplication.department}
                 </div>
                 <div>
-                  <span className="text-slate-400">Section:</span> {myApplication.section} ({myApplication.shift} Shift)
+                  <span className="text-slate-400">{t('captain.sectionLabel')}</span> {myApplication.section} ({myApplication.shift === 'Morning' ? t('captain.morning') : t('captain.day')} {t('captain.shift')})
                 </div>
                 <div>
-                  <span className="text-slate-400">Board Roll:</span> <span className="font-mono font-medium">{myApplication.boardRoll}</span>
+                  <span className="text-slate-400">{t('captain.boardRollLabel')}</span> <span className="font-mono font-medium">{myApplication.boardRoll}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400">Applied On:</span> {myApplication.appliedAt.slice(0, 10)}
+                  <span className="text-slate-400">{t('captain.appliedOn')}</span> {myApplication.appliedAt.slice(0, 10)}
                 </div>
               </div>
 
@@ -455,7 +457,7 @@ export const CaptainVerificationScreen: React.FC = () => {
                       {myApplication.verificationFormName}
                     </span>
                   </div>
-                  <span className="text-teal-700 font-semibold text-[11px]">Uploaded Form</span>
+                  <span className="text-teal-700 font-semibold text-[11px]">{t('captain.uploadedForm')}</span>
                 </div>
               )}
 
@@ -464,10 +466,10 @@ export const CaptainVerificationScreen: React.FC = () => {
                 <div className="p-3 bg-teal-50 border border-teal-200 rounded-xl text-xs space-y-1">
                   <div className="font-bold text-brand-teal flex items-center gap-1">
                     <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>Endorsed by Teacher: {myApplication.teacherEndorsement.teacherName}</span>
+                    <span>{t('captain.endorsedBy')} {myApplication.teacherEndorsement.teacherName}</span>
                   </div>
                   <div className="text-slate-600">
-                    Designation: {myApplication.teacherEndorsement.teacherDesignation}
+                    {t('captain.designation')} {myApplication.teacherEndorsement.teacherDesignation}
                   </div>
                   {myApplication.teacherEndorsement.comments && (
                     <div className="italic text-slate-500 text-[11px]">
@@ -479,7 +481,7 @@ export const CaptainVerificationScreen: React.FC = () => {
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
                   <Clock aria-hidden="true" className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
                   <div>
-                    <span className="font-semibold">Awaiting Teacher PIN Sign-off: </span>
+                    <span className="font-semibold">{t('captain.awaitingSignoff')} </span>
                   </div>
                 </div>
               )}
@@ -487,7 +489,7 @@ export const CaptainVerificationScreen: React.FC = () => {
               {/* Rejection Reason */}
               {myApplication.status === 'Rejected' && myApplication.rejectionReason && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800">
-                  <span className="font-bold">Reason for Rejection: </span>
+                  <span className="font-bold">{t('captain.rejectionReason')} </span>
                   {myApplication.rejectionReason}
                 </div>
               )}
@@ -495,7 +497,7 @@ export const CaptainVerificationScreen: React.FC = () => {
           ) : (
             <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
               <ShieldCheck aria-hidden="true" className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <h3 className="text-sm font-bold text-text-primary">No Application Found</h3>
+              <h3 className="text-sm font-bold text-text-primary">{t('captain.noApplication')}</h3>
             </div>
           )}
         </div>

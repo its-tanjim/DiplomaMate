@@ -36,6 +36,7 @@ import { SearchableCollegeSelect } from '../common/SearchableCollegeSelect';
 import { SearchableDepartmentSelect } from '../common/SearchableDepartmentSelect';
 import { TeacherAttendanceSection } from './TeacherAttendanceSection';
 import { Modal } from '../common/Modal';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const TeacherDashboardScreen: React.FC = () => {
   const { 
@@ -51,6 +52,13 @@ export const TeacherDashboardScreen: React.FC = () => {
     showToast,
     logout 
   } = useApp();
+
+  const { t } = useLanguage();
+
+  // Display names for shifts and semester ordinals in the current
+  // language; the stored values stay English (they are data).
+  const shiftName = (s: Shift): string => (s === 'Morning' ? t('routine.shiftMorning') : t('routine.shiftDay'));
+  const semOrdinal = (s: number): string => t(`teacher.ord${s}`);
 
   // Cohort Selection State
   const [selectedCollege, setSelectedCollege] = useState<string>(
@@ -206,7 +214,7 @@ export const TeacherDashboardScreen: React.FC = () => {
     e.preventDefault();
     if (!actionApp) return;
     if (!teacherPinInput.trim()) {
-      showToast('Please enter your Faculty Security PIN.');
+      showToast(t('teacher.pinRequiredToast'));
       return;
     }
 
@@ -236,15 +244,15 @@ export const TeacherDashboardScreen: React.FC = () => {
     e.preventDefault();
     setPinError('');
     if (!currentPin.trim() || !newPin.trim()) {
-      setPinError('Both current and new PIN are required.');
+      setPinError(t('teacher.pinBothRequired'));
       return;
     }
     if (newPin !== confirmPin) {
-      setPinError('New PINs do not match.');
+      setPinError(t('teacher.pinMismatch'));
       return;
     }
     if (!/^\d{4,6}$/.test(newPin.trim())) {
-      setPinError('New PIN must be 4–6 digits.');
+      setPinError(t('teacher.pinDigits'));
       return;
     }
 
@@ -290,17 +298,17 @@ export const TeacherDashboardScreen: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="text-blue-300 text-xs font-semibold">Institutional Faculty Portal</span>
+              <span className="text-blue-300 text-xs font-semibold">{t('teacher.portal')}</span>
               <span className="text-slate-400">·</span>
               {isFacultyVerified ? (
                 <span className="inline-flex items-center gap-1 bg-green-500/20 text-green-300 border border-green-400/30 text-[11px] font-semibold px-2 py-0.5 rounded-full">
                   <ShieldCheck aria-hidden="true" className="w-3 h-3 text-green-300" />
-                  Verified Faculty
+                  {t('teacher.verifiedFaculty')}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[11px] font-semibold px-2 py-0.5 rounded-full">
                   <AlertTriangle aria-hidden="true" className="w-3 h-3 text-amber-300" />
-                  Pending Admin Approval
+                  {t('teacher.pendingApproval')}
                 </span>
               )}
             </div>
@@ -310,7 +318,7 @@ export const TeacherDashboardScreen: React.FC = () => {
             </h1>
 
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-blue-100/90 mt-1">
-              <span className="font-semibold text-white">{userProfile.designation || 'Faculty Member'}</span>
+              <span className="font-semibold text-white">{userProfile.designation || t('teacher.facultyMember')}</span>
               <span className="text-blue-400">·</span>
               <span>{userProfile.department}</span>
               <span className="text-blue-400">·</span>
@@ -337,14 +345,14 @@ export const TeacherDashboardScreen: React.FC = () => {
                 className="text-[11px] font-semibold bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 px-2.5 py-1.5 rounded-xl border border-teal-400/30 transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <GraduationCap aria-hidden="true" className="w-3.5 h-3.5 text-teal-300" />
-                <span>Profile & Contact Setup</span>
+                <span>{t('teacher.profileSetup')}</span>
               </button>
               <button
                 onClick={() => setShowPinModal(true)}
                 className="text-[11px] font-semibold bg-surface/10 hover:bg-surface/20 text-white px-2.5 py-1.5 rounded-xl border border-white/20 transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <Key aria-hidden="true" className="w-3.5 h-3.5 text-amber-300" />
-                <span>PIN Settings</span>
+                <span>{t('teacher.pinSettings')}</span>
               </button>
             </div>
             <button
@@ -352,7 +360,7 @@ export const TeacherDashboardScreen: React.FC = () => {
               className="text-xs text-blue-200 hover:text-white flex items-center gap-1 cursor-pointer"
             >
               <LogOut aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
+              <span>{t('teacher.signOut')}</span>
             </button>
           </div>
         </div>
@@ -362,7 +370,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           <div className="mt-3 p-2.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs flex items-center gap-2">
             <AlertTriangle aria-hidden="true" className="w-4 h-4 text-amber-300 shrink-0" />
             <span>
-              Your teacher registration is currently pending review by your college administrator. Class Captain verification and official approvals are locked until verified.
+              {t('teacher.pendingWarning')}
             </span>
           </div>
         )}
@@ -385,10 +393,10 @@ export const TeacherDashboardScreen: React.FC = () => {
             </div>
             <div>
               <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded-md mb-1">
-                Class Attendance
+                {t('teacher.attendanceCardTag')}
               </span>
               <h2 className="text-sm font-bold text-text-primary">
-                Take Attendance & Monthly Register
+                {t('teacher.attendanceCardTitle')}
               </h2>
             </div>
           </div>
@@ -406,10 +414,10 @@ export const TeacherDashboardScreen: React.FC = () => {
             </div>
             <div>
               <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-teal-800 bg-teal-100/80 px-2 py-0.5 rounded-md mb-1">
-                Notes & Submissions
+                {t('teacher.notesCardTag')}
               </span>
               <h2 className="text-sm font-bold text-text-primary">
-                Publish Assignments & View Submissions
+                {t('teacher.notesCardTitle')}
               </h2>
             </div>
           </div>
@@ -427,10 +435,10 @@ export const TeacherDashboardScreen: React.FC = () => {
             </div>
             <div>
               <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded-md mb-1">
-                Academic Community
+                {t('teacher.communityCardTag')}
               </span>
               <h2 className="text-sm font-bold text-text-primary">
-                Create & Moderate Semester Academic Groups
+                {t('teacher.communityCardTitle')}
               </h2>
             </div>
           </div>
@@ -449,7 +457,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           }`}
         >
           <CheckSquare aria-hidden="true" className="w-3.5 h-3.5" />
-          <span>Attendance</span>
+          <span>{t('teacher.tabAttendance')}</span>
         </button>
 
         <button
@@ -461,7 +469,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           }`}
         >
           <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
-          <span>Captain Approvals</span>
+          <span>{t('teacher.tabApprovals')}</span>
           {pendingApplications.length > 0 && (
             <span className="bg-amber-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">
               {pendingApplications.length}
@@ -478,7 +486,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           }`}
         >
           <Users aria-hidden="true" className="w-3.5 h-3.5" />
-          <span>Student Roster ({cohortStudents.length})</span>
+          <span>{t('teacher.tabRoster')} ({cohortStudents.length})</span>
         </button>
 
         <button
@@ -490,7 +498,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           }`}
         >
           <BookOpen aria-hidden="true" className="w-3.5 h-3.5" />
-          <span>Faculty Actions</span>
+          <span>{t('teacher.tabFacultyActions')}</span>
         </button>
       </div>
 
@@ -501,10 +509,10 @@ export const TeacherDashboardScreen: React.FC = () => {
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-text-primary flex items-center gap-1.5">
                 <Calendar aria-hidden="true" className="w-4 h-4 text-blue-600" />
-                <span>1. Select Semester (1st to 8th Semester)</span>
+                <span>{t('teacher.selectSemester')}</span>
               </label>
               <span className="text-[11px] font-medium text-slate-500">
-                Assigned: {userProfile.semestersTaught?.map(s => `${s}th`).join(', ') || 'All'}
+                {t('teacher.assigned')} {userProfile.semestersTaught?.map(s => semOrdinal(s)).join(', ') || t('teacher.assignedAll')}
               </span>
             </div>
 
@@ -525,9 +533,9 @@ export const TeacherDashboardScreen: React.FC = () => {
                           : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200/80'
                     }`}
                   >
-                    <span>{sem}th</span>
+                    <span>{semOrdinal(sem)}</span>
                     {isTaughtByTeacher && !isSelected && (
-                      <span className="block text-[8px] text-blue-600 font-normal">Assigned</span>
+                      <span className="block text-[8px] text-blue-600 font-normal">{t('teacher.assignedTag')}</span>
                     )}
                   </button>
                 );
@@ -540,19 +548,19 @@ export const TeacherDashboardScreen: React.FC = () => {
             <SearchableCollegeSelect
               value={selectedCollege}
               onChange={(name) => setSelectedCollege(name)}
-              label="2. Polytechnic Institution"
+              label={t('teacher.collegeLabel')}
             />
             <SearchableDepartmentSelect
               value={selectedDept}
               onChange={(name) => setSelectedDept(name)}
-              label="3. Academic Department"
+              label={t('teacher.deptLabel')}
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                4. Shift (Morning / Day)
+                {t('teacher.shiftLabel')}
               </label>
               <div className="flex rounded-xl bg-slate-100 p-0.5">
                 {shiftsList.map(sh => (
@@ -566,7 +574,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {sh} Shift
+                    {shiftName(sh)} {t('routine.shiftWord')}
                   </button>
                 ))}
               </div>
@@ -574,7 +582,7 @@ export const TeacherDashboardScreen: React.FC = () => {
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                5. Section — one or both
+                {t('teacher.sectionLabel')}
               </label>
               <div className="flex rounded-xl bg-slate-100 p-0.5">
                 {sectionsList.map(sec => (
@@ -600,7 +608,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Both
+                  {t('teacher.both')}
                 </button>
               </div>
             </div>
@@ -609,14 +617,14 @@ export const TeacherDashboardScreen: React.FC = () => {
           {/* Current Cohort Summary Bar */}
           <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-text-primary">Active Cohort:</span>
+              <span className="font-semibold text-text-primary">{t('teacher.activeCohort')}</span>
               <span className="font-bold text-blue-600">
-                Semester {selectedSemester} · {selectedShift} Shift · Section {sectionsLabel(selectedSections)}
+                {t('teacher.cohortSummary').replace('{sem}', String(selectedSemester)).replace('{shift}', shiftName(selectedShift)).replace('{sections}', sectionsLabel(selectedSections))}
               </span>
             </div>
             <div className="flex items-center gap-3 text-slate-600">
-              <span>Verified Captains: <strong className="text-teal-700">{verifiedCaptainsText}</strong></span>
-              <span>Enrolled Students: <strong className="text-blue-700">{cohortStudents.length}</strong></span>
+              <span>{t('teacher.verifiedCaptains')} <strong className="text-teal-700">{verifiedCaptainsText}</strong></span>
+              <span>{t('teacher.enrolledStudents')} <strong className="text-blue-700">{cohortStudents.length}</strong></span>
             </div>
           </div>
         </div>
@@ -628,10 +636,10 @@ export const TeacherDashboardScreen: React.FC = () => {
           <div className="bg-surface rounded-2xl border border-amber-200 p-8 text-center space-y-2 shadow-xs">
             <Lock aria-hidden="true" className="w-10 h-10 text-amber-500 mx-auto" />
             <h3 className="text-sm font-bold text-text-primary">
-              Faculty Verification Required for Attendance Management
+              {t('teacher.attendanceLockedTitle')}
             </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Only verified teachers can create attendance sheets, upload roster files, or modify official class attendance registers.
+              {t('teacher.attendanceLockedDesc')}
             </p>
           </div>
         ) : (
@@ -656,23 +664,23 @@ export const TeacherDashboardScreen: React.FC = () => {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-sm font-bold text-text-primary">
-                Class Captain Verification Requests
+                {t('teacher.captainRequestsTitle')}
               </h2>
               <p className="text-[11px] text-slate-500">
-                Semester {selectedSemester} · {selectedShift} Shift · Section {sectionsLabel(selectedSections)} (Max 2 verified captains per section)
+                {t('teacher.captainRequestsSub').replace('{sem}', String(selectedSemester)).replace('{shift}', shiftName(selectedShift)).replace('{sections}', sectionsLabel(selectedSections))}
               </p>
             </div>
             <span className="text-xs bg-blue-50 text-blue-700 font-semibold px-2.5 py-1 rounded-lg border border-blue-200">
-              {cohortApplications.length} Application{cohortApplications.length !== 1 ? 's' : ''}
+              {cohortApplications.length} {cohortApplications.length === 1 ? t('teacher.application') : t('teacher.applications')}
             </span>
           </div>
 
           {cohortApplications.length === 0 ? (
             <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
               <ShieldCheck aria-hidden="true" className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <h3 className="text-sm font-bold text-text-primary">No Captain Applications for this Section</h3>
+              <h3 className="text-sm font-bold text-text-primary">{t('teacher.noApplicationsTitle')}</h3>
               <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                No students in Semester {selectedSemester} (Shift {selectedShift}, Sec {sectionsLabel(selectedSections)}) have submitted Class Captain applications.
+                {t('teacher.noApplicationsDesc').replace('{sem}', String(selectedSemester)).replace('{shift}', shiftName(selectedShift)).replace('{sections}', sectionsLabel(selectedSections))}
               </p>
             </div>
           ) : (
@@ -693,14 +701,14 @@ export const TeacherDashboardScreen: React.FC = () => {
                               ? 'bg-rose-100 text-rose-800'
                               : 'bg-amber-100 text-amber-800'
                         }`}>
-                          {app.status === 'Approved' ? '★ Verified Captain' : app.status}
+                          {app.status === 'Approved' ? t('teacher.verifiedCaptainBadge') : app.status}
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 mt-0.5 font-mono">
-                        Board Roll: {app.boardRoll} · Reg: {app.regNumber} · Phone: {app.phone}
+                        {t('teacher.boardRollWord')}: {app.boardRoll} · {t('teacher.regWord')}: {app.regNumber} · {t('teacher.phoneWord')}: {app.phone}
                       </p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
-                        Applied: {app.appliedAt}
+                        {t('teacher.appliedWord')}: {app.appliedAt}
                       </p>
                     </div>
 
@@ -712,11 +720,11 @@ export const TeacherDashboardScreen: React.FC = () => {
                         className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 flex items-center gap-1 cursor-pointer shrink-0"
                       >
                         <Eye aria-hidden="true" className="w-3.5 h-3.5 text-blue-600" />
-                        <span>View Form</span>
+                        <span>{t('teacher.viewForm')}</span>
                       </button>
                     ) : (
                       <span className="px-2.5 py-1.5 rounded-lg bg-teal-50 text-teal-700 text-[11px] font-bold border border-teal-200 shrink-0">
-                        Direct request
+                        {t('teacher.directRequest')}
                       </span>
                     )}
                   </div>
@@ -727,7 +735,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                       <div className="flex items-center justify-between">
                         <span className="font-bold flex items-center gap-1">
                           <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 text-teal-600" />
-                          Endorsed by {app.teacherEndorsement.teacherName}
+                          {t('teacher.endorsedByLine').replace('{name}', app.teacherEndorsement.teacherName)}
                         </span>
                         <span className="text-[10px] text-teal-700">{app.teacherEndorsement.endorsedAt}</span>
                       </div>
@@ -740,7 +748,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                   {/* Rejection reason if rejected */}
                   {app.status === 'Rejected' && app.rejectionReason && (
                     <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 text-xs text-rose-900">
-                      <span className="font-bold block">Rejection Reason:</span>
+                      <span className="font-bold block">{t('teacher.rejectionReasonWord')}:</span>
                       <p className="text-[11px] text-rose-800">{app.rejectionReason}</p>
                     </div>
                   )}
@@ -758,7 +766,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                         className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200 transition-colors flex items-center gap-1 cursor-pointer"
                       >
                         <XCircle aria-hidden="true" className="w-3.5 h-3.5" />
-                        <span>Reject</span>
+                        <span>{t('teacher.reject')}</span>
                       </button>
 
                       <button
@@ -774,10 +782,10 @@ export const TeacherDashboardScreen: React.FC = () => {
                             ? 'bg-teal-600 hover:bg-teal-700 text-white'
                             : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                         }`}
-                        title={!isFacultyVerified ? 'Requires Administrator Verification First' : 'Approve with PIN — final approval, no admin step needed'}
+                        title={!isFacultyVerified ? t('teacher.requiresVerification') : t('teacher.approveWithPin')}
                       >
                         <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
-                        <span>Approve Captain (PIN)</span>
+                        <span>{t('teacher.approveCaptain')}</span>
                       </button>
                     </div>
                   )}
@@ -795,10 +803,10 @@ export const TeacherDashboardScreen: React.FC = () => {
             <div>
               <h2 className="text-sm font-bold text-text-primary flex items-center gap-1.5">
                 <Lock aria-hidden="true" className="w-4 h-4 text-blue-600" />
-                <span>Confidential Student Directory (RBAC)</span>
+                <span>{t('teacher.rosterTitle')}</span>
               </h2>
               <p className="text-[11px] text-slate-500">
-                Board Roll and Registration numbers restricted to authorized faculty
+                {t('teacher.rosterDesc')}
               </p>
             </div>
 
@@ -807,7 +815,7 @@ export const TeacherDashboardScreen: React.FC = () => {
               <Search aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
               <input
                 type="text"
-                placeholder="Search name or roll..."
+                placeholder={t('teacher.searchPlaceholder')}
                 value={searchRosterQuery}
                 onChange={(e) => setSearchRosterQuery(e.target.value)}
                 className="pl-8 pr-3 py-1.5 bg-surface border border-slate-200 rounded-xl text-xs w-full sm:w-56 focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -820,20 +828,20 @@ export const TeacherDashboardScreen: React.FC = () => {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
-                    <th className="py-2.5 px-3">Class Roll</th>
-                    <th className="py-2.5 px-3">Student Name</th>
-                    <th className="py-2.5 px-3">Section</th>
-                    <th className="py-2.5 px-3 font-mono">BTEB Board Roll</th>
-                    <th className="py-2.5 px-3 font-mono">Reg Number</th>
-                    <th className="py-2.5 px-3">Attendance</th>
-                    <th className="py-2.5 px-3">Role</th>
+                    <th className="py-2.5 px-3">{t('teacher.thClassRoll')}</th>
+                    <th className="py-2.5 px-3">{t('teacher.thStudentName')}</th>
+                    <th className="py-2.5 px-3">{t('teacher.thSection')}</th>
+                    <th className="py-2.5 px-3 font-mono">{t('teacher.thBoardRoll')}</th>
+                    <th className="py-2.5 px-3 font-mono">{t('teacher.thRegNumber')}</th>
+                    <th className="py-2.5 px-3">{t('teacher.thAttendance')}</th>
+                    <th className="py-2.5 px-3">{t('teacher.thRole')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredRoster.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-6 text-center text-slate-400">
-                        No enrolled students matching criteria for Semester {selectedSemester} Sec {sectionsLabel(selectedSections)}.
+                        {t('teacher.noStudentsRoster').replace('{sem}', String(selectedSemester)).replace('{sections}', sectionsLabel(selectedSections))}
                       </td>
                     </tr>
                   ) : (
@@ -863,10 +871,10 @@ export const TeacherDashboardScreen: React.FC = () => {
                           {st.accountType === 'class_captain' ? (
                             <span className="inline-flex items-center gap-1 bg-teal-100 text-teal-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
                               <ShieldCheck aria-hidden="true" className="w-3 h-3" />
-                              Class Captain
+                              {t('teacher.classCaptainRole')}
                             </span>
                           ) : (
-                            <span className="text-[11px] text-slate-500 font-medium">Student</span>
+                            <span className="text-[11px] text-slate-500 font-medium">{t('teacher.studentRole')}</span>
                           )}
                         </td>
                       </tr>
@@ -885,7 +893,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
             <h2 className="text-sm font-bold text-text-primary flex items-center gap-2">
               <Megaphone aria-hidden="true" className="w-4 h-4 text-blue-600" />
-              <span>Academic Management & Announcements</span>
+              <span>{t('teacher.facultyActionsTitle')}</span>
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
@@ -897,7 +905,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                 <div className="w-7 h-7 rounded-lg bg-brand-teal text-white flex items-center justify-center mb-2 shadow-xs">
                   <Layers aria-hidden="true" className="w-4 h-4" />
                 </div>
-                <h3 className="text-xs font-bold text-text-primary">BTEB Results & Group Analytics</h3>
+                <h3 className="text-xs font-bold text-text-primary">{t('teacher.btebResultsCard')}</h3>
               </button>
 
               <button
@@ -908,8 +916,8 @@ export const TeacherDashboardScreen: React.FC = () => {
                 <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center mb-2 shadow-xs">
                   <Megaphone aria-hidden="true" className="w-4 h-4" />
                 </div>
-                <h3 className="text-xs font-bold text-text-primary">Post Official Notice</h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">Broadcast urgent class schedule update</p>
+                <h3 className="text-xs font-bold text-text-primary">{t('teacher.postNoticeCard')}</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">{t('teacher.postNoticeDesc')}</p>
               </button>
 
               <button
@@ -920,8 +928,8 @@ export const TeacherDashboardScreen: React.FC = () => {
                 <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center mb-2">
                   <Calendar aria-hidden="true" className="w-4 h-4" />
                 </div>
-                <h3 className="text-xs font-bold text-text-primary">Class Timetable</h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">Review and adjust period schedules</p>
+                <h3 className="text-xs font-bold text-text-primary">{t('teacher.timetableCard')}</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">{t('teacher.timetableDesc')}</p>
               </button>
 
               <button
@@ -932,8 +940,8 @@ export const TeacherDashboardScreen: React.FC = () => {
                 <div className="w-7 h-7 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center mb-2">
                   <FileText aria-hidden="true" className="w-4 h-4" />
                 </div>
-                <h3 className="text-xs font-bold text-text-primary">Study Notes & Labs</h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">Publish lecture slides and job sheets</p>
+                <h3 className="text-xs font-bold text-text-primary">{t('teacher.notesCard')}</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">{t('teacher.notesDesc')}</p>
               </button>
 
               <button
@@ -944,9 +952,9 @@ export const TeacherDashboardScreen: React.FC = () => {
                 <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center mb-2 shadow-xs">
                   <BookOpen aria-hidden="true" className="w-4 h-4" />
                 </div>
-                <h3 className="text-xs font-bold text-text-primary">Book List & BTEB Subject Catalog</h3>
+                <h3 className="text-xs font-bold text-text-primary">{t('teacher.bookListCard')}</h3>
                 <p className="text-[11px] text-slate-600 mt-0.5">
-                  Browse official subject codes, names, marks, and verification statuses by Technology, Regulation (2016 / 2022), and Semester (1–8)
+                  {t('teacher.bookListDesc')}
                 </p>
               </button>
 
@@ -958,7 +966,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                 <div className="w-7 h-7 rounded-lg bg-purple-600 text-white flex items-center justify-center mb-2 shadow-xs">
                   <Award aria-hidden="true" className="w-4 h-4" />
                 </div>
-                <h3 className="text-xs font-bold text-text-primary">Semester GPA / CGPA Calculator</h3>
+                <h3 className="text-xs font-bold text-text-primary">{t('teacher.cgpaCard')}</h3>
               </button>
             </div>
           </div>
@@ -977,10 +985,10 @@ export const TeacherDashboardScreen: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <div>
                 <h3 id="teacher-form-app-title" className="text-sm font-bold text-text-primary">
-                  Verification Form Document
+                  {t('teacher.formDocTitle')}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {selectedFormApp.studentName} · Board Roll {selectedFormApp.boardRoll}
+                  {selectedFormApp.studentName} · {t('teacher.boardRollWord')} {selectedFormApp.boardRoll}
                 </p>
               </div>
               <button
@@ -1000,20 +1008,20 @@ export const TeacherDashboardScreen: React.FC = () => {
                   {selectedFormApp.verificationFormName || 'BTEB_Captain_Signed_Form.pdf'}
                 </h4>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Institutional Class Teacher Signed Clearance
+                  {t('teacher.formDocSubtitle')}
                 </p>
               </div>
 
               <div className="p-3 bg-surface rounded-lg border border-slate-200 text-left text-xs space-y-1 font-mono text-slate-700">
-                <p><strong>Applicant:</strong> {selectedFormApp.studentName}</p>
-                <p><strong>Department:</strong> {selectedFormApp.department}</p>
-                <p><strong>Semester / Shift:</strong> Semester {selectedFormApp.semester} ({selectedFormApp.shift} Shift)</p>
-                <p><strong>Section:</strong> {selectedFormApp.section}</p>
-                <p><strong>Submitted:</strong> {selectedFormApp.appliedAt}</p>
+                <p><strong>{t('teacher.applicantWord')}:</strong> {selectedFormApp.studentName}</p>
+                <p><strong>{t('teacher.departmentWord')}:</strong> {selectedFormApp.department}</p>
+                <p><strong>{t('teacher.semesterShiftWord')}:</strong> {t('teacher.semesterShiftLine').replace('{sem}', String(selectedFormApp.semester)).replace('{shift}', shiftName(selectedFormApp.shift))}</p>
+                <p><strong>{t('teacher.sectionWord')}:</strong> {selectedFormApp.section}</p>
+                <p><strong>{t('teacher.submittedWord')}:</strong> {selectedFormApp.appliedAt}</p>
               </div>
 
               <p className="text-[11px] text-slate-400">
-                ★ Verification Notice: Uploaded document has been cross-checked with institutional admission registry.
+                {t('teacher.verificationNotice')}
               </p>
             </div>
 
@@ -1023,7 +1031,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                 onClick={() => setSelectedFormApp(null)}
                 className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer"
               >
-                Close Document
+                {t('teacher.closeDocument')}
               </button>
             </div>
         </Modal>
@@ -1047,10 +1055,10 @@ export const TeacherDashboardScreen: React.FC = () => {
                 </div>
                 <div>
                   <h3 id="teacher-action-app-title" className="text-sm font-bold text-text-primary">
-                    {actionApp.action === 'approve' ? 'Approve Class Captain' : 'Reject Captain Application'}
+                    {actionApp.action === 'approve' ? t('teacher.approveTitle') : t('teacher.rejectTitle')}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Applicant: {actionApp.app.studentName} (Sec {actionApp.app.section})
+                    {t('teacher.applicantLine').replace('{name}', actionApp.app.studentName).replace('{section}', actionApp.app.section)}
                   </p>
                 </div>
               </div>
@@ -1064,21 +1072,21 @@ export const TeacherDashboardScreen: React.FC = () => {
 
             {actionApp.action === 'approve' && (
               <p className="p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-[11px] leading-relaxed text-teal-900">
-                This approval is final — the student becomes Class Captain immediately. No further admin step is needed afterwards.
+                {t('teacher.approvalFinalNote')}
               </p>
             )}
 
             <form onSubmit={handleConfirmAction} className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-text-primary mb-1">
-                  {actionApp.action === 'approve' ? 'Approval Remarks' : 'Rejection Reason *'}
+                  {actionApp.action === 'approve' ? t('teacher.approvalRemarks') : t('teacher.rejectionReasonLabel')}
                 </label>
                 <textarea
                   rows={2}
                   required={actionApp.action === 'reject'}
                   value={actionComment}
                   onChange={(e) => setActionComment(e.target.value)}
-                  placeholder={actionApp.action === 'approve' ? 'Recommended for Class Captain role...' : 'State why application is rejected...'}
+                  placeholder={actionApp.action === 'approve' ? t('teacher.approvePlaceholder') : t('teacher.rejectPlaceholder')}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
@@ -1086,20 +1094,20 @@ export const TeacherDashboardScreen: React.FC = () => {
               {/* Security PIN requirement */}
               <div>
                 <label className="block text-xs font-semibold text-text-primary mb-1 flex items-center justify-between">
-                  <span>Enter Faculty Security PIN *</span>
+                  <span>{t('teacher.pinLabel')}</span>
                   <span className="text-[10px] text-slate-400 font-mono">PBKDF2 Secured</span>
                 </label>
                 <input
                   type="password"
                   required
                   maxLength={8}
-                  placeholder="Enter your faculty PIN"
+                  placeholder={t('teacher.pinPlaceholder')}
                   value={teacherPinInput}
                   onChange={(e) => setTeacherPinInput(e.target.value)}
                   className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 tracking-widest font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 <p className="text-[10px] text-slate-400 mt-1">
-                  Protects against unauthorized approvals. Account locks for 15 minutes after 5 failed attempts.
+                  {t('teacher.pinHint')}
                 </p>
               </div>
 
@@ -1110,7 +1118,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                   onClick={() => setActionApp(null)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t('teacher.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -1121,7 +1129,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                       : 'bg-rose-600 hover:bg-rose-700'
                   }`}
                 >
-                  {isSubmittingAction ? 'Verifying...' : actionApp.action === 'approve' ? 'Confirm Approval' : 'Confirm Rejection'}
+                  {isSubmittingAction ? t('teacher.verifying') : actionApp.action === 'approve' ? t('teacher.confirmApproval') : t('teacher.confirmRejection')}
                 </button>
               </div>
             </form>
@@ -1143,8 +1151,8 @@ export const TeacherDashboardScreen: React.FC = () => {
                   <Key aria-hidden="true" className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 id="teacher-pin-title" className="text-sm font-bold text-text-primary">Faculty Security PIN</h3>
-                  <p className="text-[11px] text-slate-500">Update your confidential PIN</p>
+                  <h3 id="teacher-pin-title" className="text-sm font-bold text-text-primary">{t('teacher.pinModalTitle')}</h3>
+                  <p className="text-[11px] text-slate-500">{t('teacher.pinModalSubtitle')}</p>
                 </div>
               </div>
               <button
@@ -1163,11 +1171,11 @@ export const TeacherDashboardScreen: React.FC = () => {
 
             <form onSubmit={handleChangePinSubmit} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">Current PIN</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.currentPin')}</label>
                 <input
                   type="password"
                   required
-                  placeholder="Enter current PIN"
+                  placeholder={t('teacher.currentPinPlaceholder')}
                   value={currentPin}
                   onChange={(e) => setCurrentPin(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
@@ -1175,13 +1183,13 @@ export const TeacherDashboardScreen: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">New PIN (4–6 digits)</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.newPin')}</label>
                 <input
                   type="password"
                   required
                   maxLength={6}
                   inputMode="numeric"
-                  placeholder="Enter new PIN"
+                  placeholder={t('teacher.newPinPlaceholder')}
                   value={newPin}
                   onChange={(e) => setNewPin(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
@@ -1189,11 +1197,11 @@ export const TeacherDashboardScreen: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">Confirm New PIN</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.confirmPin')}</label>
                 <input
                   type="password"
                   required
-                  placeholder="Re-enter new PIN"
+                  placeholder={t('teacher.confirmPinPlaceholder')}
                   value={confirmPin}
                   onChange={(e) => setConfirmPin(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
@@ -1206,13 +1214,13 @@ export const TeacherDashboardScreen: React.FC = () => {
                   onClick={() => setShowPinModal(false)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t('teacher.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
                 >
-                  Update PIN
+                  {t('teacher.updatePin')}
                 </button>
               </div>
             </form>
@@ -1234,8 +1242,8 @@ export const TeacherDashboardScreen: React.FC = () => {
                   <Megaphone aria-hidden="true" className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 id="teacher-notice-title" className="text-sm font-bold text-text-primary">Broadcast Faculty Notice</h3>
-                  <p className="text-[11px] text-slate-500">Official Department Notice to students</p>
+                  <h3 id="teacher-notice-title" className="text-sm font-bold text-text-primary">{t('teacher.noticeModalTitle')}</h3>
+                  <p className="text-[11px] text-slate-500">{t('teacher.noticeModalSubtitle')}</p>
                 </div>
               </div>
               <button
@@ -1248,11 +1256,11 @@ export const TeacherDashboardScreen: React.FC = () => {
 
             <form onSubmit={handlePostFacultyNotice} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">Notice Headline *</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.noticeHeadline')}</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Practical Lab Exam Schedule Rescheduled"
+                  placeholder={t('teacher.noticeHeadlinePlaceholder')}
                   value={noticeTitle}
                   onChange={(e) => setNoticeTitle(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
@@ -1260,11 +1268,11 @@ export const TeacherDashboardScreen: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">Notice Details *</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.noticeDetails')}</label>
                 <textarea
                   rows={4}
                   required
-                  placeholder="Notice message"
+                  placeholder={t('teacher.noticeDetailsPlaceholder')}
                   value={noticeContent}
                   onChange={(e) => setNoticeContent(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
@@ -1277,13 +1285,13 @@ export const TeacherDashboardScreen: React.FC = () => {
                   onClick={() => setShowNoticeModal(false)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t('teacher.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
                 >
-                  Broadcast Notice
+                  {t('teacher.broadcastNotice')}
                 </button>
               </div>
             </form>

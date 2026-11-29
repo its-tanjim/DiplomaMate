@@ -37,6 +37,7 @@ import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
 import { ShiftScheduleConfigModal } from '../common/ShiftScheduleConfigModal';
 import { formatPeriodOptionLabel } from '../../data/shiftScheduleUtils';
 import { Modal } from '../common/Modal';
+import { useLanguage } from '../../context/LanguageContext';
 import { sectionsForShift, sectionsLabel } from '../../utils/cohort';
 
 interface TeacherAttendanceSectionProps {
@@ -79,6 +80,14 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     resetShiftSchedule,
     showToast
   } = useApp();
+
+  const { t } = useLanguage();
+
+  // Display names for shifts, semester ordinals and months in the
+  // current language; the stored values stay English (they are data).
+  const shiftName = (s: Shift): string => (s === 'Morning' ? t('routine.shiftMorning') : t('routine.shiftDay'));
+  const semOrdinal = (s: number): string => t(`teacher.ord${s}`);
+  const monthName = (m: number): string => t(`attendance.month${MONTH_NAMES[m - 1]}`);
 
   const semestersList: SemesterNumber[] = [1, 2, 3, 4, 5, 6, 7, 8];
   const shiftsList: Shift[] = ['Morning', 'Day'];
@@ -316,7 +325,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.candidates) && parsed.candidates.length > 0) {
         setOcrCandidates(parsed.candidates as OcrExtractedStudentCandidate[]);
-        showToast('Restored your unmerged roster edits from this device.');
+        showToast(t('attendance.toastDraftRestored'));
       }
     } catch {
       // ignore corrupt drafts
@@ -349,7 +358,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       if (!rosterRes.ok || !rosterJson.success) {
         setSaveFeedback({
           type: 'error',
-          message: rosterJson.error || 'Could not load student roster for this class.'
+          message: rosterJson.error || t('attendance.toastLoadFailed')
         });
         setSheetEntries([]);
         setExistingSheet(null);
@@ -439,7 +448,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           setSheetEntries(restored);
           setSaveFeedback({
             type: 'warning',
-            message: 'Restored unsaved attendance marks from this device — remember to Save Attendance.'
+            message: t('attendance.toastDraftMarks')
           });
           return;
         }
@@ -448,7 +457,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     } catch {
       setSaveFeedback({
         type: 'error',
-        message: 'Network error while loading class roster and attendance sheets.'
+        message: t('attendance.toastNetworkLoad')
       });
     } finally {
       setIsLoadingRoster(false);
@@ -503,10 +512,10 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           }
         });
       } else {
-        showToast(data.error || 'Could not load monthly attendance report.');
+        showToast(data.error || t('attendance.toastMonthlyFailed'));
       }
     } catch {
-      showToast('Failed to fetch monthly attendance matrix.');
+      showToast(t('attendance.toastMonthlyFetchFailed'));
     } finally {
       setIsLoadingMonthly(false);
     }
@@ -544,12 +553,12 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
   const handleConfirmSelectAllPresent = () => {
     setSheetEntries(prev => prev.map(r => ({ ...r, status: 'present' })));
     setShowSelectAllConfirm(false);
-    showToast(`Marked all ${sheetEntries.length} students as Present. Remember to Save Attendance.`);
+    showToast(t('attendance.toastMarkedAll').replace('{n}', String(sheetEntries.length)));
   };
 
   const handleResetAllToNotMarked = () => {
     setSheetEntries(prev => prev.map(r => ({ ...r, status: 'not_marked' })));
-    showToast('Reset all students on this sheet to Not Marked.');
+    showToast(t('attendance.toastReset'));
   };
 
   // Save or Update Attendance Sheet
@@ -557,15 +566,15 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     if (!selectedPeriodLabel) {
       setSaveFeedback({
         type: 'error',
-        message: 'Please manually select a desired Class Period before saving attendance.'
+        message: t('attendance.toastSelectPeriod')
       });
-      showToast('Please manually select a Class Period first.');
+      showToast(t('attendance.toastSelectPeriodFirst'));
       return;
     }
     if (sheetEntries.length === 0) {
       setSaveFeedback({
         type: 'error',
-        message: 'Cannot save an empty attendance sheet. Load or import a student roster first.'
+        message: t('attendance.toastEmptySheet')
       });
       return;
     }
@@ -623,7 +632,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
             type: 'warning',
             message:
               data.error ||
-              `An attendance sheet already exists for Section ${sec} for this class, date, and period. Click "Update Attendance Sheet" to save changes.`
+              t('attendance.toastConflict').replace('{sec}', sec)
           });
           return;
         }
@@ -631,7 +640,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
         if (!res.ok || !data.success) {
           setSaveFeedback({
             type: 'error',
-            message: data.error || `Failed to save attendance sheet for Section ${sec}.`
+            message: data.error || t('attendance.toastSaveFailed').replace('{sec}', sec)
           });
           return;
         }
@@ -643,7 +652,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       if (savedSections.length === 0) {
         setSaveFeedback({
           type: 'error',
-          message: 'Cannot save an empty attendance sheet. Load or import a student roster first.'
+          message: t('attendance.toastEmptySheet')
         });
         return;
       }
@@ -652,9 +661,9 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       const savedLabel = sectionsLabel(savedSections);
       setSaveFeedback({
         type: 'success',
-        message: `Attendance sheet saved for Section ${savedLabel}!`
+        message: t('attendance.toastSaved').replace('{label}', savedLabel)
       });
-      showToast(`Attendance saved for Section ${savedLabel}!`);
+      showToast(t('attendance.toastSaved').replace('{label}', savedLabel));
       // B9: the marks are saved — clear the device draft so it cannot
       // resurrect stale marks, and skip the one persist write that the
       // reload below would otherwise trigger.
@@ -668,7 +677,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     } catch {
       setSaveFeedback({
         type: 'error',
-        message: 'Server communication error while saving attendance.'
+        message: t('attendance.toastSaveError')
       });
     } finally {
       setIsSavingSheet(false);
@@ -682,7 +691,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     if (!file) return;
 
     if (file.size > 15 * 1024 * 1024) {
-      setOcrError('File size exceeds 15MB limit. Please upload a clearer image or compact PDF.');
+      setOcrError(t('attendance.toastFileTooBig'));
       return;
     }
 
@@ -698,7 +707,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
   const handleRunRosterOcr = async () => {
     if (!ocrDataUrl && !ocrRawText.trim()) {
-      setOcrError('Please select a roster image/PDF file or paste student list text first.');
+      setOcrError(t('attendance.toastNoFile'));
       return;
     }
 
@@ -726,7 +735,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       if (!res.ok || !data.success) {
         setOcrError(
           data.error ||
-            'Could not extract student records from the file. You can paste or edit the student list manually below.'
+            t('attendance.toastOcrFailed')
         );
         return;
       }
@@ -734,9 +743,9 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       setOcrCandidates(data.candidates || []);
       setOcrSummary(data.summary || null);
       setOcrWarnings(Array.isArray(data.warnings) ? data.warnings : []);
-      showToast(`Detected ${data.candidates?.length || 0} student rows. Please review before adding.`);
+      showToast(t('attendance.toastOcrDetected').replace('{n}', String(data.candidates?.length || 0)));
     } catch {
-      setOcrError('Network error while running roster OCR extraction.');
+      setOcrError(t('attendance.toastOcrNetwork'));
     } finally {
       setIsExtractingOcr(false);
     }
@@ -762,7 +771,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
               : updated.matchStatus === 'invalid_missing_fields'
                 ? 'new_student'
                 : updated.matchStatus,
-          warning: missingName || missingRoll ? 'Name or Roll Number needs review' : undefined
+          warning: missingName || missingRoll ? t('attendance.toastInvalidCandidate') : undefined
         };
       })
     );
@@ -788,8 +797,8 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     setOcrCandidates(deduplicated);
     showToast(
       removedCount > 0
-        ? `Removed ${removedCount} duplicate student row(s).`
-        : 'No duplicate roll numbers found.'
+        ? t('attendance.toastDupRemoved').replace('{n}', String(removedCount))
+        : t('attendance.toastNoDup')
     );
   };
 
@@ -804,7 +813,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
         name: '',
         confidence: 'uncertain',
         matchStatus: 'invalid_missing_fields',
-        warning: 'Enter student Name and Board Roll'
+        warning: t('attendance.toastBlankRowWarning')
       }
     ]);
   };
@@ -817,7 +826,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
         c.matchStatus !== 'duplicate_in_file'
     );
     if (validCandidates.length === 0) {
-      setOcrError('Please provide at least one valid student with Name and Board Roll.');
+      setOcrError(t('attendance.toastNoValid'));
       return;
     }
 
@@ -840,11 +849,11 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setOcrError(data.error || 'Could not merge extracted student list.');
+        setOcrError(data.error || t('attendance.toastMergeFailed'));
         return;
       }
 
-      showToast(data.message || 'Student list added to roster with status Not Marked.');
+      showToast(data.message || t('attendance.toastMergeDefault'));
       setShowOcrModal(false);
       setOcrCandidates([]);
       setOcrSummary(null);
@@ -860,7 +869,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
       }
       await loadRosterAndSheet();
     } catch {
-      setOcrError('Network error while merging student roster.');
+      setOcrError(t('attendance.toastMergeNetwork'));
     } finally {
       setIsMergingRoster(false);
     }
@@ -893,7 +902,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
   // Export Monthly Attendance CSV
   const handleExportMonthlyCsv = () => {
     if (!monthlyData || monthlyData.studentRows.length === 0) {
-      showToast('No monthly attendance data to export.');
+      showToast(t('attendance.toastNoExport'));
       return;
     }
 
@@ -946,7 +955,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
     a.download = `Attendance_${selectedDept}_Sem${selectedSemester}_${selectedShift}_${selectedSections.join('-')}_${MONTH_NAMES[selectedMonth - 1]}_${selectedYear}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Exported Monthly Attendance CSV!');
+    showToast(t('attendance.toastExported'));
   };
 
   return (
@@ -961,10 +970,10 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
               </div>
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-text-primary">
-                  Class Attendance Management
+                  {t('attendance.title')}
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Official BTEB Academic Register · Verified Faculty Access Only
+                  {t('attendance.subtitle')}
                 </p>
               </div>
             </div>
@@ -981,7 +990,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Daily Sheet
+              {t('attendance.dailySheet')}
             </button>
             <button
               type="button"
@@ -992,7 +1001,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Monthly Matrix
+              {t('attendance.monthlyMatrix')}
             </button>
             <button
               type="button"
@@ -1003,7 +1012,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Saved Sheets ({allCohortSheets.length})
+              {t('attendance.savedSheets')} ({allCohortSheets.length})
             </button>
           </div>
         </div>
@@ -1013,12 +1022,12 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           <SearchableCollegeSelect
             value={selectedCollege}
             onChange={(name) => setSelectedCollege(name)}
-            label="1. Polytechnic Institution"
+            label={t('attendance.collegeLabel')}
           />
           <SearchableDepartmentSelect
             value={selectedDept}
             onChange={(name) => setSelectedDept(name)}
-            label="2. Department / Technology"
+            label={t('attendance.deptLabel')}
           />
         </div>
 
@@ -1026,10 +1035,10 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-xs font-bold text-text-primary">
-              3. Semester (1st–8th)
+              {t('attendance.semesterLabel')}
             </label>
             <span className="text-[11px] text-slate-500">
-              Authorized Semesters: {userProfile.semestersTaught?.map(s => `${s}th`).join(', ') || 'All'}
+              {t('attendance.authorizedSemesters')} {userProfile.semestersTaught?.map(s => semOrdinal(s)).join(', ') || t('attendance.authorizedAll')}
             </span>
           </div>
           <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
@@ -1049,7 +1058,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                         : 'bg-slate-50 text-slate-500 border border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  {sem}th
+                  {semOrdinal(sem)}
                 </button>
               );
             })}
@@ -1060,7 +1069,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100">
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              4. Shift ({activeShiftSchedule.firstPeriodStartTime} start)
+              {t('attendance.shiftLabelPrefix')}{activeShiftSchedule.firstPeriodStartTime}{t('attendance.shiftLabelSuffix')}
             </label>
             <div className="flex rounded-xl bg-slate-100 p-0.5">
               {shiftsList.map(sh => (
@@ -1074,7 +1083,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {sh}
+                  {shiftName(sh)}
                 </button>
               ))}
             </div>
@@ -1082,7 +1091,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              5. Section — one or both
+              {t('teacher.sectionLabel')}
             </label>
             <div className="flex rounded-xl bg-slate-100 p-0.5">
               {sectionsList.map(sec => (
@@ -1108,14 +1117,14 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Both
+                {t('teacher.both')}
               </button>
             </div>
           </div>
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              6. Attendance Date
+              {t('attendance.dateLabel')}
             </label>
             <input
               type="date"
@@ -1128,16 +1137,16 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-[11px] font-semibold text-slate-600">
-                7. Class Period *
+                {t('attendance.periodLabel')}
               </label>
               <button
                 type="button"
                 onClick={() => setShowScheduleConfigModal(true)}
                 className="text-[10px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-0.5 cursor-pointer"
-                title="Configure Shift & Period Timings"
+                title={t('attendance.timingsTitleAttr')}
               >
                 <Sliders aria-hidden="true" className="w-3 h-3" />
-                <span>Timings</span>
+                <span>{t('attendance.timings')}</span>
               </button>
             </div>
             <select
@@ -1148,12 +1157,12 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   ? 'bg-slate-50 border-slate-200 text-text-primary'
                   : 'bg-amber-50/70 border-amber-300 text-amber-900'
               }`}
-              title="Select Desired Class Period"
+              title={t('attendance.selectPeriodTitleAttr')}
             >
-              <option value="">-- Select Desired Period --</option>
+              <option value="">{t('routine.selectPeriodPlaceholder')}</option>
               {shiftPeriodOptions.map(opt => (
                 <option key={opt.periodNumber} value={opt.label}>
-                  {opt.label} ({opt.slot.durationMinutes}m{opt.slot.isManuallyEdited ? ' · Custom' : ''})
+                  {opt.label} ({opt.slot.durationMinutes}{t('schedule.minShort')}{opt.slot.isManuallyEdited ? ' · ' + t('attendance.customTag') : ''})
                 </option>
               ))}
             </select>
@@ -1178,7 +1187,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 setSelectedSubjectName('');
               }
             }}
-            label="8. Attendance Subject (Auto-Suggested by Technology, Regulation & Semester)"
+            label={t('attendance.subjectLabel')}
             compact
           />
         </div>
@@ -1196,11 +1205,10 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
                 <div>
                   <span className="font-bold text-teal-950">
-                    Recorded Attendance Sheet Loaded ({existingSheet.date} · {existingSheet.periodLabel})
+                    {t('attendance.sheetLoaded')} ({existingSheet.date} · {existingSheet.periodLabel})
                   </span>
                   <p className="text-[11px] text-teal-800 mt-0.5">
-                    Last saved by <strong>{existingSheet.teacherName}</strong> at{' '}
-                    {new Date(existingSheet.updatedAt).toLocaleString('en-GB')}. You can review, modify, and update this sheet.
+                    {t('attendance.lastSavedBy').replace('{name}', existingSheet.teacherName).replace('{time}', new Date(existingSheet.updatedAt).toLocaleString('en-GB'))}
                   </p>
                 </div>
               </div>
@@ -1210,7 +1218,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 className="px-2.5 py-1.5 rounded-lg bg-surface hover:bg-teal-100 text-teal-800 border border-teal-200 font-semibold flex items-center gap-1 self-start sm:self-auto shrink-0 cursor-pointer"
               >
                 <History aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Audit Log ({existingSheet.auditTrail?.length || 1})</span>
+                <span>{t('attendance.auditLog')} ({existingSheet.auditTrail?.length || 1})</span>
               </button>
             </div>
           ) : (
@@ -1218,8 +1226,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
               <div className="flex items-center gap-2 text-blue-900">
                 <Calendar aria-hidden="true" className="w-4 h-4 text-blue-600 shrink-0" />
                 <span>
-                  New Attendance Sheet for <strong>{attendanceDate}</strong> ·{' '}
-                  <strong>{selectedSubjectObj.code} ({selectedSubjectObj.name})</strong> · {selectedPeriodLabel}. All students start as <strong>Not Marked</strong>.
+                  {t('attendance.newSheet').replace('{date}', attendanceDate).replace('{code}', selectedSubjectObj.code).replace('{name}', selectedSubjectObj.name).replace('{period}', selectedPeriodLabel)}
                 </span>
               </div>
             </div>
@@ -1260,7 +1267,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                  Total Roster
+                  {t('attendance.totalRoster')}
                 </span>
                 <span className="text-base font-bold text-text-primary font-mono">
                   {dailyStats.total}
@@ -1269,7 +1276,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
               <div className="p-2.5 rounded-xl bg-green-50/70 border border-green-200/80">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-green-700 block">
-                  Present (✓)
+                  {t('attendance.present')} (✓)
                 </span>
                 <span className="text-base font-bold text-green-700 font-mono">
                   {dailyStats.present}
@@ -1278,7 +1285,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
               <div className="p-2.5 rounded-xl bg-rose-50/70 border border-rose-200/80">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 block">
-                  Absent (✗)
+                  {t('attendance.absent')} (✗)
                 </span>
                 <span className="text-base font-bold text-rose-700 font-mono">
                   {dailyStats.absent}
@@ -1287,7 +1294,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
               <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
-                  Not Marked
+                  {t('attendance.notMarked')}
                 </span>
                 <span className="text-base font-bold text-amber-700 font-mono">
                   {dailyStats.notMarked}
@@ -1296,7 +1303,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
               <div className="col-span-2 sm:col-span-1 p-2.5 rounded-xl bg-blue-50/70 border border-blue-200/80">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 block">
-                  Marked Rate
+                  {t('attendance.markedRate')}
                 </span>
                 <span className="text-base font-bold text-blue-700 font-mono">
                   {dailyStats.percentage !== null ? `${dailyStats.percentage}%` : '—'}
@@ -1312,7 +1319,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   type="text"
                   value={searchFilter}
                   onChange={e => setSearchFilter(e.target.value)}
-                  placeholder="Filter by student name or roll..."
+                  placeholder={t('attendance.searchPlaceholder')}
                   className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
@@ -1328,7 +1335,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Upload aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Upload Student List (Image/PDF)</span>
+                  <span>{t('attendance.uploadList')}</span>
                 </button>
 
                 {/* Select All Present (Requires explicit confirmation) */}
@@ -1339,7 +1346,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   className="px-3 py-1.5 rounded-xl bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <CheckSquare aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Select All Present</span>
+                  <span>{t('attendance.selectAllPresent')}</span>
                 </button>
 
                 {/* Clear / Reset All to Not Marked */}
@@ -1349,7 +1356,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   disabled={sheetEntries.length === 0}
                   className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  Reset Unmarked
+                  {t('attendance.resetUnmarked')}
                 </button>
               </div>
             </div>
@@ -1360,16 +1367,16 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
             {isLoadingRoster ? (
               <div className="p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                 <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin text-blue-600" />
-                <span>Loading class roster & attendance sheet...</span>
+                <span>{t('attendance.loadingRoster')}</span>
               </div>
             ) : filteredDailyRecords.length === 0 ? (
               <div className="p-8 text-center space-y-2">
                 <Users aria-hidden="true" className="w-9 h-9 text-slate-300 mx-auto" />
                 <h3 className="text-sm font-bold text-text-primary">
-                  No Students Found for This Cohort
+                  {t('attendance.noStudentsTitle')}
                 </h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  No students match Semester {selectedSemester} ({selectedShift} Shift, Section {sectionsLabel(selectedSections)}) or your search filter. You can upload a student list image/PDF to populate the class roster.
+                  {t('attendance.noStudentsDesc').replace('{sem}', String(selectedSemester)).replace('{shift}', shiftName(selectedShift)).replace('{sections}', sectionsLabel(selectedSections))}
                 </p>
                 <button
                   type="button"
@@ -1377,7 +1384,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold shadow-xs hover:bg-blue-700 cursor-pointer"
                 >
                   <Upload aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Upload Student List from Image / PDF</span>
+                  <span>{t('attendance.uploadListButton')}</span>
                 </button>
               </div>
             ) : (
@@ -1385,13 +1392,13 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                     <tr>
-                      <th className="py-2.5 px-3 w-16">Class Roll</th>
-                      <th className="py-2.5 px-3">Student Name</th>
-                      <th className="py-2.5 px-3">Section</th>
-                      <th className="py-2.5 px-3 font-mono">Board Roll</th>
-                      <th className="py-2.5 px-3 font-mono hidden sm:table-cell">Reg Number</th>
-                      <th className="py-2.5 px-3 text-center">Present (✓)</th>
-                      <th className="py-2.5 px-3 text-right">Attendance Status</th>
+                      <th className="py-2.5 px-3 w-16">{t('teacher.thClassRoll')}</th>
+                      <th className="py-2.5 px-3">{t('teacher.thStudentName')}</th>
+                      <th className="py-2.5 px-3">{t('teacher.thSection')}</th>
+                      <th className="py-2.5 px-3 font-mono">{t('teacher.thBoardRoll')}</th>
+                      <th className="py-2.5 px-3 font-mono hidden sm:table-cell">{t('teacher.thRegNumber')}</th>
+                      <th className="py-2.5 px-3 text-center">{t('attendance.present')} (✓)</th>
+                      <th className="py-2.5 px-3 text-right">{t('attendance.thStatus')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1461,7 +1468,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                                     : 'text-slate-600 hover:text-green-700'
                                 }`}
                               >
-                                Present
+                                {t('attendance.present')}
                               </button>
                               <button
                                 type="button"
@@ -1472,7 +1479,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                                     : 'text-slate-600 hover:text-rose-700'
                                 }`}
                               >
-                                Absent
+                                {t('attendance.absent')}
                               </button>
                               <button
                                 type="button"
@@ -1483,7 +1490,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                                     : 'text-slate-500 hover:text-slate-800'
                                 }`}
                               >
-                                Not Marked
+                                {t('attendance.notMarked')}
                               </button>
                             </div>
                           </td>
@@ -1500,13 +1507,13 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
               <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-xs text-slate-600">
                   <span>
-                    Summary: <strong className="text-green-700">{dailyStats.present} Present</strong> ·{' '}
-                    <strong className="text-rose-700">{dailyStats.absent} Absent</strong> ·{' '}
-                    <strong className="text-amber-700">{dailyStats.notMarked} Not Marked</strong>
+                    {t('attendance.summary')} <strong className="text-green-700">{dailyStats.present} {t('attendance.present')}</strong> ·{' '}
+                    <strong className="text-rose-700">{dailyStats.absent} {t('attendance.absent')}</strong> ·{' '}
+                    <strong className="text-amber-700">{dailyStats.notMarked} {t('attendance.notMarked')}</strong>
                   </span>
                   {dailyStats.notMarked > 0 && (
                     <span className="block text-[11px] text-slate-500 mt-0.5">
-                      Note: Students left as "Not Marked" remain explicitly unmarked and are never silently counted as Present or Absent.
+                      {t('attendance.summaryNote')}
                     </span>
                   )}
                 </div>
@@ -1521,10 +1528,10 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                     <CheckCircle2 aria-hidden="true" className="w-4 h-4" />
                     <span>
                       {isSavingSheet
-                        ? 'Saving...'
+                        ? t('attendance.saving')
                         : existingSheet
-                          ? 'Update Attendance Sheet'
-                          : 'Save Attendance Sheet'}
+                          ? t('attendance.updateSheet')
+                          : t('attendance.saveSheet')}
                     </span>
                   </button>
                 </div>
@@ -1544,10 +1551,10 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-text-primary">
-                  Monthly Attendance Register ({MONTH_NAMES[selectedMonth - 1]} {selectedYear})
+                  {t('attendance.monthlyTitle')} ({monthName(selectedMonth)} {selectedYear})
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Semester {selectedSemester} · {selectedDept} · {selectedShift} Shift · Section {sectionsLabel(selectedSections)}
+                  {t('attendance.monthlySub').replace('{sem}', String(selectedSemester)).replace('{dept}', selectedDept).replace('{shift}', shiftName(selectedShift)).replace('{sections}', sectionsLabel(selectedSections))}
                 </p>
               </div>
 
@@ -1559,7 +1566,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 >
                   {MONTH_NAMES.map((m, idx) => (
                     <option key={m} value={idx + 1}>
-                      {m}
+                      {monthName(idx + 1)}
                     </option>
                   ))}
                 </select>
@@ -1581,7 +1588,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   onChange={e => setMonthlySubjectFilter(e.target.value)}
                   className="px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                 >
-                  <option value="all">All Subjects Combined</option>
+                  <option value="all">{t('attendance.allSubjects')}</option>
                   {Array.from(
                     new Map(
                       [
@@ -1606,7 +1613,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   className="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <Download aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Export CSV</span>
+                  <span>{t('attendance.exportCsv')}</span>
                 </button>
 
                 <button
@@ -1615,7 +1622,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <Printer aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Print</span>
+                  <span>{t('attendance.print')}</span>
                 </button>
               </div>
             </div>
@@ -1627,43 +1634,43 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   <span className="w-4 h-4 rounded bg-green-100 text-green-800 font-bold inline-flex items-center justify-center text-[10px]">
                     P
                   </span>
-                  <span>Present</span>
+                  <span>{t('attendance.present')}</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-4 h-4 rounded bg-rose-100 text-rose-800 font-bold inline-flex items-center justify-center text-[10px]">
                     A
                   </span>
-                  <span>Absent</span>
+                  <span>{t('attendance.absent')}</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-4 h-4 rounded bg-amber-100 text-amber-800 font-bold inline-flex items-center justify-center text-[10px]">
                     NM
                   </span>
-                  <span>Not Marked</span>
+                  <span>{t('attendance.notMarked')}</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-4 h-4 rounded bg-slate-200 text-slate-600 font-bold inline-flex items-center justify-center text-[9px]">
                     OFF
                   </span>
-                  <span>Weekly Holiday (Fri)</span>
+                  <span>{t('attendance.legendHoliday')}</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-4 h-4 rounded bg-slate-50 border border-slate-200 text-slate-400 inline-flex items-center justify-center text-[10px]">
                     ·
                   </span>
-                  <span>No Session Held</span>
+                  <span>{t('attendance.legendNoSession')}</span>
                 </span>
               </div>
 
               <div className="font-semibold text-slate-600">
-                Recorded Class Sessions in {MONTH_NAMES[selectedMonth - 1]}:{' '}
+                {t('attendance.recordedSessions').replace('{month}', monthName(selectedMonth))}{' '}
                 <strong className="text-blue-700 font-mono">
                   {monthlyData?.summary?.totalRecordedSessions || 0}
                 </strong>
                 {monthlyData?.summary?.overallAttendancePercentage !== null &&
                   monthlyData?.summary?.overallAttendancePercentage !== undefined && (
                     <span className="ml-3">
-                      Class Avg:{' '}
+                      {t('attendance.classAvg')}{' '}
                       <strong className="text-green-700 font-mono">
                         {monthlyData.summary.overallAttendancePercentage}%
                       </strong>
@@ -1678,11 +1685,11 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
             {isLoadingMonthly ? (
               <div className="p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                 <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin text-blue-600" />
-                <span>Compiling monthly attendance matrix...</span>
+                <span>{t('attendance.compiling')}</span>
               </div>
             ) : !monthlyData || monthlyData.studentRows.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">
-                No students enrolled in this cohort yet.
+                {t('attendance.noStudentsMonthly')}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1690,7 +1697,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
                     <tr>
                       <th className="py-2 px-2.5 sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
-                        Roll & Student
+                        {t('attendance.thRollStudent')}
                       </th>
                       {monthlyData.calendarDays.map(calDay => (
                         <th
@@ -1704,10 +1711,10 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                           }`}
                           title={`${calDay.date} (${calDay.weekdayShort}) - ${
                             calDay.isWeeklyOff
-                              ? 'Weekly Holiday'
+                              ? t('attendance.tipHoliday')
                               : calDay.recordedSheetsCount > 0
-                                ? `${calDay.recordedSheetsCount} session(s) recorded`
-                                : 'No session recorded'
+                                ? t('attendance.tipSessions').replace('{n}', String(calDay.recordedSheetsCount))
+                                : t('attendance.tipNoSession')
                           }`}
                         >
                           <div>{calDay.dayOfMonth}</div>
@@ -1726,7 +1733,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                         NM
                       </th>
                       <th className="py-2 px-2.5 text-right bg-slate-100 text-text-primary font-mono">
-                        Rate %
+                        {t('attendance.ratePercent')}
                       </th>
                     </tr>
                   </thead>
@@ -1744,7 +1751,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                             )}
                           </div>
                           <div className="text-[10px] font-mono text-blue-600">
-                            Roll: {row.boardRoll}
+                            {t('attendance.rollLabel')} {row.boardRoll}
                           </div>
                         </td>
 
@@ -1827,17 +1834,17 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-bold text-text-primary">
-                Saved Attendance Sheets ({allCohortSheets.length})
+                {t('attendance.savedSheetsTitle')} ({allCohortSheets.length})
               </h3>
               <p className="text-[11px] text-slate-500">
-                Click any recorded session to open and review or edit its attendance sheet.
+                {t('attendance.savedSheetsDesc')}
               </p>
             </div>
           </div>
 
           {allCohortSheets.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">
-              No attendance sheets have been recorded for this cohort yet.
+              {t('attendance.noSheets')}
             </div>
           ) : (
             <div className="space-y-2">
@@ -1863,10 +1870,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 mt-1">
-                        Recorded by <strong>{sh.teacherName}</strong> · Present:{' '}
-                        <strong className="text-green-700">{pCount}</strong> · Absent:{' '}
-                        <strong className="text-rose-700">{aCount}</strong> · Not Marked:{' '}
-                        <strong className="text-amber-700">{nmCount}</strong>
+                        {t('attendance.recordedBy').replace('{name}', sh.teacherName).replace('{p}', String(pCount)).replace('{a}', String(aCount)).replace('{nm}', String(nmCount))}
                       </div>
                     </div>
 
@@ -1880,7 +1884,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                       }}
                       className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs self-start sm:self-auto cursor-pointer"
                     >
-                      Open Sheet
+                      {t('attendance.openSheet')}
                     </button>
                   </div>
                 );
@@ -1906,7 +1910,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
               </div>
               <div>
                 <h3 id="attendance-select-all-title" className="text-sm font-bold text-text-primary">
-                  Confirm Mark All Students Present
+                  {t('attendance.confirmAllTitle')}
                 </h3>
                 <p className="text-xs text-slate-500">
                   {attendanceDate} · {selectedSubjectObj.name}
@@ -1915,7 +1919,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200">
-              Are you sure you want to mark all <strong>{sheetEntries.length} students</strong> in Semester {selectedSemester} ({selectedShift} Shift, Section {sectionsLabel(selectedSections)}) as <strong>Present</strong>? You can still uncheck individual absentees before saving.
+              {t('attendance.confirmAllBody').replace('{n}', String(sheetEntries.length)).replace('{sem}', String(selectedSemester)).replace('{shift}', shiftName(selectedShift)).replace('{sections}', sectionsLabel(selectedSections))}
             </p>
 
             <div className="flex gap-2 justify-end">
@@ -1924,14 +1928,14 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 onClick={() => setShowSelectAllConfirm(false)}
                 className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
-                Cancel
+                {t('teacher.cancel')}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmSelectAllPresent}
                 className="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold shadow-xs cursor-pointer"
               >
-                Yes, Mark All Present
+                {t('attendance.yesMarkAll')}
               </button>
             </div>
         </Modal>
@@ -1955,10 +1959,10 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 </div>
                 <div>
                   <h3 id="attendance-ocr-title" className="text-sm font-bold text-text-primary">
-                    Upload Student Roster from Image or PDF (OCR)
+                    {t('attendance.ocrTitle')}
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Extracts student Names & Roll Numbers for Semester {selectedSemester} · {selectedShift} · Sec {ocrTargetSection}. Does NOT mark any student Present automatically.
+                    {t('attendance.ocrSubtitle').replace('{sem}', String(selectedSemester)).replace('{shift}', shiftName(selectedShift)).replace('{section}', ocrTargetSection)}
                   </p>
                 </div>
               </div>
@@ -1974,7 +1978,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
             {/* Roster belongs to ONE section — a roster file is one class's list */}
             <div className="flex items-center gap-2 text-xs">
               <label className="font-semibold text-text-primary shrink-0">
-                This roster belongs to Section
+                {t('attendance.rosterSectionLabel')}
               </label>
               <select
                 value={ocrTargetSection}
@@ -1982,17 +1986,17 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 className="px-2.5 py-1.5 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
               >
                 {selectedSections.map(sec => (
-                  <option key={sec} value={sec}>Section {sec}</option>
+                  <option key={sec} value={sec}>{t('teacher.sectionWord')} {sec}</option>
                 ))}
               </select>
-              <span className="text-[11px] text-slate-500">Uploaded students join this section's roster.</span>
+              <span className="text-[11px] text-slate-500">{t('attendance.rosterSectionHint')}</span>
             </div>
 
             {/* Step 1: Upload File or Paste Roster Text */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                 <label className="block text-xs font-bold text-text-primary">
-                  Option A: Upload Roster Image or PDF
+                  {t('attendance.optionA')}
                 </label>
                 <input
                   type="file"
@@ -2002,14 +2006,14 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 />
                 {ocrFileName && (
                   <p className="text-[11px] text-blue-700 font-semibold truncate">
-                    Selected: {ocrFileName}
+                    {t('attendance.selectedFile')} {ocrFileName}
                   </p>
                 )}
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
                 <label className="block text-xs font-bold text-text-primary">
-                  Option B: Or Paste Student List Text
+                  {t('attendance.optionB')}
                 </label>
                 <textarea
                   rows={3}
@@ -2029,7 +2033,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Sparkles aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>{isExtractingOcr ? 'Extracting Student List...' : 'Extract & Preview Student List'}</span>
+                <span>{isExtractingOcr ? t('attendance.extracting') : t('attendance.extractPreview')}</span>
               </button>
 
               <button
@@ -2038,7 +2042,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
               >
                 <UserPlus aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Add Row Manually</span>
+                <span>{t('attendance.addRowManually')}</span>
               </button>
             </div>
 
@@ -2046,7 +2050,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
                 <AlertTriangle aria-hidden="true" className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-bold block">OCR Extraction Notice</span>
+                  <span className="font-bold block">{t('attendance.ocrNotice')}</span>
                   <span>{ocrError}</span>
                 </div>
               </div>
@@ -2058,15 +2062,15 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
                     <span className="font-bold text-text-primary">
-                      Preview Detected Students ({ocrCandidates.length})
+                      {t('attendance.previewTitle')} ({ocrCandidates.length})
                     </span>
                     {ocrSummary && (
                       <>
                         <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 font-semibold">
-                          Matched Existing: {ocrSummary.matchedExistingCount}
+                          {t('attendance.matchedExisting')} {ocrSummary.matchedExistingCount}
                         </span>
                         <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-semibold">
-                          New Students: {ocrSummary.newStudentCount}
+                          {t('attendance.newStudents')} {ocrSummary.newStudentCount}
                         </span>
                       </>
                     )}
@@ -2077,7 +2081,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                     onClick={handleRemoveOcrDuplicates}
                     className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold cursor-pointer"
                   >
-                    Remove Duplicates
+                    {t('attendance.removeDuplicates')}
                   </button>
                 </div>
 
@@ -2094,12 +2098,12 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold sticky top-0">
                       <tr>
-                        <th className="py-2 px-2 w-16">Class Roll</th>
-                        <th className="py-2 px-2">Student Name *</th>
-                        <th className="py-2 px-2 w-28">Board Roll *</th>
-                        <th className="py-2 px-2 w-32">Reg Number</th>
-                        <th className="py-2 px-2">Match Status</th>
-                        <th className="py-2 px-2 text-right">Remove</th>
+                        <th className="py-2 px-2 w-16">{t('teacher.thClassRoll')}</th>
+                        <th className="py-2 px-2">{t('teacher.thStudentName')} *</th>
+                        <th className="py-2 px-2 w-28">{t('teacher.thBoardRoll')} *</th>
+                        <th className="py-2 px-2 w-32">{t('teacher.thRegNumber')}</th>
+                        <th className="py-2 px-2">{t('attendance.thMatchStatus')}</th>
+                        <th className="py-2 px-2 text-right">{t('attendance.thRemove')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -2137,7 +2141,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                                 onChange={e =>
                                   handleUpdateOcrCandidate(c.tempId, 'name', e.target.value)
                                 }
-                                placeholder="Student Name"
+                                placeholder={t('attendance.studentNamePlaceholder')}
                                 className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded font-semibold text-text-primary"
                               />
                             </td>
@@ -2148,7 +2152,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                                 onChange={e =>
                                   handleUpdateOcrCandidate(c.tempId, 'boardRoll', e.target.value)
                                 }
-                                placeholder="Board Roll"
+                                placeholder={t('attendance.boardRollPlaceholder')}
                                 className="w-24 px-1.5 py-1 text-xs font-mono bg-slate-50 border border-slate-200 rounded text-blue-700 font-bold"
                               />
                             </td>
@@ -2159,29 +2163,29 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                                 onChange={e =>
                                   handleUpdateOcrCandidate(c.tempId, 'regNumber', e.target.value)
                                 }
-                                placeholder="Reg No"
+                                placeholder={t('attendance.regPlaceholder')}
                                 className="w-28 px-1.5 py-1 text-xs font-mono bg-slate-50 border border-slate-200 rounded"
                               />
                             </td>
                             <td className="py-1.5 px-2">
                               {isDup ? (
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
-                                  Duplicate Roll
+                                  {t('attendance.duplicateRoll')}
                                 </span>
                               ) : isUncertain ? (
                                 <span
                                   className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800"
                                   title={c.warning}
                                 >
-                                  Needs Review
+                                  {t('attendance.needsReview')}
                                 </span>
                               ) : isMatched ? (
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800">
-                                  Existing Profile
+                                  {t('attendance.existingProfile')}
                                 </span>
                               ) : (
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                                  New Roster Entry
+                                  {t('attendance.newRosterEntry')}
                                 </span>
                               )}
                             </td>
@@ -2205,7 +2209,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
 
                 <div className="flex items-center justify-between pt-2">
                   <p className="text-[11px] text-slate-500">
-                    Existing student profiles will be matched by Board Roll without overwriting. All students added to the sheet start as <strong>Not Marked</strong>.
+                    {t('attendance.mergeNote')}
                   </p>
                   <div className="flex items-center gap-2">
                     <button
@@ -2213,7 +2217,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                       onClick={() => setShowOcrModal(false)}
                       className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
                     >
-                      Cancel
+                      {t('teacher.cancel')}
                     </button>
                     <button
                       type="button"
@@ -2221,7 +2225,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                       onClick={handleConfirmMergeRoster}
                       className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
                     >
-                      {isMergingRoster ? 'Merging Roster...' : 'Confirm & Add to Attendance Sheet'}
+                      {isMergingRoster ? t('attendance.merging') : t('attendance.confirmAdd')}
                     </button>
                   </div>
                 </div>
@@ -2245,7 +2249,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
               <div className="flex items-center gap-2">
                 <History aria-hidden="true" className="w-4 h-4 text-blue-600" />
                 <h3 id="attendance-audit-title" className="text-sm font-bold text-text-primary">
-                  Attendance Audit Trail
+                  {t('attendance.auditTitle')}
                 </h3>
               </div>
               <button
@@ -2280,7 +2284,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
                 onClick={() => setShowAuditModal(false)}
                 className="px-4 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer"
               >
-                Close
+                {t('routine.close')}
               </button>
             </div>
         </Modal>

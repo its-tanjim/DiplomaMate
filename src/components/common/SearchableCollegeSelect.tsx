@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Search, Building2, ChevronDown, Check, X } from 'lucide-react';
 import { COLLEGES_DIRECTORY, normalizeCollege } from '../../data/directoryData';
 import { CollegeItem } from '../../types';
+import { useLanguage } from '../../context/LanguageContext';
 
 interface SearchableCollegeSelectProps {
   value: string;
@@ -24,6 +25,11 @@ export const SearchableCollegeSelect: React.FC<SearchableCollegeSelectProps> = (
   required = false,
   className = ''
 }) => {
+  const { t } = useLanguage();
+  // The English default label/placeholder are this component's own
+  // chrome: translate them when the caller passed nothing custom.
+  const displayLabel = label === 'Polytechnic Institution' ? t('common.polytechnic') : label;
+  const displayPlaceholder = placeholder === 'Search colleges...' ? t('common.searchColleges') : placeholder;
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState<number>(0);
@@ -111,11 +117,11 @@ export const SearchableCollegeSelect: React.FC<SearchableCollegeSelectProps> = (
 
   return (
     <div className={`relative ${className}`} ref={containerRef}>
-      {label && (
+      {displayLabel && (
         <label className="block text-xs font-semibold text-text-primary mb-1.5 flex items-center justify-between">
           <span className="flex items-center gap-1.5">
             <Building2 aria-hidden="true" className="w-3.5 h-3.5 text-blue-600" />
-            <span>{label}</span>
+            <span>{displayLabel}</span>
             {required && <span className="text-rose-500">*</span>}
           </span>
         </label>
@@ -163,7 +169,7 @@ export const SearchableCollegeSelect: React.FC<SearchableCollegeSelectProps> = (
               </span>
             </div>
           ) : (
-            <span className="text-slate-400 truncate">Select your polytechnic institution...</span>
+            <span className="text-slate-400 truncate">{t('common.selectCollege')}</span>
           )}
         </div>
 
@@ -203,7 +209,7 @@ export const SearchableCollegeSelect: React.FC<SearchableCollegeSelectProps> = (
                   setHighlightedIndex(0);
                 }}
                 onKeyDown={handleKeyDown}
-                placeholder={placeholder}
+                placeholder={displayPlaceholder}
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-surface border border-slate-200 rounded-lg text-text-primary placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
             </div>
@@ -217,9 +223,9 @@ export const SearchableCollegeSelect: React.FC<SearchableCollegeSelectProps> = (
           >
             {filteredColleges.length === 0 ? (
               <li className="p-4 text-center text-slate-400 text-xs">
-                No matching polytechnic found for "{query}".
+                {t('common.noCollegeMatch1')}"{query}"{t('common.noCollegeMatch2')}
                 <div className="mt-1 text-[11px] text-slate-500">
-                  Please check the spelling or district name.
+                  {t('common.checkSpelling')}
                 </div>
               </li>
             ) : (
@@ -254,14 +260,14 @@ export const SearchableCollegeSelect: React.FC<SearchableCollegeSelectProps> = (
                         )}
                         {college.isWomenOnly && (
                           <span className="bg-pink-100 text-pink-700 text-[9px] font-bold px-1.5 py-0.2 rounded-full">
-                            Female Campus
+                            {t('common.femaleCampus')}
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-400">
-                        <span>District: <strong className="text-slate-600 font-normal">{college.district}</strong></span>
+                        <span>{t('common.district')} <strong className="text-slate-600 font-normal">{college.district}</strong></span>
                         <span>•</span>
-                        <span>Division: <strong className="text-slate-600 font-normal">{college.division}</strong></span>
+                        <span>{t('common.division')} <strong className="text-slate-600 font-normal">{college.division}</strong></span>
                       </div>
                     </div>
 
@@ -275,8 +281,8 @@ export const SearchableCollegeSelect: React.FC<SearchableCollegeSelectProps> = (
           </ul>
 
           <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
-            <span>Showing {filteredColleges.length} of 46 institutions</span>
-            <span>Use ↑↓ keys & Enter</span>
+            <span>{t('common.showingOf')} {filteredColleges.length} {t('common.ofInstitutions')}</span>
+            <span>{t('common.useKeys')}</span>
           </div>
         </div>
       )}
