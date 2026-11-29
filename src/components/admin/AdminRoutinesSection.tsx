@@ -383,10 +383,9 @@ export const AdminRoutinesSection: React.FC = () => {
         />
       )}
 
-      {/* Period & Shift Schedule — the real save path. In the main app
-          this modal is read-only (an admin session there is redirected
-          here), so the shared schedule can only be changed from the
-          Admin panel, where the save reaches the server as founder. */}
+      {/* Period & Shift Schedule — one of the two save paths (the other
+          is the teacher modal in the main app, editable again since
+          v1.0.43). Here the save reaches the server as founder. */}
       <ShiftScheduleConfigModal
         isOpen={scheduleOpen}
         onClose={() => setScheduleOpen(false)}

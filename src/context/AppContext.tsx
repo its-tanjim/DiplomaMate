@@ -3238,11 +3238,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       [shift]: localUpdated
     }));
 
-    // RBAC audit fix (R2): the shared schedule config is founder-only
-    // on the server now, so only an admin session syncs it. Everyone
-    // else keeps the change local (period timings still drive their own
-    // routine forms) and is told so honestly instead of hitting a 403.
-    if (userProfile.accountType === 'system_admin') {
+    // User-ordered 2026-11-29 (relaxes audit R2 for this endpoint only):
+    // verified teachers can now save the shared schedule to the server
+    // too — the config is global, so a teacher's save changes it for
+    // every college/department. Teacher login already requires a
+    // Verified faculty account. The server enforces the gate; a 403
+    // here still throws honestly below instead of faking success.
+    if (userProfile.accountType === 'system_admin' || userProfile.accountType === 'teacher') {
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         const tokenToUse = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
@@ -3290,11 +3292,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    // Reached only for non-admin accounts: the system_admin branch
-    // above always returns (saved) or throws (failed). Local-only by
-    // design, and labelled as such.
+    // Reached only for non-admin/non-teacher accounts: the
+    // system_admin/teacher branch above always returns (saved) or throws
+    // (failed). Local-only by design, and labelled as such.
     showToast(
-      `${shift} Shift period schedule updated on this device only — only the admin can change the shared schedule.`
+      `${shift} Shift period schedule updated on this device only — only the admin or a verified teacher can change the shared schedule.`
     );
     return localUpdated;
   };
@@ -3313,11 +3315,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       [targetShift]: localReset
     }));
 
-    // RBAC audit fix (R2): the shared schedule config is founder-only
-    // on the server now — only an admin session syncs a reset. Everyone
-    // else resets locally and is told so honestly instead of hitting
-    // a 403.
-    if (userProfile.accountType === 'system_admin') {
+    // Same gate as saveShiftSchedule (user order 2026-11-29): founder
+    // and verified-teacher sessions sync a reset to the server.
+    // Everyone else resets locally and is told so honestly instead of
+    // hitting a 403.
+    if (userProfile.accountType === 'system_admin' || userProfile.accountType === 'teacher') {
       try {
         const tokenToUse = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
         const res = await apiFetch('/api/schedule-config/reset', {
@@ -3359,11 +3361,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    // Reached only for non-admin accounts: the system_admin branch
-    // above always returns (reset) or throws (failed). Local-only by
-    // design, and labelled as such.
+    // Reached only for non-admin/non-teacher accounts: the
+    // system_admin/teacher branch above always returns (reset) or throws
+    // (failed). Local-only by design, and labelled as such.
     showToast(
-      `Timings reset on this device only — only the admin can change the shared schedule.`
+      `Timings reset on this device only — only the admin or a verified teacher can change the shared schedule.`
     );
     return localReset;
   };
