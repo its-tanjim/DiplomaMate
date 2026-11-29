@@ -427,8 +427,15 @@ function extractTextFromPdfStreamContent(streamStr: string): string {
     // - `(string) Tj` or `<hex> Tj`
     // - `[(string) -100 (string)] TJ`
     // - `T*`, `Td`, `TD`, `'`, `"` (line breaks)
-    const tokenRegex = /(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>)\s*Tj|\[([\s\S]*?)\]\s*TJ|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+T[dD]\b|\bT\*(?=\s|$|\(|\[|<)|(\((?:\\.|[^\\()])*\))\s*'/g;
+    // - `a b c d e f Tm` (text matrix — real-world PDFs from Word/Chrome/
+    //   LibreOffice position every line/run with Tm instead of Td; without
+    //   it all text in a BT block collapses into one line and downstream
+    //   line-based parsers see a single garbage line).
+    const tokenRegex = /(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>)\s*Tj|\[([\s\S]*?)\]\s*TJ|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+T[dD]\b|\bT\*(?=\s|$|\(|\[|<)|(\((?:\\.|[^\\()])*\))\s*'|(?:-?\d+(?:\.\d+)?\s+){4}(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*Tm\b/g;
     let match: RegExpExecArray | null;
+    // Y of the last Tm in this BT block; null until the first Tm (a new
+    // block may continue the previous line, so never break on the first Tm).
+    let lastTextY: number | null = null;
 
     while ((match = tokenRegex.exec(block)) !== null) {
       if (match[1] !== undefined) {
@@ -462,6 +469,20 @@ function extractTextFromPdfStreamContent(streamStr: string): string {
         // ' operator (next line + show text)
         if (currentLine.trim()) lines.push(currentLine.trim());
         currentLine = decodePdfStringToken(match[5]);
+      } else if (match[7] !== undefined) {
+        // Tm (text matrix): a y-change means a new line; same-line runs
+        // just need a space so words don't merge ("InstituteTechnology"
+        // breaks word-boundary matching in the line-based parsers).
+        const tmY = parseFloat(match[7]);
+        if (lastTextY === null) {
+          lastTextY = tmY;
+        } else if (Math.abs(tmY - lastTextY) > 1) {
+          if (currentLine.trim()) lines.push(currentLine.trim());
+          currentLine = '';
+          lastTextY = tmY;
+        } else if (currentLine && !currentLine.endsWith(' ')) {
+          currentLine += ' ';
+        }
       } else {
         // T*
         if (currentLine.trim()) lines.push(currentLine.trim());
@@ -825,6 +846,11 @@ export function parseRoutineFromText(
     );
 
     if (!codeMatch && !timeRangeMatch) continue;
+    // Header rows (e.g. "Time 01:30-02:15 02:15-03:00 03:00-03:45") list
+    // several ranges but no subject code — they are not periods. A real
+    // period line carries at most one start–end range.
+    const timeTokens = line.match(/\d{1,2}:\d{2}\s*(?:AM|PM)?/gi) || [];
+    if (!codeMatch && timeTokens.length >= 4) continue;
     // Skip header lines that just mention years or institute codes like "50118 - Dhaka Polytechnic"
     if (codeMatch && /Polytechnic Institute|Institute Code/i.test(line) && !timeRangeMatch) {
       continue;

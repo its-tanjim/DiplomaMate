@@ -3120,6 +3120,27 @@ async function getRoutinesMerged(): Promise<RoutinePeriod[]> {
   }
 }
 
+/**
+ * Admin routine edit lookup (PG-first, JSON-healing): GET /api/admin/routines
+ * lists the Postgres-first merged set, but PATCH/publish/archive used to
+ * look only in the JSON store — a routine that exists only in Postgres
+ * (created before a JSON reseed, or whose PG write outlived a JSON reset)
+ * answered "Routine not found." even though it was listed. Find it in the
+ * merged set and materialize a PG-only row into the JSON store so the edit
+ * lands in both stores.
+ */
+async function findRoutineForAdminEdit(id: string): Promise<RoutinePeriod | undefined> {
+  const fromJson = academicStore.routines.find(r => r.id === id);
+  if (fromJson) return fromJson;
+  const merged = await getRoutinesMerged();
+  const pgOnly = merged.find(r => r.id === id);
+  if (pgOnly) {
+    academicStore.routines.push(pgOnly);
+    return pgOnly;
+  }
+  return undefined;
+}
+
 app.get('/api/admin/routines', requireAdminRole(['super_admin', 'academic_manager', 'content_manager']), async (req: Request, res: Response) => {
   try {
     const deptFilter = typeof req.query.department === 'string' ? req.query.department.trim().toLowerCase() : '';
@@ -3136,7 +3157,16 @@ app.get('/api/admin/routines', requireAdminRole(['super_admin', 'academic_manage
       if (kindFilter && ((r as unknown as { kind?: string }).kind || 'class') !== kindFilter) return false;
       if (statusFilter && (r.publication_status || 'draft') !== statusFilter) return false;
       return true;
-    });
+    }).map(r => ({
+      // Display aliases for the admin panel, which reads `status` /
+      // `subject` / `teacher`: rows carry `publication_status` /
+      // `subjectName` / `teacherName`, so without these every listed
+      // routine showed as "draft" + "Untitled" with no teacher.
+      ...r,
+      status: r.publication_status || 'draft',
+      subject: r.subjectName ?? (r as unknown as { subject?: string }).subject ?? '',
+      teacher: r.teacherName ?? (r as unknown as { teacher?: string }).teacher ?? '',
+    }));
     return res.status(200).json({ success: true, routines, total: routines.length });
   } catch (err) {
     console.error('[Admin Routines] GET list error:', err);
@@ -3148,16 +3178,26 @@ app.post('/api/admin/routines', requireAdminRole(['super_admin', 'academic_manag
   try {
     const session = (req as unknown as { adminSession: ServerSession }).adminSession;
     const body = (req.body || {}) as Record<string, unknown>;
+    // College default: the admin panel form sends it (remembered per admin),
+    // but older clients send none — fall back to the admin session's own
+    // academic group when it resolves (sub-admins linked to a student
+    // record). A routine without a resolvable college is invisible to
+    // students (GET /api/routines matches college_id exactly), so a
+    // missing college is still a 400 — with a message that says what to do.
+    const sessionGroup = resolveSessionAcademicGroup(session);
     const groupRes = resolveExplicitAcademicGroupInput({
-      college: typeof body.college === 'string' ? body.college : typeof body.college_id === 'string' ? body.college_id : null,
+      college: typeof body.college === 'string' ? body.college : typeof body.college_id === 'string' ? body.college_id : sessionGroup?.college_id ?? null,
       department: typeof body.department === 'string' ? body.department : typeof body.department_id === 'string' ? body.department_id : null,
       semester: (body.semester as number | string | null | undefined) ?? null,
-      shift: typeof body.shift === 'string' ? body.shift : 'Morning',
-      section: typeof body.section === 'string' ? body.section : 'A1',
+      shift: typeof body.shift === 'string' ? body.shift : sessionGroup?.shift ?? 'Morning',
+      section: typeof body.section === 'string' ? body.section : sessionGroup?.section ?? 'A1',
       regulation: typeof body.regulation === 'string' ? body.regulation : '2022'
     });
     if (!groupRes.valid || !groupRes.group) {
-      return res.status(400).json({ success: false, error: `Invalid academic group: ${groupRes.missingOrInvalidFields.join(', ')}.` });
+      const hint = groupRes.missingOrInvalidFields.includes('college_id')
+        ? ' Pick a college in the routine form — every routine must belong to a college so students of that college can see it.'
+        : '';
+      return res.status(400).json({ success: false, error: `Invalid academic group: ${groupRes.missingOrInvalidFields.join(', ')}.${hint}` });
     }
     const group = groupRes.group;
     const day = typeof body.day === 'string' ? body.day : '';
@@ -3173,8 +3213,12 @@ app.post('/api/admin/routines', requireAdminRole(['super_admin', 'academic_manag
       startTime: typeof body.startTime === 'string' ? body.startTime.trim() : '08:00 AM',
       endTime: typeof body.endTime === 'string' ? body.endTime.trim() : '08:45 AM',
       subjectCode: typeof body.subjectCode === 'string' ? body.subjectCode.trim() : '',
-      subjectName: typeof body.subjectName === 'string' ? body.subjectName.trim() : '',
-      teacherName: typeof body.teacherName === 'string' ? body.teacherName.trim() : '',
+      // The admin panel sends `subject` / `teacher` (not subjectName /
+      // teacherName) — accept both spellings. Before this fix every
+      // panel-created routine silently stored an empty subject/teacher
+      // and showed up as "Untitled".
+      subjectName: typeof body.subjectName === 'string' ? body.subjectName.trim() : typeof body.subject === 'string' ? body.subject.trim() : '',
+      teacherName: typeof body.teacherName === 'string' ? body.teacherName.trim() : typeof body.teacher === 'string' ? body.teacher.trim() : '',
       room: typeof body.room === 'string' ? body.room.trim() : 'TBA',
       type: body.type === 'Practical / Lab' ? 'Practical / Lab' : 'Theory',
       shift: group.shift,
@@ -3206,9 +3250,9 @@ app.post('/api/admin/routines', requireAdminRole(['super_admin', 'academic_manag
   }
 });
 
-app.patch('/api/admin/routines/:id', requireAdminRole(['super_admin', 'academic_manager', 'content_manager']), (req: Request, res: Response) => {
+app.patch('/api/admin/routines/:id', requireAdminRole(['super_admin', 'academic_manager', 'content_manager']), async (req: Request, res: Response) => {
   try {
-    const routine = academicStore.routines.find(r => r.id === req.params.id);
+    const routine = await findRoutineForAdminEdit(req.params.id);
     if (!routine) {
       return res.status(404).json({ success: false, error: 'Routine not found.' });
     }
@@ -3225,7 +3269,10 @@ app.patch('/api/admin/routines/:id', requireAdminRole(['super_admin', 'academic_
         regulation: typeof body.regulation === 'string' ? body.regulation : routine.regulation
       });
       if (!groupRes.valid || !groupRes.group) {
-        return res.status(400).json({ success: false, error: `Invalid academic group: ${groupRes.missingOrInvalidFields.join(', ')}.` });
+        const hint = groupRes.missingOrInvalidFields.includes('college_id')
+          ? ' Pick a college in the routine form — every routine must belong to a college so students of that college can see it.'
+          : '';
+        return res.status(400).json({ success: false, error: `Invalid academic group: ${groupRes.missingOrInvalidFields.join(', ')}.${hint}` });
       }
       const group = groupRes.group;
       routine.college_id = group.college_id;
@@ -3245,8 +3292,11 @@ app.patch('/api/admin/routines/:id', requireAdminRole(['super_admin', 'academic_
     if (typeof body.startTime === 'string') routine.startTime = body.startTime.trim();
     if (typeof body.endTime === 'string') routine.endTime = body.endTime.trim();
     if (typeof body.subjectCode === 'string') routine.subjectCode = body.subjectCode.trim();
+    // Accept the admin panel's `subject` / `teacher` spellings too (see POST).
     if (typeof body.subjectName === 'string') routine.subjectName = body.subjectName.trim();
+    else if (typeof body.subject === 'string') routine.subjectName = body.subject.trim();
     if (typeof body.teacherName === 'string') routine.teacherName = body.teacherName.trim();
+    else if (typeof body.teacher === 'string') routine.teacherName = body.teacher.trim();
     if (typeof body.room === 'string') routine.room = body.room.trim();
     if (body.type === 'Theory' || body.type === 'Practical / Lab') routine.type = body.type;
     if (typeof body.publication_status === 'string' && ['published', 'draft', 'needs_admin_review', 'archived'].includes(body.publication_status)) {
@@ -3265,9 +3315,9 @@ app.patch('/api/admin/routines/:id', requireAdminRole(['super_admin', 'academic_
   }
 });
 
-app.post('/api/admin/routines/:id/publish', requireAdminRole(['super_admin', 'academic_manager', 'content_manager']), (req: Request, res: Response) => {
+app.post('/api/admin/routines/:id/publish', requireAdminRole(['super_admin', 'academic_manager', 'content_manager']), async (req: Request, res: Response) => {
   try {
-    const routine = academicStore.routines.find(r => r.id === req.params.id);
+    const routine = await findRoutineForAdminEdit(req.params.id);
     if (!routine) {
       return res.status(404).json({ success: false, error: 'Routine not found.' });
     }
@@ -3283,9 +3333,9 @@ app.post('/api/admin/routines/:id/publish', requireAdminRole(['super_admin', 'ac
   }
 });
 
-app.post('/api/admin/routines/:id/archive', requireAdminRole(['super_admin', 'academic_manager', 'content_manager']), (req: Request, res: Response) => {
+app.post('/api/admin/routines/:id/archive', requireAdminRole(['super_admin', 'academic_manager', 'content_manager']), async (req: Request, res: Response) => {
   try {
-    const routine = academicStore.routines.find(r => r.id === req.params.id);
+    const routine = await findRoutineForAdminEdit(req.params.id);
     if (!routine) {
       return res.status(404).json({ success: false, error: 'Routine not found.' });
     }
