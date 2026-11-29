@@ -54,6 +54,75 @@ export const GEMINI_NOT_CONFIGURED_MESSAGE =
 
 export const GEMINI_TIMEOUT_MS = 60_000;
 
+/**
+ * Fallback model for the single retry when the primary model fails with a
+ * retryable error. Google's own guidance for the recurring 503 overload on
+ * `gemini-3.8-flash` (AI Developers Forum, Nov 2026 — "services temporarily
+ * overloaded", fix = retry with backoff, try another model): the overload is
+ * transient and model-specific, so a retry on a different, less congested
+ * Stable Flash model usually succeeds where the primary just 503'd.
+ * Verified Stable on the official models page (2026-11-29).
+ * The primary stays `gemini-3.8-flash` — this is fallback-only, never the
+ * default, and never used for non-retryable failures (bad key, 404).
+ */
+export const GEMINI_FALLBACK_MODEL = 'gemini-3.6-flash';
+
+/** Pause between the primary attempt and the fallback attempt (exponential backoff, first step). */
+export const GEMINI_RETRY_BACKOFF_MS = 2_000;
+/** Wall-clock margin kept for JSON parsing + response overhead, so the two attempts + backoff always fit inside the caller's total budget. */
+export const GEMINI_RETRY_MARGIN_MS = 5_000;
+
+/**
+ * Per-attempt fetch timeout derived from the caller's total budget, so the
+ * worst case (attempt 1 + backoff + attempt 2) always fits inside it:
+ *   60 s budget (AI chat default)  -> 26,500 ms per attempt -> 55 s worst case
+ *   90 s budget (routine scan)     -> 41,500 ms per attempt -> 85 s worst case
+ * Budgets below ~9 s cannot fit two attempts + backoff + margin; the floor
+ * of 1 s per attempt keeps the function total, never negative.
+ */
+export function geminiAttemptTimeoutMs(totalBudgetMs: number): number {
+  return Math.max(1_000, Math.floor((totalBudgetMs - GEMINI_RETRY_BACKOFF_MS - GEMINI_RETRY_MARGIN_MS) / 2));
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+type GeminiAttemptResult =
+  | { ok: true }
+  | { ok: false; error: string; errorCode: GeminiErrorCode; status: number; retryable: boolean };
+
+/**
+ * Run one Gemini attempt on the primary model and, ONLY when it fails with a
+ * retryable error (fetch timeout / network error, HTTP 429, HTTP 5xx, or a
+ * retryable parse failure), retry once after a short backoff on the fallback
+ * model (`gemini-3.6-flash` — unless the primary already IS the fallback,
+ * in which case the same model is retried once). Non-retryable failures
+ * (400 invalid key, 401/403, 404 retired model) fail immediately with their
+ * existing message — never retried. When both attempts fail, the PRIMARY
+ * attempt's error is returned verbatim (first sentence unchanged — clients
+ * and tests match on it). The two attempts + backoff always fit inside
+ * totalBudgetMs (see geminiAttemptTimeoutMs).
+ */
+async function withGeminiFallback<R extends GeminiAttemptResult>(
+  totalBudgetMs: number,
+  attempt: (model: string, attemptTimeoutMs: number) => Promise<R>
+): Promise<R> {
+  const primaryModel = getGeminiModel();
+  const fallbackModel = primaryModel === GEMINI_FALLBACK_MODEL ? primaryModel : GEMINI_FALLBACK_MODEL;
+  const perAttemptMs = geminiAttemptTimeoutMs(totalBudgetMs);
+  const first = await attempt(primaryModel, perAttemptMs);
+  if (first.ok || !first.retryable) return first;
+  console.error(
+    `[Gemini] primary model "${primaryModel}" failed with a retryable error (status ${first.status}, ${first.errorCode}) — retrying once with "${fallbackModel}" after ${GEMINI_RETRY_BACKOFF_MS}ms.`
+  );
+  await sleep(GEMINI_RETRY_BACKOFF_MS);
+  const second = await attempt(fallbackModel, perAttemptMs);
+  if (second.ok) return second;
+  // Both attempts failed: surface the primary error verbatim.
+  return first;
+}
+
 export type GeminiErrorCode = 'AI_SERVICE_UNAVAILABLE' | 'AI_INVALID_RESPONSE';
 
 export type GeminiJsonResult<T> =
@@ -122,6 +191,10 @@ function mapGeminiHttpError(status: number, bodyText: string, model: string): { 
     };
   }
   if (status >= 500) {
+    // Log the upstream body (already truncated to 500 chars) for future
+    // diagnosis — the 503-overload investigation showed the body is dropped
+    // everywhere else, so a recurring 5xx leaves no trace without this.
+    console.error(`[Gemini] HTTP ${status} from model "${model}": ${body}`);
     return {
       status: 503,
       retryable: true,
@@ -141,20 +214,21 @@ function mapGeminiHttpError(status: number, bodyText: string, model: string): { 
  * callers can turn it into a clean 502/503 without crashing the server.
  * Never logs or returns the API key.
  */
-export async function callGeminiJson<T>(options: GeminiJsonOptions): Promise<GeminiJsonResult<T>> {
+/**
+ * One Gemini JSON attempt on a given model. Split out of callGeminiJson so
+ * the retry wrapper can run it twice (primary, then fallback) inside the
+ * caller's total budget. totalBudgetMs is only used for the timeout message
+ * — the actual fetch abort uses attemptTimeoutMs.
+ */
+async function callGeminiJsonAttempt<T>(
+  options: GeminiJsonOptions,
+  model: string,
+  attemptTimeoutMs: number,
+  totalBudgetMs: number
+): Promise<GeminiJsonResult<T>> {
   const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    return {
-      ok: false,
-      error: GEMINI_NOT_CONFIGURED_MESSAGE,
-      errorCode: 'AI_SERVICE_UNAVAILABLE',
-      status: 503,
-      retryable: false
-    };
-  }
-  const model = getGeminiModel();
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs ?? GEMINI_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), attemptTimeoutMs);
   try {
     const parts: Array<Record<string, unknown>> = [];
     if (options.inlineData) {
@@ -233,7 +307,7 @@ export async function callGeminiJson<T>(options: GeminiJsonOptions): Promise<Gem
     return {
       ok: false,
       error: isTimeout
-        ? 'Gemini scan timed out after 60 seconds. Please retry with a smaller/clearer file or enter the fields manually.'
+        ? `Gemini scan timed out after ${Math.round(totalBudgetMs / 1000)} seconds. Please retry with a smaller/clearer file or enter the fields manually.`
         : `Could not reach the Gemini API (${err?.message || 'network error'}). Check the server network and retry the scan.`,
       errorCode: 'AI_SERVICE_UNAVAILABLE',
       status: 503,
@@ -242,6 +316,32 @@ export async function callGeminiJson<T>(options: GeminiJsonOptions): Promise<Gem
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+/**
+ * Call Gemini generateContent and parse the reply as strict JSON.
+ * One retry on a retryable failure: the primary model runs first, and if it
+ * fails with a timeout / 429 / 5xx (the recurring gemini-3.8-flash overload),
+ * the call is retried once on the fallback model (gemini-3.6-flash) inside
+ * the same total budget (options.timeoutMs, default 60 s). Non-retryable
+ * failures (bad key, 404) fail immediately; if both attempts fail, the
+ * primary attempt's error is returned verbatim.
+ */
+export async function callGeminiJson<T>(options: GeminiJsonOptions): Promise<GeminiJsonResult<T>> {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: GEMINI_NOT_CONFIGURED_MESSAGE,
+      errorCode: 'AI_SERVICE_UNAVAILABLE',
+      status: 503,
+      retryable: false
+    };
+  }
+  const totalBudgetMs = options.timeoutMs ?? GEMINI_TIMEOUT_MS;
+  return withGeminiFallback(totalBudgetMs, (model, attemptTimeoutMs) =>
+    callGeminiJsonAttempt(options, model, attemptTimeoutMs, totalBudgetMs)
+  );
 }
 
 /**
@@ -305,6 +405,9 @@ function mapGeminiChatHttpError(status: number, bodyText: string, model: string)
     };
   }
   if (status >= 500) {
+    // Log the upstream body (already truncated to 500 chars) for future
+    // diagnosis — see the note on the scan-side mapper above.
+    console.error(`[Gemini] HTTP ${status} from model "${model}": ${body}`);
     return {
       status: 503,
       retryable: true,
@@ -318,20 +421,21 @@ function mapGeminiChatHttpError(status: number, bodyText: string, model: string)
   };
 }
 
-export async function callGeminiText(options: GeminiTextOptions): Promise<GeminiTextResult> {
+/**
+ * One Gemini TEXT attempt on a given model. Split out of callGeminiText so
+ * the retry wrapper can run it twice (primary, then fallback) inside the
+ * caller's total budget. totalBudgetMs is only used for the timeout message
+ * — the actual fetch abort uses attemptTimeoutMs.
+ */
+async function callGeminiTextAttempt(
+  options: GeminiTextOptions,
+  model: string,
+  attemptTimeoutMs: number,
+  totalBudgetMs: number
+): Promise<GeminiTextResult> {
   const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    return {
-      ok: false,
-      error: AI_CHAT_NOT_CONFIGURED_MESSAGE,
-      errorCode: 'AI_SERVICE_UNAVAILABLE',
-      status: 503,
-      retryable: false
-    };
-  }
-  const model = getGeminiModel();
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs ?? GEMINI_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), attemptTimeoutMs);
   try {
     const body: Record<string, unknown> = {
       contents: options.contents,
@@ -392,7 +496,7 @@ export async function callGeminiText(options: GeminiTextOptions): Promise<Gemini
     return {
       ok: false,
       error: isTimeout
-        ? 'Gemini took too long to answer (60 seconds). Please try a shorter question.'
+        ? `Gemini took too long to answer (${Math.round(totalBudgetMs / 1000)} seconds). Please try a shorter question.`
         : `Could not reach the Gemini API (${err?.message || 'network error'}). Check the server network and try again.`,
       errorCode: 'AI_SERVICE_UNAVAILABLE',
       status: 503,
@@ -401,6 +505,33 @@ export async function callGeminiText(options: GeminiTextOptions): Promise<Gemini
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+/**
+ * Call Gemini generateContent for free-form TEXT (AI Study Assistant chat).
+ * One retry on a retryable failure: the primary model runs first, and if it
+ * fails with a timeout / 429 / 5xx (the recurring gemini-3.8-flash overload),
+ * the call is retried once on the fallback model (gemini-3.6-flash) inside
+ * the same total budget (options.timeoutMs, default 60 s — worst case 55 s,
+ * inside the client's wait). Non-retryable failures (bad key, 404) fail
+ * immediately; if both attempts fail, the primary attempt's error is
+ * returned verbatim.
+ */
+export async function callGeminiText(options: GeminiTextOptions): Promise<GeminiTextResult> {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: AI_CHAT_NOT_CONFIGURED_MESSAGE,
+      errorCode: 'AI_SERVICE_UNAVAILABLE',
+      status: 503,
+      retryable: false
+    };
+  }
+  const totalBudgetMs = options.timeoutMs ?? GEMINI_TIMEOUT_MS;
+  return withGeminiFallback(totalBudgetMs, (model, attemptTimeoutMs) =>
+    callGeminiTextAttempt(options, model, attemptTimeoutMs, totalBudgetMs)
+  );
 }
 
 // ============================================================================
