@@ -19,6 +19,7 @@ import { RefreshCw, Smartphone, Download } from 'lucide-react';
 import {
   currentAdminVersionLabel,
   fetchLatestAdminRelease,
+  requestAdminUpdateModal,
   type AdminUpdateInfo
 } from '../../services/adminAppUpdateService';
 import { nativeService } from '../../services/nativeService';
@@ -69,6 +70,11 @@ export const AdminVersionSection: React.FC = () => {
           ? `Admin update available — ${info.tag}.`
           : `You are on the latest admin version (${currentAdminVersionLabel()}).`
       );
+      if (info.available && info.downloadUrl) {
+        // Open the update popup immediately (bypasses the daily check
+        // throttle and any snooze).
+        requestAdminUpdateModal(info);
+      }
     } finally {
       setCheckingAdminUpdate(false);
     }
@@ -142,7 +148,7 @@ export const AdminVersionSection: React.FC = () => {
           <div className="min-w-0">
             <p className="text-xs font-bold text-slate-800">Admin app update</p>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              This admin app is {currentAdminVersionLabel()}. A newer admin build shows a banner on login, like the main app.
+              This admin app is {currentAdminVersionLabel()}. A newer admin build shows a popup on login, like the main app.
             </p>
             {adminCheckMessage && (
               <p className="text-[11px] font-semibold text-slate-700 mt-1.5">{adminCheckMessage}</p>

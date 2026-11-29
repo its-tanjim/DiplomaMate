@@ -7,6 +7,20 @@ import { APP_VERSION_CODE, APP_VERSION_NAME } from '../config/appVersion';
 // with this binary's build number. No login or token is needed — the repo
 // is public — and a failed check simply returns null so the app never
 // breaks because an update could not be checked.
+//
+// v1.0.47 — popup modal (AppUpdateModal), NOT the old easy-to-miss banner.
+// Why the banner failed: the network check ran at most once a day, and
+// tapping "Later"/X dismissed that version FOREVER (dismissTag), so a
+// user who tapped Later once — or opened the app on a slow network —
+// never saw the update again. The modal fixes all three:
+//  - "Later" only SNOOZES 24 hours (diplomamate_update_snoozed_until);
+//    the popup comes back daily until the user updates.
+//  - The last check RESULT is cached (diplomamate_update_last_result),
+//    so the popup is evaluated on every app open even though the NETWORK
+//    check still runs at most once a day (GitHub API rate limits).
+//  - A manual "Check for Update" in Settings dispatches
+//    SHOW_UPDATE_EVENT and shows the popup immediately, bypassing the
+//    throttle and the snooze.
 
 const LATEST_RELEASE_URL =
   'https://api.github.com/repos/its-tanjim/DiplomaMate/releases/latest';
@@ -19,8 +33,13 @@ const LATEST_RELEASE_URL =
 const LATEST_JSON_URL =
   'https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/latest.json';
 const LAST_CHECK_KEY = 'diplomamate_update_last_check';
-const DISMISSED_TAG_KEY = 'diplomamate_update_dismissed_tag';
+const LAST_RESULT_KEY = 'diplomamate_update_last_result';
+const SNOOZED_UNTIL_KEY = 'diplomamate_update_snoozed_until';
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const SNOOZE_MS = 24 * 60 * 60 * 1000;
+
+/** Event the Settings manual check dispatches to show the modal at once. */
+export const SHOW_UPDATE_EVENT = 'diplomamate:show-update';
 
 export interface AppUpdateInfo {
   available: boolean;
@@ -105,46 +124,109 @@ async function fetchLatestReleaseFromRepoFile(): Promise<AppUpdateInfo | null> {
   }
 }
 
-// Automatic check: native Android only, at most once a day. On the web the
-// app updates itself through the Render deploy, so no check is needed.
+function storeUpdateInfo(info: AppUpdateInfo): void {
+  try {
+    localStorage.setItem(LAST_RESULT_KEY, JSON.stringify(info));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/** Last check result, so the modal can be evaluated on every app open. */
+export function getCachedUpdateInfo(): AppUpdateInfo | null {
+  try {
+    const raw = localStorage.getItem(LAST_RESULT_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (
+      typeof data !== 'object' ||
+      data === null ||
+      typeof data.available !== 'boolean' ||
+      !Number.isInteger(data.latestCode) ||
+      typeof data.tag !== 'string' ||
+      !data.tag
+    ) {
+      return null;
+    }
+    return {
+      available: data.available,
+      latestCode: data.latestCode,
+      tag: data.tag,
+      downloadUrl:
+        typeof data.downloadUrl === 'string' ? data.downloadUrl : null,
+      notes: typeof data.notes === 'string' ? data.notes : ''
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** True while a "Later" snooze is still active (24h from the tap). */
+export function isUpdateSnoozed(): boolean {
+  try {
+    const until = Number(localStorage.getItem(SNOOZED_UNTIL_KEY) || 0);
+    return until > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+/** "Later": hide the popup for 24 hours, then it comes back daily. */
+export function snoozeUpdate(): void {
+  try {
+    localStorage.setItem(SNOOZED_UNTIL_KEY, String(Date.now() + SNOOZE_MS));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function clearUpdateSnooze(): void {
+  try {
+    localStorage.removeItem(SNOOZED_UNTIL_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+// Automatic check: native Android only. The NETWORK check still runs at
+// most once a day (GitHub rate limits), but when throttled this returns
+// the cached last result instead of null — so the popup is evaluated on
+// every app open from the last known result + snooze state. On the web
+// the app updates itself through the Render deploy, so no check is needed.
 export async function checkForAppUpdateAuto(): Promise<AppUpdateInfo | null> {
   if (!Capacitor.isNativePlatform()) return null;
   try {
     const last = Number(localStorage.getItem(LAST_CHECK_KEY) || 0);
-    if (Date.now() - last < CHECK_INTERVAL_MS) return null;
+    if (Date.now() - last < CHECK_INTERVAL_MS) {
+      const cached = getCachedUpdateInfo();
+      return cached?.available ? cached : null;
+    }
   } catch {
     // Storage unavailable — still check.
   }
   const info = await fetchLatestRelease();
   try {
     localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
+    if (info) storeUpdateInfo(info);
   } catch {
     // Ignore storage errors.
   }
   return info;
 }
 
-export function isTagDismissed(tag: string): boolean {
+/**
+ * Show the update popup immediately (Settings manual check). Bypasses the
+ * 24h network throttle AND the snooze — the caller already fetched a
+ * fresh result. The modal listens for this event.
+ */
+export function requestUpdateModal(info: AppUpdateInfo): void {
+  clearUpdateSnooze();
   try {
-    return localStorage.getItem(DISMISSED_TAG_KEY) === tag;
+    window.dispatchEvent(
+      new CustomEvent(SHOW_UPDATE_EVENT, { detail: info })
+    );
   } catch {
-    return false;
-  }
-}
-
-export function dismissTag(tag: string): void {
-  try {
-    localStorage.setItem(DISMISSED_TAG_KEY, tag);
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-export function clearDismissedTag(): void {
-  try {
-    localStorage.removeItem(DISMISSED_TAG_KEY);
-  } catch {
-    // Ignore storage errors.
+    // Ignore dispatch errors (e.g. no window).
   }
 }
 
