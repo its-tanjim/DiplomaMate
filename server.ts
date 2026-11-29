@@ -23146,7 +23146,12 @@ async function syncCareerjetJobs(): Promise<{
     const response = await fetch(url.toString(), {
       headers: {
         Authorization: authHeader,
-        Accept: 'application/json'
+        Accept: 'application/json',
+        // CareerJet v4 rejects requests without a Referer header matching
+        // a website registered under the publisher account (HTTP 403
+        // "Undeclared referrer. Please add a Referer header."). The API
+        // key in use belongs to diplomamate.online.
+        Referer: 'https://diplomamate.online/'
       }
     });
 
