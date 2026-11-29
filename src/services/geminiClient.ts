@@ -55,7 +55,7 @@ export const GEMINI_NOT_CONFIGURED_MESSAGE =
 export const GEMINI_TIMEOUT_MS = 60_000;
 
 /**
- * Fallback model for the single retry when the primary model fails with a
+ * First fallback model in the chain when the primary model fails with a
  * retryable error. Google's own guidance for the recurring 503 overload on
  * `gemini-3.8-flash` (AI Developers Forum, Nov 2026 — "services temporarily
  * overloaded", fix = retry with backoff, try another model): the overload is
@@ -64,24 +64,51 @@ export const GEMINI_TIMEOUT_MS = 60_000;
  * Verified Stable on the official models page (2026-11-29).
  * The primary stays `gemini-3.8-flash` — this is fallback-only, never the
  * default, and never used for non-retryable failures (bad key, 404).
+ * If this model also fails, the chain continues to `gemini-3.5-flash-lite`
+ * (GEMINI_FALLBACK_MODEL_2) — see geminiModelChain().
  */
 export const GEMINI_FALLBACK_MODEL = 'gemini-3.6-flash';
 
-/** Pause between the primary attempt and the fallback attempt (exponential backoff, first step). */
+/**
+ * Second fallback model — the last stop in the chain. `gemini-3.5-flash-lite`
+ * is Stable on the official models page ("Our fastest, most cost-effective
+ * 3.5 model for high-throughput execution") and, unlike the 3.x Flash
+ * models, it does NOT think by default — so it is the fastest responder
+ * when both Flash models are overloaded. Verified 2026-11-30.
+ */
+export const GEMINI_FALLBACK_MODEL_2 = 'gemini-3.5-flash-lite';
+
+/** Pause between attempts (exponential backoff, first step). */
 export const GEMINI_RETRY_BACKOFF_MS = 2_000;
-/** Wall-clock margin kept for JSON parsing + response overhead, so the two attempts + backoff always fit inside the caller's total budget. */
+/** Wall-clock margin kept for JSON parsing + response overhead, so all attempts + backoffs always fit inside the caller's total budget. */
 export const GEMINI_RETRY_MARGIN_MS = 5_000;
 
 /**
  * Per-attempt fetch timeout derived from the caller's total budget, so the
- * worst case (attempt 1 + backoff + attempt 2) always fits inside it:
- *   60 s budget (AI chat default)  -> 26,500 ms per attempt -> 55 s worst case
- *   90 s budget (routine scan)     -> 41,500 ms per attempt -> 85 s worst case
- * Budgets below ~9 s cannot fit two attempts + backoff + margin; the floor
+ * worst case (3 attempts + 2 backoffs) always fits inside it:
+ *   60 s budget (AI chat default)  -> 17,000 ms per attempt -> 55 s worst case
+ *   90 s budget (routine scan)     -> 27,000 ms per attempt -> 85 s worst case
+ * Budgets below ~12 s cannot fit three attempts + backoffs + margin; the floor
  * of 1 s per attempt keeps the function total, never negative.
  */
 export function geminiAttemptTimeoutMs(totalBudgetMs: number): number {
-  return Math.max(1_000, Math.floor((totalBudgetMs - GEMINI_RETRY_BACKOFF_MS - GEMINI_RETRY_MARGIN_MS) / 2));
+  return Math.max(1_000, Math.floor((totalBudgetMs - 2 * GEMINI_RETRY_BACKOFF_MS - GEMINI_RETRY_MARGIN_MS) / 3));
+}
+
+/**
+ * Ordered model chain for one Gemini call: the primary model first (env
+ * GEMINI_MODEL override, else `gemini-3.8-flash`), then `gemini-3.6-flash`,
+ * then `gemini-3.5-flash-lite`. Duplicates are skipped — if the env override
+ * already equals a later model, that model is not tried twice. The chain
+ * always has at least two models (the three constants are distinct), so a
+ * retryable failure always gets at least one fallback attempt.
+ */
+export function geminiModelChain(): string[] {
+  const chain: string[] = [];
+  for (const model of [getGeminiModel(), GEMINI_FALLBACK_MODEL, GEMINI_FALLBACK_MODEL_2]) {
+    if (!chain.includes(model)) chain.push(model);
+  }
+  return chain;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -93,34 +120,77 @@ type GeminiAttemptResult =
   | { ok: false; error: string; errorCode: GeminiErrorCode; status: number; retryable: boolean };
 
 /**
- * Run one Gemini attempt on the primary model and, ONLY when it fails with a
- * retryable error (fetch timeout / network error, HTTP 429, HTTP 5xx, or a
- * retryable parse failure), retry once after a short backoff on the fallback
- * model (`gemini-3.6-flash` — unless the primary already IS the fallback,
- * in which case the same model is retried once). Non-retryable failures
- * (400 invalid key, 401/403, 404 retired model) fail immediately with their
- * existing message — never retried. When both attempts fail, the PRIMARY
- * attempt's error is returned verbatim (first sentence unchanged — clients
- * and tests match on it). The two attempts + backoff always fit inside
- * totalBudgetMs (see geminiAttemptTimeoutMs).
+ * Failure kind for a failed attempt, for the per-attempt diagnostic log:
+ * 'timeout' (fetch aborted), 'network error', 'HTTP <status>' (upstream
+ * status parsed from the mapped error), 'invalid response' (bad/empty JSON),
+ * else the error code. Derived from the error text so no result type has to
+ * change.
+ */
+function geminiFailureKind(result: { error: string; errorCode: GeminiErrorCode }): string {
+  const e = result.error || '';
+  if (e.includes('timed out') || e.includes('took too long')) return 'timeout';
+  if (e.includes('Could not reach the Gemini API')) return 'network error';
+  const http = e.match(/\(HTTP (\d{3})\)/);
+  if (http) return `HTTP ${http[1]}`;
+  if (e.includes('not valid JSON') || e.includes('empty result') || e.includes('empty answer')) return 'invalid response';
+  return result.errorCode;
+}
+
+/**
+ * Run one Gemini attempt per model in the chain (`geminiModelChain()`:
+ * primary -> gemini-3.6-flash -> gemini-3.5-flash-lite), and ONLY when an
+ * attempt fails with a retryable error (fetch timeout / network error, HTTP
+ * 429, HTTP 5xx, or a retryable parse failure) continue to the next model
+ * after a short backoff. Non-retryable failures (400 invalid key, 401/403,
+ * 404 retired model) fail immediately — never retried. When all attempts
+ * fail, the PRIMARY attempt's error is returned verbatim (first sentence
+ * unchanged — clients and tests match on it). All attempts + backoffs
+ * always fit inside totalBudgetMs (see geminiAttemptTimeoutMs).
+ *
+ * Every failed attempt is logged with model, elapsed ms, and failure kind,
+ * so a future failure is diagnosable from the Render logs alone — the
+ * 2026-11-30 incident proved the fallback attempt's outcome was invisible
+ * because only the primary failure was logged. The primary-failure line
+ * keeps its original format.
  */
 async function withGeminiFallback<R extends GeminiAttemptResult>(
   totalBudgetMs: number,
   attempt: (model: string, attemptTimeoutMs: number) => Promise<R>
 ): Promise<R> {
-  const primaryModel = getGeminiModel();
-  const fallbackModel = primaryModel === GEMINI_FALLBACK_MODEL ? primaryModel : GEMINI_FALLBACK_MODEL;
+  const models = geminiModelChain();
   const perAttemptMs = geminiAttemptTimeoutMs(totalBudgetMs);
-  const first = await attempt(primaryModel, perAttemptMs);
-  if (first.ok || !first.retryable) return first;
-  console.error(
-    `[Gemini] primary model "${primaryModel}" failed with a retryable error (status ${first.status}, ${first.errorCode}) — retrying once with "${fallbackModel}" after ${GEMINI_RETRY_BACKOFF_MS}ms.`
-  );
-  await sleep(GEMINI_RETRY_BACKOFF_MS);
-  const second = await attempt(fallbackModel, perAttemptMs);
-  if (second.ok) return second;
-  // Both attempts failed: surface the primary error verbatim.
-  return first;
+  let first: R | null = null;
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const startedAt = Date.now();
+    const result = await attempt(model, perAttemptMs);
+    const elapsedMs = Date.now() - startedAt;
+    if (result.ok) return result;
+    if (first === null) first = result;
+    const kind = geminiFailureKind(result);
+    const isLast = i === models.length - 1;
+    if (!result.retryable || isLast) {
+      console.error(
+        `[Gemini] model "${model}" failed (status ${result.status}, ${result.errorCode}) — no more models to try. (elapsed ${elapsedMs}ms, ${kind})`
+      );
+      // All attempts failed (or the failure is not retryable): surface the
+      // primary error verbatim.
+      return first;
+    }
+    const nextModel = models[i + 1];
+    if (i === 0) {
+      console.error(
+        `[Gemini] primary model "${model}" failed with a retryable error (status ${result.status}, ${result.errorCode}) — retrying once with "${nextModel}" after ${GEMINI_RETRY_BACKOFF_MS}ms. (elapsed ${elapsedMs}ms, ${kind})`
+      );
+    } else {
+      console.error(
+        `[Gemini] model "${model}" failed with a retryable error (status ${result.status}, ${result.errorCode}) — retrying once with "${nextModel}" after ${GEMINI_RETRY_BACKOFF_MS}ms. (elapsed ${elapsedMs}ms, ${kind})`
+      );
+    }
+    await sleep(GEMINI_RETRY_BACKOFF_MS);
+  }
+  // Unreachable (the loop always returns), but keeps the type checker happy.
+  return first as R;
 }
 
 export type GeminiErrorCode = 'AI_SERVICE_UNAVAILABLE' | 'AI_INVALID_RESPONSE';
@@ -253,7 +323,13 @@ async function callGeminiJsonAttempt<T>(
             responseMimeType: 'application/json',
             ...(options.responseSchema ? { responseSchema: options.responseSchema } : {}),
             temperature: 0,
-            maxOutputTokens: 8192
+            maxOutputTokens: 8192,
+            // Gemini 3.x models think by default and can burn a minute
+            // "thinking" even on trivial inputs — "low" keeps latency down
+            // while JSON extraction quality (checked by the validators) is
+            // unaffected. "minimal" is NOT used (needs thought signatures
+            // in multi-turn, 400s on some models).
+            thinkingConfig: { thinkingLevel: 'low' }
           }
         }),
         signal: controller.signal
@@ -320,12 +396,11 @@ async function callGeminiJsonAttempt<T>(
 
 /**
  * Call Gemini generateContent and parse the reply as strict JSON.
- * One retry on a retryable failure: the primary model runs first, and if it
- * fails with a timeout / 429 / 5xx (the recurring gemini-3.8-flash overload),
- * the call is retried once on the fallback model (gemini-3.6-flash) inside
- * the same total budget (options.timeoutMs, default 60 s). Non-retryable
- * failures (bad key, 404) fail immediately; if both attempts fail, the
- * primary attempt's error is returned verbatim.
+ * Retries on a retryable failure through the model chain (primary ->
+ * gemini-3.6-flash -> gemini-3.5-flash-lite) inside the same total budget
+ * (options.timeoutMs, default 60 s). Non-retryable failures (bad key, 404)
+ * fail immediately; if all attempts fail, the primary attempt's error is
+ * returned verbatim.
  */
 export async function callGeminiJson<T>(options: GeminiJsonOptions): Promise<GeminiJsonResult<T>> {
   const apiKey = getGeminiApiKey();
@@ -441,7 +516,11 @@ async function callGeminiTextAttempt(
       contents: options.contents,
       generationConfig: {
         temperature: 0.7,
-        maxOutputTokens: options.maxOutputTokens ?? 1024
+        maxOutputTokens: options.maxOutputTokens ?? 1024,
+        // Gemini 3.x models think by default — trivial questions like "hi"
+        // can take over a minute of thinking before answering. "low" keeps
+        // the chat fast; see the note on the scan-side generationConfig.
+        thinkingConfig: { thinkingLevel: 'low' }
       }
     };
     if (options.systemInstruction) {
@@ -509,13 +588,11 @@ async function callGeminiTextAttempt(
 
 /**
  * Call Gemini generateContent for free-form TEXT (AI Study Assistant chat).
- * One retry on a retryable failure: the primary model runs first, and if it
- * fails with a timeout / 429 / 5xx (the recurring gemini-3.8-flash overload),
- * the call is retried once on the fallback model (gemini-3.6-flash) inside
- * the same total budget (options.timeoutMs, default 60 s — worst case 55 s,
- * inside the client's wait). Non-retryable failures (bad key, 404) fail
- * immediately; if both attempts fail, the primary attempt's error is
- * returned verbatim.
+ * Retries on a retryable failure through the model chain (primary ->
+ * gemini-3.6-flash -> gemini-3.5-flash-lite) inside the same total budget
+ * (options.timeoutMs, default 60 s — worst case 55 s, inside the client's
+ * wait). Non-retryable failures (bad key, 404) fail immediately; if all
+ * attempts fail, the primary attempt's error is returned verbatim.
  */
 export async function callGeminiText(options: GeminiTextOptions): Promise<GeminiTextResult> {
   const apiKey = getGeminiApiKey();
