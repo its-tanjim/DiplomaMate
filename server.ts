@@ -23239,14 +23239,47 @@ async function syncCareerjetJobs(): Promise<{
     };
   } catch (err: any) {
     console.warn('[Careerjet Sync] Warning:', err?.message);
+    // Record the failure in the status the GET endpoint reports — a failed
+    // sync must NOT keep showing the boot-time "configured and active"
+    // message (that text only means the key exists, not that a sync
+    // succeeded). Existing listings are preserved either way.
+    const failureMsg = `Careerjet API sync failed (${err?.message}). Preserving existing verified job listings.`;
+    lastJobsSyncAt = new Date().toISOString();
+    lastJobsSyncStatusMsg = failureMsg;
     return {
       syncedFromApi: false,
       insertedCount: 0,
       updatedCount: 0,
-      message: `Careerjet API sync error (${err?.message}). Preserving existing verified job listings.`
+      message: failureMsg
     };
   }
 }
+
+// Careerjet auto-sync: boot sync + 6-hour refresh when the key is set.
+// Mirrors the BTEB notices pattern (non-blocking setTimeout boot sync +
+// setInterval). Runs asynchronously — a failed sync never crashes boot or
+// the timer. The in-flight flag guards against overlapping runs (a slow
+// Careerjet response must not stack up syncs). Skipped entirely when no
+// key is configured (no-key behaviour unchanged).
+const CAREERJET_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let careerjetSyncInFlight = false;
+function runCareerjetAutoSync(reason: string): void {
+  if (!(process.env.CAREERJET_API_KEY || '').trim()) return;
+  if (careerjetSyncInFlight) {
+    console.log(`[Careerjet Auto-Sync] Skipped (${reason}) — a sync is already running.`);
+    return;
+  }
+  careerjetSyncInFlight = true;
+  syncCareerjetJobs()
+    .then(result => console.log(`[Careerjet Auto-Sync] ${reason}: ${result.message}`))
+    .catch(err => console.warn('[Careerjet Auto-Sync] Non-fatal error:', err?.message))
+    .finally(() => {
+      careerjetSyncInFlight = false;
+    });
+}
+
+setTimeout(() => runCareerjetAutoSync('boot'), 1000);
+setInterval(() => runCareerjetAutoSync('scheduled'), CAREERJET_SYNC_INTERVAL_MS);
 
 /**
  * 16C-1. GET DIPLOMA ENGINEERING JOB CIRCULARS (`GET /api/jobs`)
