@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import type { AppConfig } from '../../services/appConfigService';
+import { useLanguage } from '../../context/LanguageContext';
 
 // Server maintenance banner: shown at the very top of the logged-in app
 // only while app-config says maintenanceMode.enabled. Dismissible for the
 // session; a new message shows again.
 export const MaintenanceBanner: React.FC<{ config: AppConfig | null }> = ({ config }) => {
+  const { t } = useLanguage();
   const [dismissedMessage, setDismissedMessage] = useState<string | null>(null);
 
   const message = config?.maintenanceMode?.enabled ? config.maintenanceMode.message : '';
@@ -27,7 +29,7 @@ export const MaintenanceBanner: React.FC<{ config: AppConfig | null }> = ({ conf
           <AlertTriangle aria-hidden="true" className="w-4 h-4" />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-amber-900">Maintenance notice</p>
+          <p className="text-sm font-bold text-amber-900">{t('maintenance.title')}</p>
           <p className="text-xs text-amber-800 leading-relaxed mt-0.5 whitespace-pre-line">
             {message}
           </p>

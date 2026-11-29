@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, ChevronDown } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
 interface TimePickerProps {
   value: string; // e.g. "08:00 AM" or "01:30 PM"
@@ -18,6 +19,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
   className = '',
   required = false
 }) => {
+  const { t } = useLanguage();
   // Parse initial 12-hour time
   const parseTime = (timeStr: string): { hour: string; minute: string; meridiem: 'AM' | 'PM' } => {
     if (!timeStr) return { hour: '08', minute: '00', meridiem: 'AM' };
@@ -101,13 +103,13 @@ export const TimePicker: React.FC<TimePickerProps> = ({
             disabled={disabled}
             onChange={(e) => updateTime(e.target.value, minute, meridiem)}
             className="w-full bg-surface border border-slate-200/90 rounded-lg py-1 px-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue cursor-pointer appearance-none text-center"
-            title="Select Hour"
+            title={t('common.selectHour')}
           >
             {hoursList.map(h => (
               <option key={h} value={h}>{h}</option>
             ))}
           </select>
-          <span className="text-[10px] text-slate-400 block text-center leading-tight mt-0.5">Hr</span>
+          <span className="text-[10px] text-slate-400 block text-center leading-tight mt-0.5">{t('common.hourShort')}</span>
         </div>
 
         <span className="font-bold text-slate-400 pb-3">:</span>
@@ -119,13 +121,13 @@ export const TimePicker: React.FC<TimePickerProps> = ({
             disabled={disabled}
             onChange={(e) => updateTime(hour, e.target.value, meridiem)}
             className="w-full bg-surface border border-slate-200/90 rounded-lg py-1 px-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue cursor-pointer appearance-none text-center"
-            title="Select Minute"
+            title={t('common.selectMinute')}
           >
             {allMinutes.map(m => (
               <option key={m} value={m}>{m}</option>
             ))}
           </select>
-          <span className="text-[10px] text-slate-400 block text-center leading-tight mt-0.5">Min</span>
+          <span className="text-[10px] text-slate-400 block text-center leading-tight mt-0.5">{t('common.minuteShort')}</span>
         </div>
 
         {/* AM / PM Toggle */}
@@ -159,7 +161,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
 
       {/* Quick Period Presets */}
       <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pt-1">
-        <span className="text-[10px] text-slate-400 shrink-0 font-medium mr-0.5">Presets:</span>
+        <span className="text-[10px] text-slate-400 shrink-0 font-medium mr-0.5">{t('common.presets')}</span>
         {(meridiem === 'AM' ? morningPresets : dayPresets).slice(0, 4).map((preset) => (
           <button
             key={preset}

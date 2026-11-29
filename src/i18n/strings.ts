@@ -4,6 +4,15 @@
 // roll/reg numbers, or anything coming from the server).
 // t() falls back to English, then to the key itself, so a missing key
 // never crashes the UI.
+//
+// Per-screen tables live in sibling modules (strings.teacher,
+// strings.notes, strings.academic, strings.profile) and are merged below,
+// so several screens can be translated in parallel without editing this
+// file.
+import { teacherStrings } from './strings.teacher';
+import { notesStrings } from './strings.notes';
+import { academicStrings } from './strings.academic';
+import { profileStrings } from './strings.profile';
 
 export type Language = 'en' | 'bn';
 
@@ -255,6 +264,57 @@ export const strings: Record<Language, StringTable> = {
     'settings.language': 'Language',
     'settings.notifications': 'Notifications',
     'settings.accountRole': 'Account Role',
+    'settings.header': 'Settings & Preferences',
+    'settings.appearanceDesc': 'Choose how the app looks',
+    'settings.themeLight': 'Light',
+    'settings.themeDark': 'Dark',
+    'settings.themeSystem': 'System',
+    'settings.languageDesc': 'Choose your language',
+    'settings.accountRoleDesc': 'Manage your account permissions and role',
+    'settings.roleFaculty': 'Faculty Member',
+    'settings.roleCaptain': 'Class Captain (CR)',
+    'settings.roleStudent': 'General Student',
+    'settings.notificationPrefs': 'Notification Preferences',
+    'settings.classRoutineReminder': 'Class Routine Reminder',
+    'settings.classReminder': 'Class Reminder',
+    'settings.assignmentDueWarnings': 'Assignment Due Warnings',
+    'settings.assignmentDueWarningsDesc': 'Notify 24 hours before assignment deadline',
+    'settings.assignmentReceive': 'Assignment Receive',
+    'settings.assignmentReceiveDesc': 'Notify 24 hours before assignment grading deadline',
+    'settings.captainAnnouncements': 'Class Captain Announcements',
+    'settings.captainAnnouncementsDesc': 'High priority notice broadcasts for Section',
+    'settings.btebNotices': 'BTEB Board Examination Notices',
+    'settings.btebNoticesDesc': 'Form fill-up, admit cards & board final schedules',
+    'settings.soundVibration': 'Sound & Vibration',
+    'settings.shiftSectionSetup': 'Class Shift & Section Setup',
+    'settings.activeShift': 'Active Shift',
+    'settings.shiftMorningOption': 'Morning (১ম শিফট: 8am - 1pm)',
+    'settings.shiftDayOption': 'Day (২য় শিফট: 1:30pm - 6:45pm)',
+    'settings.classSection': 'Class Section',
+    'settings.sectionOptionPrefix': 'Section',
+    'settings.appUpdate': 'App Update',
+    'settings.checking': 'Checking…',
+    'settings.check': 'Check',
+    'settings.shiftMorning': 'Morning',
+    'settings.shiftDay': 'Day',
+    'settings.shiftUpdated': 'Shift updated to',
+    'settings.sectionUpdated': 'Section updated to Section',
+    'settings.updateCheckFailed': 'Could not check for updates. Please try again later.',
+    'settings.latestVersion': 'You are on the latest version',
+    'settings.sliderLeadTime': 'Alert Lead Time Before Period',
+    'settings.sliderMinsPrior': 'mins prior',
+    'settings.sliderMinPrior': 'min prior',
+    'settings.sliderQuickPick': 'Quick Pick:',
+
+    // ---- Class routine ----
+    'routine.semester': 'Semester',
+    'routine.semesterOption': 'Semester',
+
+    // Per-screen tables (see imports above).
+    ...teacherStrings.en,
+    ...notesStrings.en,
+    ...academicStrings.en,
+    ...profileStrings.en,
   },
   bn: {
     // ---- Bottom nav ----
@@ -498,5 +558,56 @@ export const strings: Record<Language, StringTable> = {
     'settings.language': 'ভাষা',
     'settings.notifications': 'নোটিফিকেশন',
     'settings.accountRole': 'অ্যাকাউন্টের ধরন',
+    'settings.header': 'সেটিংস ও পছন্দ',
+    'settings.appearanceDesc': 'অ্যাপটি কেমন দেখাবে তা বেছে নিন',
+    'settings.themeLight': 'হালকা',
+    'settings.themeDark': 'অন্ধকার',
+    'settings.themeSystem': 'সিস্টেম',
+    'settings.languageDesc': 'আপনার ভাষা বেছে নিন',
+    'settings.accountRoleDesc': 'আপনার অ্যাকাউন্টের অনুমতি ও ধরন পরিচালনা করুন',
+    'settings.roleFaculty': 'শিক্ষক',
+    'settings.roleCaptain': 'ক্লাস ক্যাপ্টেন (সিআর)',
+    'settings.roleStudent': 'সাধারণ শিক্ষার্থী',
+    'settings.notificationPrefs': 'নোটিফিকেশন পছন্দ',
+    'settings.classRoutineReminder': 'ক্লাস রুটিন রিমাইন্ডার',
+    'settings.classReminder': 'ক্লাস রিমাইন্ডার',
+    'settings.assignmentDueWarnings': 'অ্যাসাইনমেন্টের শেষ তারিখের সতর্কতা',
+    'settings.assignmentDueWarningsDesc': 'অ্যাসাইনমেন্ট জমার শেষ তারিখের ২৪ ঘণ্টা আগে জানানো হবে',
+    'settings.assignmentReceive': 'অ্যাসাইনমেন্ট গ্রহণ',
+    'settings.assignmentReceiveDesc': 'অ্যাসাইনমেন্ট মূল্যায়নের শেষ তারিখের ২৪ ঘণ্টা আগে জানানো হবে',
+    'settings.captainAnnouncements': 'ক্লাস ক্যাপ্টেনের ঘোষণা',
+    'settings.captainAnnouncementsDesc': 'উচ্চ অগ্রাধিকারের নোটিশ সম্প্রচার — সেকশন',
+    'settings.btebNotices': 'বিটিইবি বোর্ড পরীক্ষার নোটিশ',
+    'settings.btebNoticesDesc': 'ফরম পূরণ, অ্যাডমিট কার্ড ও বোর্ডের চূড়ান্ত সময়সূচি',
+    'settings.soundVibration': 'শব্দ ও কম্পন',
+    'settings.shiftSectionSetup': 'ক্লাসের শিফট ও সেকশন সেটআপ',
+    'settings.activeShift': 'সক্রিয় শিফট',
+    'settings.shiftMorningOption': 'সকাল (১ম শিফট: সকাল ৮টা – দুপুর ১টা)',
+    'settings.shiftDayOption': 'দিন (২য় শিফট: দুপুর ১:৩০ – সন্ধ্যা ৬:৪৫)',
+    'settings.classSection': 'ক্লাস সেকশন',
+    'settings.sectionOptionPrefix': 'সেকশন',
+    'settings.appUpdate': 'অ্যাপ আপডেট',
+    'settings.checking': 'যাচাই করা হচ্ছে…',
+    'settings.check': 'যাচাই করুন',
+    'settings.shiftMorning': 'সকাল',
+    'settings.shiftDay': 'দিন',
+    'settings.shiftUpdated': 'শিফট আপডেট করা হয়েছে:',
+    'settings.sectionUpdated': 'সেকশন আপডেট করা হয়েছে: সেকশন',
+    'settings.updateCheckFailed': 'আপডেট যাচাই করা যায়নি। পরে আবার চেষ্টা করুন।',
+    'settings.latestVersion': 'আপনি সর্বশেষ সংস্করণে আছেন',
+    'settings.sliderLeadTime': 'পিরিয়ডের আগে সতর্কতার সময়',
+    'settings.sliderMinsPrior': 'মিনিট আগে',
+    'settings.sliderMinPrior': 'মিনিট আগে',
+    'settings.sliderQuickPick': 'দ্রুত বেছে নিন:',
+
+    // ---- Class routine ----
+    'routine.semester': 'সেমিস্টার',
+    'routine.semesterOption': 'সেমিস্টার',
+
+    // Per-screen tables (see imports above).
+    ...teacherStrings.bn,
+    ...notesStrings.bn,
+    ...academicStrings.bn,
+    ...profileStrings.bn,
   },
 };

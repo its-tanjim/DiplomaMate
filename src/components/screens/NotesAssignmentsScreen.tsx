@@ -60,6 +60,7 @@ import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
 import { TECHNOLOGIES_DIRECTORY } from '../../data/directoryData';
 import { Modal } from '../common/Modal';
 import { sectionsForShift, coerceSectionToShift } from '../../utils/cohort';
+import { useLanguage } from '../../context/LanguageContext';
 
 const BTEB_CATEGORIES: BtebNoticeCategory[] = [
   'Diploma in Engineering',
@@ -92,6 +93,8 @@ export const NotesAssignmentsScreen: React.FC = () => {
     showToast,
     notesInitialTab
   } = useApp();
+
+  const { t } = useLanguage();
 
   const isTeacher = accountType === 'teacher';
   const isAdmin = accountType === 'system_admin' && isServerVerifiedAdmin;
@@ -383,15 +386,15 @@ export const NotesAssignmentsScreen: React.FC = () => {
           if (forceRefresh) {
             showToast(
               data.syncError
-                ? `Sync notice: ${data.syncError}`
-                : `Synchronized ${data.totalCached} official BTEB notices across ${data.pagesFetched} pages!`
+                ? `${t('notes.syncNoticePrefix')}${data.syncError}`
+                : `${t('notes.syncDonePrefix')}${data.totalCached}${t('notes.syncDoneMiddle')}${data.pagesFetched}${t('notes.syncDoneSuffix')}`
             );
           }
         } else {
-          setBtebSyncError(data.error || 'Failed to load BTEB notices.');
+          setBtebSyncError(data.error || t('notes.errBtebLoad'));
         }
       } catch {
-        setBtebSyncError('Network error reaching BTEB notice synchronization service.');
+        setBtebSyncError(t('notes.errBtebNetwork'));
       } finally {
         setIsLoadingBteb(false);
         setIsSyncingBteb(false);
@@ -509,13 +512,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
       const data = await res.json();
       if (!res.ok) {
         // RBAC audit fix (R5): only teachers/admins can trigger a sync.
-        showToast(data.error || 'Job sync is only available to teachers.');
+        showToast(data.error || t('notes.errJobSyncTeachers'));
       } else if (data.message) {
         showToast(data.message);
       }
       await fetchJobsList(1, false);
     } catch {
-      showToast('Could not contact job synchronization endpoint.');
+      showToast(t('notes.errJobSyncContact'));
     } finally {
       setIsSyncingJobs(false);
     }
@@ -548,11 +551,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        showToast(data.error || 'Failed to publish notice.');
+        showToast(data.error || t('notes.errPublishNotice'));
         return;
       }
 
-      showToast(data.message || 'Notice published!');
+      showToast(data.message || t('notes.noticePublished'));
       setShowPublishNoticeModal(false);
       setEditingCampusNotice(null);
       setAttachedFile(null);
@@ -571,7 +574,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
       });
       await fetchCampusNotices();
     } catch {
-      showToast('Network error while publishing notice.');
+      showToast(t('notes.errPublishNoticeNetwork'));
     }
   };
 
@@ -586,14 +589,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        showToast(data.error || 'Could not delete notice.');
+        showToast(data.error || t('notes.errDeleteNotice'));
         return;
       }
-      showToast('Notice deleted.');
+      showToast(t('notes.noticeDeleted'));
       setSelectedCampusNotice(null);
       await fetchCampusNotices();
     } catch {
-      showToast('Failed to delete notice.');
+      showToast(t('notes.errDeleteNotice2'));
     }
   };
 
@@ -612,15 +615,15 @@ export const NotesAssignmentsScreen: React.FC = () => {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        showToast(data.error || 'Could not submit report.');
+        showToast(data.error || t('notes.errSubmitReport'));
         return;
       }
-      showToast(data.message || 'Report submitted.');
+      showToast(data.message || t('notes.reportSubmitted'));
       setReportingCampusNotice(null);
       setReportReason('');
       await fetchCampusNotices();
     } catch {
-      showToast('Failed to submit report.');
+      showToast(t('notes.errSubmitReport2'));
     }
   };
 
@@ -641,15 +644,15 @@ export const NotesAssignmentsScreen: React.FC = () => {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        showToast(data.error || 'Batch job import failed.');
+        showToast(data.error || t('notes.errBatchImport'));
         return;
       }
-      showToast(data.message || 'Imported jobs successfully!');
+      showToast(data.message || t('notes.batchImported'));
       setShowBatchImportJobsModal(false);
       setBatchJobsJsonText('');
       await fetchJobsList(1, false);
     } catch {
-      showToast('Invalid JSON format. Please provide a valid JSON array of job objects.');
+      showToast(t('notes.errInvalidJson'));
     }
   };
 
@@ -774,7 +777,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
     if (isScanningDoc) return;
     setIsScanningDoc(true);
     setScanErrorMsg(null);
-    setScanStageText('Scanning document & extracting structured fields...');
+    setScanStageText(t('notes.scanningDoc'));
 
     try {
       const startNum = pdfPageStart ? parseInt(pdfPageStart, 10) : undefined;
@@ -802,14 +805,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
       setActiveScanResult(scanRes);
       if (!scanRes.success) {
         setScanErrorMsg(
-          scanRes.error || scanRes.warnings?.[0] || 'Could not extract structured text from this file.'
+          scanRes.error || scanRes.warnings?.[0] || t('notes.errExtractText')
         );
       } else {
         applyScannedDataToForm(feature, scanRes);
-        showToast(`Document scanned (${scanRes.confidence} confidence)`);
+        showToast(`${t('notes.docScannedPrefix')}${scanRes.confidence}${t('notes.docScannedSuffix')}`);
       }
     } catch (err: any) {
-      setScanErrorMsg(err?.message || 'Document scanning failed. You can retry or enter details manually.');
+      setScanErrorMsg(err?.message || t('notes.errScanFailed'));
     } finally {
       setIsScanningDoc(false);
       setScanStageText(null);
@@ -840,7 +843,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
       lowerNameForCap.endsWith('.mov');
     const effectiveMaxMb = Math.min(maxMb, isVideoFile ? 15 : 10);
     if (file.size > effectiveMaxMb * 1024 * 1024) {
-      setFileError(`File exceeds maximum limit of ${effectiveMaxMb}MB${isVideoFile ? ' for videos' : ''}.`);
+      setFileError(`${t('notes.fileExceedsPrefix')}${effectiveMaxMb}MB${isVideoFile ? t('notes.fileExceedsVideos') : ''}.`);
       return;
     }
 
@@ -875,7 +878,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
       setScanStageText(null);
 
       if (!prepared.valid || !prepared.dataUrl) {
-        setFileError(prepared.error || 'Unsupported or corrupted file.');
+        setFileError(prepared.error || t('notes.errUnsupportedFile'));
         return;
       }
 
@@ -889,7 +892,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
         videoDurationSeconds: prepared.videoDurationSeconds
       };
       setAttachedFile(payload);
-      showToast(`Attached ${file.name}`);
+      showToast(`${t('notes.attachedToastPrefix')}${file.name}`);
       await runDocumentScanForAttachedFile(scanFeature, payload);
       return;
     }
@@ -908,7 +911,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
       } else {
         setAttachedFile(payload);
       }
-      showToast(`Attached ${file.name}`);
+      showToast(`${t('notes.attachedToastPrefix')}${file.name}`);
     };
     reader.readAsDataURL(file);
   };
@@ -967,10 +970,10 @@ export const NotesAssignmentsScreen: React.FC = () => {
           notSubmittedStudents: data.notSubmittedStudents || []
         });
       } else {
-        showToast(data.error || 'Could not load assignment submissions.');
+        showToast(data.error || t('notes.errLoadSubmissions'));
       }
     } catch {
-      showToast('Network error while loading assignment submissions.');
+      showToast(t('notes.errLoadSubmissionsNetwork'));
     } finally {
       setIsLoadingSubmissions(false);
     }
@@ -982,7 +985,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
     // B-minor: an explicit due date is required — the old stale
     // '2026-11-10' default used to ship as a past date when forgotten.
     if (!newAsgData.dueDate) {
-      showToast('Please pick a due date for the assignment.');
+      showToast(t('notes.errPickDueDate'));
       return;
     }
 
@@ -1105,7 +1108,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
     // A real apply link is required — a job without the original circular
     // cannot be verified, so it is never published.
     if (!/^https?:\/\//i.test(newJobData.applyUrl.trim())) {
-      showToast('Paste the real apply link (https://...) to the original job circular or employer application page.');
+      showToast(t('notes.errApplyLink'));
       return;
     }
 
@@ -1176,7 +1179,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
   // there is no file at all, say so — never a fake "Saved" toast.
   const handleDownloadFile = async (fileName: string, url?: string) => {
     if (!url) {
-      showToast('No file attached to download.');
+      showToast(t('notes.errNoFileDownload'));
       return;
     }
     try {
@@ -1186,28 +1189,28 @@ export const NotesAssignmentsScreen: React.FC = () => {
           headers: token ? { Authorization: `Bearer ${token}` } : {}
         });
         if (!res.ok) {
-          showToast('Could not download this file. It may have been removed.');
+          showToast(t('notes.errDownloadRemoved'));
           return;
         }
         const blob = await res.blob();
         const ok = await nativeService.downloadBlob(blob, fileName);
-        if (!ok) showToast('Could not download this file.');
+        if (!ok) showToast(t('notes.errDownloadFile'));
         return;
       }
       if (url.startsWith('data:')) {
         const ok = await nativeService.downloadDocument(url, fileName);
-        if (!ok) showToast('Could not download this file.');
+        if (!ok) showToast(t('notes.errDownloadFile'));
         return;
       }
       const res = await fetch(url);
       if (!res.ok) {
-        showToast('Could not download this file.');
+        showToast(t('notes.errDownloadFile'));
         return;
       }
       const ok = await nativeService.downloadBlob(await res.blob(), fileName);
-      if (!ok) showToast('Could not download this file.');
+      if (!ok) showToast(t('notes.errDownloadFile'));
     } catch {
-      showToast('Network error while downloading file.');
+      showToast(t('notes.errDownloadNetwork'));
     }
   };
 
@@ -1248,7 +1251,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
   }, [selectedNote, authToken]);
 
   const formatDateTimeReadable = (isoStr?: string | null) => {
-    if (!isoStr) return 'Never';
+    if (!isoStr) return t('notes.never');
     const d = new Date(isoStr);
     if (isNaN(d.getTime())) return isoStr;
     return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
@@ -1267,21 +1270,21 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 {(mainTab === 'assignments' || mainTab === 'notes') && <BookOpen aria-hidden="true" className="w-4 h-4" />}
               </div>
               <h1 className="ios-large-title text-base sm:text-lg font-bold text-text-primary">
-                {mainTab === 'notices' && 'Notices & Official Announcements (নোটিশ বোর্ড)'}
-                {mainTab === 'jobs' && 'Diploma Engineering Job Circulars (চাকরির বিজ্ঞপ্তি)'}
-                {mainTab === 'assignments' && (isTeacher ? 'Faculty Assignments & Submissions' : 'Assignments & Homework')}
-                {mainTab === 'notes' && 'Lecture Notes & Lab Sheets'}
+                {mainTab === 'notices' && t('notes.headerTitleNotices')}
+                {mainTab === 'jobs' && t('notes.headerTitleJobs')}
+                {mainTab === 'assignments' && (isTeacher ? t('notes.headerTitleAssignmentsTeacher') : t('notes.headerTitleAssignmentsStudent'))}
+                {mainTab === 'notes' && t('notes.headerTitleNotes')}
               </h1>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {mainTab === 'notices' &&
-                'Official BTEB Notices (bteb.gov.bd) + Verified Teacher & Class Captain Announcements'}
+                t('notes.headerSubNotices')}
               {mainTab === 'jobs' &&
-                'Diploma Engineer opportunities with external application links'}
+                t('notes.headerSubJobs')}
               {(mainTab === 'assignments' || mainTab === 'notes') &&
                 (isTeacher
-                  ? `Publish course materials & inspect student submissions (${userProfile.department})`
-                  : `Semester resources for Section ${userProfile.section}`)}
+                  ? `${t('notes.headerSubTeacher')} (${userProfile.department})`
+                  : `${t('notes.headerSubStudentPrefix')}${userProfile.section}${t('notes.headerSubStudentSuffix')}`)}
             </p>
           </div>
 
@@ -1313,7 +1316,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     className="bg-brand-teal hover:bg-teal-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                   >
                     <Megaphone aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>Publish Notice (নোটিশ প্রকাশ)</span>
+                    <span>{t('notes.publishNotice')}</span>
                   </button>
                 )}
 
@@ -1325,7 +1328,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         className="bg-slate-100 hover:bg-slate-200 text-text-primary text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1 border border-slate-200 cursor-pointer"
                       >
                         <FileSpreadsheet aria-hidden="true" className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Batch Import</span>
+                        <span>{t('notes.batchImport')}</span>
                       </button>
                     )}
                     <button
@@ -1337,7 +1340,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       className="bg-text-primary hover:bg-blue-950 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                     >
                       <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                      <span>Post Job Circular</span>
+                      <span>{t('notes.postJobCircular')}</span>
                     </button>
                   </>
                 )}
@@ -1360,23 +1363,23 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     className="bg-brand-blue hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                   >
                     <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>{mainTab === 'assignments' ? 'Post Assignment' : 'Upload Note / Lab'}</span>
+                    <span>{mainTab === 'assignments' ? t('notes.postAssignment') : t('notes.uploadNoteLab')}</span>
                   </button>
                 )}
               </>
             ) : isTeacher ? (
               <span className="bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5">
                 <Lock aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Pending Faculty Verification</span>
+                <span>{t('notes.pendingFacultyVerification')}</span>
               </span>
             ) : (
               <button
                 onClick={() => setActiveScreen('captain_verification')}
                 className="bg-teal-50 hover:bg-teal-100 text-brand-teal border border-teal-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-                title="Only verified Class Captains or Faculty may publish"
+                title={t('notes.onlyVerifiedPublishTitle')}
               >
                 <Lock aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>CR / Teacher Auth Required to Publish</span>
+                <span>{t('notes.crTeacherAuthRequired')}</span>
               </button>
             )}
           </div>
@@ -1393,7 +1396,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
             }`}
           >
             <Megaphone aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-            <span>Notices ({btebTotalCached + campusNotices.length})</span>
+            <span>{t('notes.tabNotices')} ({btebTotalCached + campusNotices.length})</span>
           </button>
 
           <button
@@ -1405,7 +1408,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
             }`}
           >
             <Briefcase aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-            <span>Job Circulars ({jobsTotal})</span>
+            <span>{t('notes.tabJobs')} ({jobsTotal})</span>
           </button>
 
           <button
@@ -1417,7 +1420,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
             }`}
           >
             <FileText aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-            <span>Assignments ({filteredAssignments.length})</span>
+            <span>{t('notes.tabAssignments')} ({filteredAssignments.length})</span>
           </button>
 
           <button
@@ -1429,7 +1432,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
             }`}
           >
             <BookOpen aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-            <span>Notes & Labs ({filteredNotes.length})</span>
+            <span>{t('notes.tabNotesLabs')} ({filteredNotes.length})</span>
           </button>
         </div>
 
@@ -1437,7 +1440,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
         {isTeacher && (mainTab === 'assignments' || mainTab === 'notes') && (
           <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold text-slate-600">Filter Cohort:</span>
+              <span className="text-[11px] font-bold text-slate-600">{t('notes.filterCohort')}</span>
               <select
                 value={teacherSemesterFilter}
                 onChange={e =>
@@ -1447,10 +1450,10 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 }
                 className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-text-primary"
               >
-                <option value="ALL">All Semesters</option>
+                <option value="ALL">{t('notes.allSemesters')}</option>
                 {(userProfile.semestersTaught || [1, 2, 3, 4, 5, 6, 7, 8]).map(s => (
                   <option key={s} value={s}>
-                    Semester {s}
+                    {t('notes.semesterWord')} {s}
                   </option>
                 ))}
               </select>
@@ -1460,10 +1463,10 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 onChange={e => setTeacherSectionFilter(e.target.value as any)}
                 className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-text-primary"
               >
-                <option value="ALL">All Sections</option>
+                <option value="ALL">{t('notes.allSections')}</option>
                 {sectionsForShift(userProfile.shift || 'Morning').map(sec => (
                   <option key={sec} value={sec}>
-                    Section {sec}
+                    {t('notes.sectionWord')} {sec}
                   </option>
                 ))}
               </select>
@@ -1475,7 +1478,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
               className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
             >
               <RefreshCw aria-hidden="true" className="w-3 h-3" />
-              <span>Refresh Counts</span>
+              <span>{t('notes.refreshCounts')}</span>
             </button>
           </div>
         )}
@@ -1490,16 +1493,16 @@ export const NotesAssignmentsScreen: React.FC = () => {
           <div className="bg-surface rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3">
             <div className="flex flex-wrap gap-1.5">
               {[
-                { id: 'all', label: 'All Notices (সব নোটিশ)', count: btebTotalFiltered + campusNotices.length },
-                { id: 'bteb', label: 'BTEB Notices (বিটিইবি নোটিশ)', count: btebTotalFiltered },
+                { id: 'all', label: t('notes.subTabAll'), count: btebTotalFiltered + campusNotices.length },
+                { id: 'bteb', label: t('notes.subTabBteb'), count: btebTotalFiltered },
                 {
                   id: 'college',
-                  label: 'College Notices (কলেজ নোটিশ)',
+                  label: t('notes.subTabCollege'),
                   count: campusNotices.filter(n => n.targetScope === 'college' || n.targetScope === 'department' || n.publisherRole === 'teacher').length
                 },
                 {
                   id: 'my_group',
-                  label: `My Group (${userProfile.shift} · ${userProfile.section})`,
+                  label: `${t('notes.subTabMyGroup')} (${userProfile.shift} · ${userProfile.section})`,
                   count: campusNotices.filter(n => n.targetScope === 'cohort' || n.semester === userProfile.semester).length
                 }
               ].map(tab => (
@@ -1530,7 +1533,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 <Search aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="নোটিশ খুঁজুন (Search by title, exam, or keyword)..."
+                  placeholder={t('notes.searchNoticesPh')}
                   value={noticeSearch}
                   onChange={e => setNoticeSearch(e.target.value)}
                   className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
@@ -1545,7 +1548,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       onChange={e => setBtebCategoryFilter(e.target.value)}
                       className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-text-primary font-medium"
                     >
-                      <option value="all">All BTEB Curriculums / Categories</option>
+                      <option value="all">{t('notes.allBtebCategories')}</option>
                       {BTEB_CATEGORIES.map(cat => (
                         <option key={cat} value={cat}>
                           {cat}
@@ -1559,7 +1562,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       type="date"
                       value={btebDateFrom}
                       onChange={e => setBtebDateFrom(e.target.value)}
-                      title="From Date"
+                      title={t('notes.fromDateTitle')}
                       className="w-full px-2 py-1.5 text-[11px] bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                     />
                     {(noticeSearch || btebCategoryFilter !== 'all' || btebDateFrom || btebDateTo) && (
@@ -1573,7 +1576,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         }}
                         className="px-2 py-1.5 text-[11px] font-bold text-rose-600 bg-rose-50 rounded-xl hover:bg-rose-100 shrink-0 cursor-pointer"
                       >
-                        Reset
+                        {t('notes.reset')}
                       </button>
                     )}
                   </div>
@@ -1587,11 +1590,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 font-semibold text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded-md">
                     <CheckCircle2 aria-hidden="true" className="w-3 h-3" />
-                    <span>Official BTEB Sync Active ({btebTotalCached} notices · {btebPagesFetched} pages)</span>
+                    <span>{t('notes.btebSyncActivePrefix')}{btebTotalCached} {t('notes.noticesWord')} · {btebPagesFetched} {t('notes.pagesWord')})</span>
                   </span>
                   <span className="text-slate-400">·</span>
                   <span>
-                    Last Synced: <strong className="text-slate-700">{formatDateTimeReadable(btebLastSyncedAt)}</strong>
+                    {t('notes.lastSynced')}<strong className="text-slate-700">{formatDateTimeReadable(btebLastSyncedAt)}</strong>
                   </span>
                 </div>
 
@@ -1603,7 +1606,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw aria-hidden="true" className={`w-3 h-3 ${isSyncingBteb ? 'animate-spin' : ''}`} />
-                    <span>{isSyncingBteb ? 'Syncing BTEB...' : 'Sync Now (হালনাগাদ)'}</span>
+                    <span>{isSyncingBteb ? t('notes.syncingBteb') : t('notes.syncNow')}</span>
                   </button>
                   <a
                     href="https://bteb.gov.bd/pages/notices"
@@ -1622,7 +1625,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
               <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
                 <AlertTriangle aria-hidden="true" className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-bold">Source Update Warning: </span>
+                  <span className="font-bold">{t('notes.sourceUpdateWarning')}</span>
                   <span>{btebSyncError}</span>
                 </div>
               </div>
@@ -1637,10 +1640,10 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   <ShieldCheck aria-hidden="true" className="w-4 h-4 text-brand-teal" />
                   <h2 className="text-xs sm:text-sm font-bold text-text-primary">
                     {noticeSubTab === 'college'
-                      ? 'College & Department Faculty Notices (কলেজ ও বিভাগীয় নোটিশ)'
+                      ? t('notes.sectionCollegeNotices')
                       : noticeSubTab === 'my_group'
-                        ? `My Class Group Notices (${userProfile.department} · Sem ${userProfile.semester} · Sec ${userProfile.section})`
-                        : 'Campus, Teacher & Class Captain (CR) Notices'}
+                        ? `${t('notes.myClassGroupNotices')} (${userProfile.department} · ${t('notes.semShort')} ${userProfile.semester} · ${t('notes.secShort')} ${userProfile.section})`
+                        : t('notes.sectionCampusNotices')}
                   </h2>
                 </div>
               </div>
@@ -1648,13 +1651,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
               {isLoadingCampusNotices ? (
                 <div className="bg-surface rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                   <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin text-teal-600" />
-                  <span>Loading campus & class notices...</span>
+                  <span>{t('notes.loadingCampusNotices')}</span>
                 </div>
               ) : campusNotices.length === 0 ? (
                 <div className="bg-surface rounded-2xl border border-slate-200 p-6 text-center shadow-xs">
                   <Megaphone aria-hidden="true" className="w-8 h-8 text-slate-300 mx-auto mb-1.5" />
                   <h3 className="text-xs sm:text-sm font-bold text-text-primary">
-                    No Teacher or Class Captain notices found for this filter
+                    {t('notes.noCampusNotices')}
                   </h3>
                 </div>
               ) : (
@@ -1686,34 +1689,34 @@ export const NotesAssignmentsScreen: React.FC = () => {
                               {isCrNotice ? (
                                 <>
                                   <ShieldCheck aria-hidden="true" className="w-3 h-3" />
-                                  <span>CR / Group Notice (সিআর নোটিশ)</span>
+                                  <span>{t('notes.crGroupNotice')}</span>
                                 </>
                               ) : (
                                 <>
                                   <GraduationCap aria-hidden="true" className="w-3 h-3" />
-                                  <span>Faculty / College Notice (শিক্ষক নোটিশ)</span>
+                                  <span>{t('notes.facultyCollegeNotice')}</span>
                                 </>
                               )}
                             </span>
 
                             {cNotice.priority === 'Important' && (
                               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                Urgent / জরুরি
+                                {t('notes.urgent')}
                               </span>
                             )}
 
                             {cNotice.isPinned && (
                               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                Pinned / পিন করা
+                                {t('notes.pinned')}
                               </span>
                             )}
 
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-700">
                               {cNotice.targetScope === 'college'
-                                ? 'College-Wide'
+                                ? t('notes.collegeWide')
                                 : cNotice.targetScope === 'department'
-                                  ? `${cNotice.department}${cNotice.semester ? ` · Sem ${cNotice.semester}` : ''}`
-                                  : `Sem ${cNotice.semester} · ${cNotice.shift} · Sec ${cNotice.section}`}
+                                  ? `${cNotice.department}${cNotice.semester ? ` · ${t('notes.semShort')} ${cNotice.semester}` : ''}`
+                                  : `${t('notes.semShort')} ${cNotice.semester} · ${cNotice.shift} · ${t('notes.secShort')} ${cNotice.section}`}
                             </span>
                           </div>
 
@@ -1748,20 +1751,20 @@ export const NotesAssignmentsScreen: React.FC = () => {
                             className="px-2.5 py-1 rounded-lg bg-surface text-brand-teal font-bold text-[11px] border border-teal-200 flex items-center gap-1 shrink-0 cursor-pointer"
                           >
                             <Download aria-hidden="true" className="w-3 h-3" />
-                            <span>Open Attachment</span>
+                            <span>{t('notes.openAttachment')}</span>
                           </button>
                         </div>
                       )}
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100 text-[11px] text-slate-500">
                         <div>
-                          Published by{' '}
+                          {t('notes.publishedBy')}
                           <strong className="text-slate-700">{cNotice.publisherName}</strong> (
                           {cNotice.publisherDesignation || cNotice.publisherRole}) ·{' '}
                           <span className="text-slate-600">{cNotice.college}</span>
                           {cNotice.expiryDate && (
                             <span className="ml-2 text-amber-700 font-medium">
-                              · Valid until {cNotice.expiryDate}
+                              · {t('notes.validUntil')}{cNotice.expiryDate}
                             </span>
                           )}
                         </div>
@@ -1773,7 +1776,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                             className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold flex items-center gap-1 cursor-pointer"
                           >
                             <Eye aria-hidden="true" className="w-3 h-3" />
-                            <span>Details</span>
+                            <span>{t('notes.details')}</span>
                           </button>
 
                           {isOwnerOrAdmin ? (
@@ -1800,7 +1803,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                                 className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue font-semibold flex items-center gap-1 cursor-pointer"
                               >
                                 <Edit3 aria-hidden="true" className="w-3 h-3" />
-                                <span>Edit</span>
+                                <span>{t('notes.edit')}</span>
                               </button>
                               <button
                                 type="button"
@@ -1808,7 +1811,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                                 className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold flex items-center gap-1 cursor-pointer"
                               >
                                 <Trash2 aria-hidden="true" className="w-3 h-3" />
-                                <span>Delete</span>
+                                <span>{t('notes.delete')}</span>
                               </button>
                             </>
                           ) : (
@@ -1819,10 +1822,10 @@ export const NotesAssignmentsScreen: React.FC = () => {
                                 setReportReason('');
                               }}
                               className="px-2 py-1 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 font-semibold flex items-center gap-1 cursor-pointer"
-                              title="Report inaccurate or inappropriate notice"
+                              title={t('notes.reportNoticeTitle')}
                             >
                               <Flag aria-hidden="true" className="w-3 h-3" />
-                              <span>Report</span>
+                              <span>{t('notes.report')}</span>
                             </button>
                           )}
                         </div>
@@ -1841,11 +1844,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Award aria-hidden="true" className="w-4 h-4 text-brand-blue" />
                   <h2 className="text-xs sm:text-sm font-bold text-text-primary">
-                    Official BTEB Board Notices (বাংলাদেশ কারিগরি শিক্ষা বোর্ড নোটিশ)
+                    {t('notes.btebSectionTitle')}
                   </h2>
                 </div>
                 <span className="text-[11px] font-semibold text-brand-blue">
-                  Showing {btebNotices.length} of {btebTotalFiltered} notices
+                  {t('notes.showingPrefix')}{btebNotices.length}{t('notes.showingMiddle')}{btebTotalFiltered}{t('notes.showingSuffix')}
                 </span>
               </div>
 
@@ -1853,14 +1856,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500 flex flex-col items-center justify-center gap-2">
                   <RefreshCw aria-hidden="true" className="w-6 h-6 animate-spin text-brand-blue" />
                   <span className="font-semibold text-text-primary">
-                    Synchronizing official notices from bteb.gov.bd...
+                    {t('notes.syncingBtebNotices')}
                   </span>
                 </div>
               ) : btebNotices.length === 0 ? (
                 <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
                   <FileText aria-hidden="true" className="w-10 h-10 text-slate-300 mx-auto mb-2" />
                   <h3 className="text-sm font-bold text-text-primary">
-                    No BTEB notices match your current search filter
+                    {t('notes.noBtebMatch')}
                   </h3>
                 </div>
               ) : (
@@ -1873,7 +1876,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-brand-blue border border-blue-200">
-                            Bangladesh Technical Education Board (BTEB)
+                            {t('notes.btebBoard')}
                           </span>
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-700">
                             {item.category}
@@ -1881,14 +1884,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
                           {item.isNew && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-50 text-green-700 border border-green-200 flex items-center gap-0.5">
                               <Sparkles aria-hidden="true" className="w-2.5 h-2.5" />
-                              <span>NEW (নতুন)</span>
+                              <span>{t('notes.newBadge')}</span>
                             </span>
                           )}
                         </div>
 
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
                           <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-slate-400" />
-                          <span>প্রকাশিত: {item.publishedDateBn} ({item.publishedDateDisplay})</span>
+                          <span>{t('notes.publishedLabel')}{item.publishedDateBn} ({item.publishedDateDisplay})</span>
                         </div>
                       </div>
 
@@ -1901,7 +1904,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
                         <span className="text-[11px] text-slate-400 font-mono">
-                          ক্রমিক নং: {item.serialBn}
+                          {t('notes.serialLabelShort')}{item.serialBn}
                         </span>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -1911,7 +1914,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                             className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold flex items-center gap-1 cursor-pointer"
                           >
                             <Eye aria-hidden="true" className="w-3.5 h-3.5" />
-                            <span>বিস্তারিত (Details)</span>
+                            <span>{t('notes.detailsBteb')}</span>
                           </button>
 
                           {item.pdfUrl && (
@@ -1922,7 +1925,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                               className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-brand-teal border border-teal-200 font-semibold flex items-center gap-1"
                             >
                               <Download aria-hidden="true" className="w-3.5 h-3.5" />
-                              <span>PDF ডাউনলোড</span>
+                              <span>{t('notes.pdfDownload')}</span>
                             </a>
                           )}
 
@@ -1932,7 +1935,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                             rel="noopener noreferrer"
                             className="px-2.5 py-1 rounded-lg bg-brand-blue hover:bg-blue-700 text-white font-semibold flex items-center gap-1 shadow-xs"
                           >
-                            <span>মূল নোটিশ (BTEB)</span>
+                            <span>{t('notes.originalNoticeBteb')}</span>
                             <ExternalLink aria-hidden="true" className="w-3 h-3" />
                           </a>
                         </div>
@@ -1951,11 +1954,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         {isLoadingBteb ? (
                           <>
                             <RefreshCw aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
-                            <span>Loading more BTEB notices...</span>
+                            <span>{t('notes.loadingMoreBteb')}</span>
                           </>
                         ) : (
                           <>
-                            <span>Load More BTEB Notices (আরও নোটিশ দেখুন)</span>
+                            <span>{t('notes.loadMoreBteb')}</span>
                             <ChevronRight aria-hidden="true" className="w-4 h-4" />
                           </>
                         )}
@@ -1979,11 +1982,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-brand-blue border border-blue-200">
-                  Diploma in Engineering Career Portal
+                  {t('jobs.portalTitle')}
                 </span>
                 {jobSyncInfo && (
                   <span className="text-[11px] text-slate-500">
-                    Last Updated: <strong className="text-slate-700">{formatDateTimeReadable(jobSyncInfo.lastUpdatedAt)}</strong>
+                    {t('jobs.lastUpdated')}<strong className="text-slate-700">{formatDateTimeReadable(jobSyncInfo.lastUpdatedAt)}</strong>
                   </span>
                 )}
               </div>
@@ -2000,7 +2003,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw aria-hidden="true" className={`w-3 h-3 ${isSyncingJobs ? 'animate-spin' : ''}`} />
-                    <span>{isSyncingJobs ? 'Refreshing...' : 'Refresh Jobs'}</span>
+                    <span>{isSyncingJobs ? t('jobs.refreshing') : t('jobs.refreshJobs')}</span>
                   </button>
                 )}
                 <a
@@ -2009,7 +2012,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   rel="noopener noreferrer"
                   className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
                 >
-                  <span>Careerjet BD</span>
+                  <span>{t('jobs.careerjetBd')}</span>
                   <ExternalLink aria-hidden="true" className="w-3 h-3" />
                 </a>
               </div>
@@ -2021,7 +2024,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 <Search aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Search by job title, company, or skill..."
+                  placeholder={t('jobs.searchPh')}
                   value={jobSearch}
                   onChange={e => setJobSearch(e.target.value)}
                   className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
@@ -2034,7 +2037,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onChange={e => setJobDeptFilter(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                 >
-                  <option value="all">All Technologies / Depts</option>
+                  <option value="all">{t('jobs.allDepts')}</option>
                   {availableJobFilters.departments.map(dept => (
                     <option key={dept} value={dept}>
                       {dept}
@@ -2049,7 +2052,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onChange={e => setJobLocationFilter(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                 >
-                  <option value="all">All Locations</option>
+                  <option value="all">{t('jobs.allLocations')}</option>
                   {availableJobFilters.locations.map(loc => (
                     <option key={loc} value={loc}>
                       {loc}
@@ -2064,11 +2067,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onChange={e => setJobTypeFilter(e.target.value)}
                   className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                 >
-                  <option value="all">All Job Types</option>
-                  <option value="Full-Time">Full-Time</option>
-                  <option value="Internship">Internship</option>
-                  <option value="Apprenticeship">Apprenticeship</option>
-                  <option value="Part-Time">Part-Time</option>
+                  <option value="all">{t('jobs.allTypes')}</option>
+                  <option value="Full-Time">{t('jobs.typeFullTime')}</option>
+                  <option value="Internship">{t('jobs.typeInternship')}</option>
+                  <option value="Apprenticeship">{t('jobs.typeApprenticeship')}</option>
+                  <option value="Part-Time">{t('jobs.typePartTime')}</option>
                 </select>
 
                 <select
@@ -2076,10 +2079,10 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onChange={e => setJobStatusFilter(e.target.value)}
                   className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                 >
-                  <option value="all">All Status</option>
-                  <option value="Open">Open</option>
-                  <option value="Closing Soon">Closing Soon</option>
-                  <option value="Expired">Expired</option>
+                  <option value="all">{t('jobs.allStatus')}</option>
+                  <option value="Open">{t('jobs.statusOpen')}</option>
+                  <option value="Closing Soon">{t('jobs.statusClosingSoon')}</option>
+                  <option value="Expired">{t('jobs.statusExpired')}</option>
                 </select>
               </div>
             </div>
@@ -2088,11 +2091,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
               <span>
                 {jobSyncInfo?.sourceStatusMessage ||
                   (jobSyncInfo && !jobSyncInfo.careerjetApiConfigured
-                    ? 'Live Careerjet feed is not connected — listings below are posted by the Placement Cell, teachers or class captains, each with its original apply link.'
-                    : 'Every listing links to its original apply page — verify the deadline and details there before applying.')}
+                    ? t('jobs.feedNotConnected')
+                    : t('jobs.verifyNote'))}
               </span>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="font-semibold text-slate-600">Sort by:</span>
+                <span className="font-semibold text-slate-600">{t('jobs.sortBy')}</span>
                 <button
                   type="button"
                   onClick={() => setJobSort('newest')}
@@ -2100,7 +2103,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     jobSort === 'newest' ? 'bg-blue-50 text-brand-blue' : 'text-slate-500'
                   }`}
                 >
-                  Newest
+                  {t('jobs.newest')}
                 </button>
                 <button
                   type="button"
@@ -2109,7 +2112,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     jobSort === 'deadline' ? 'bg-blue-50 text-brand-blue' : 'text-slate-500'
                   }`}
                 >
-                  Deadline
+                  {t('jobs.deadlineSort')}
                 </button>
               </div>
             </div>
@@ -2118,15 +2121,15 @@ export const NotesAssignmentsScreen: React.FC = () => {
           {isLoadingJobs && serverJobs.length === 0 ? (
             <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
               <RefreshCw aria-hidden="true" className="w-5 h-5 animate-spin text-brand-blue" />
-              <span>Loading Diploma Engineering job circulars...</span>
+              <span>{t('jobs.loading')}</span>
             </div>
           ) : serverJobs.length === 0 ? (
             <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
               <Briefcase aria-hidden="true" className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <h3 className="text-sm font-bold text-text-primary">No matching job circulars found</h3>
+              <h3 className="text-sm font-bold text-text-primary">{t('jobs.noMatching')}</h3>
               {!(jobSearch || jobDeptFilter !== 'all' || jobLocationFilter !== 'all' || jobTypeFilter !== 'all' || jobStatusFilter !== 'all') && (
                 <p className="text-xs text-slate-500 mt-1">
-                  No verified job circulars are posted right now — DiplomaMate never shows sample or invented listings. Check these trusted portals directly:
+                  {t('jobs.noVerified')}
                 </p>
               )}
               {!(jobSearch || jobDeptFilter !== 'all' || jobLocationFilter !== 'all' || jobTypeFilter !== 'all' || jobStatusFilter !== 'all') && (
@@ -2137,7 +2140,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     rel="noopener noreferrer"
                     className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue text-xs font-semibold flex items-center gap-1 border border-blue-200"
                   >
-                    <span>Careerjet BD — Diploma Engineer Jobs</span>
+                    <span>{t('jobs.careerjetLink')}</span>
                     <ExternalLink aria-hidden="true" className="w-3 h-3" />
                   </a>
                   <a
@@ -2146,7 +2149,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     rel="noopener noreferrer"
                     className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue text-xs font-semibold flex items-center gap-1 border border-blue-200"
                   >
-                    <span>Bdjobs</span>
+                    <span>{t('jobs.bdjobs')}</span>
                     <ExternalLink aria-hidden="true" className="w-3 h-3" />
                   </a>
                   <a
@@ -2155,7 +2158,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     rel="noopener noreferrer"
                     className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue text-xs font-semibold flex items-center gap-1 border border-blue-200"
                   >
-                    <span>BPSC (Govt. Jobs)</span>
+                    <span>{t('jobs.bpsc')}</span>
                     <ExternalLink aria-hidden="true" className="w-3 h-3" />
                   </a>
                 </div>
@@ -2195,11 +2198,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
                               className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-brand-blue hover:underline"
                               title={job.sourceUrl}
                             >
-                              Source: {job.sourceName || 'Placement Cell'}
+                              {t('jobs.sourcePrefix')}{job.sourceName || t('jobs.placementCell')}
                             </a>
                           ) : (
                             <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
-                              Source: {job.sourceName || 'Placement Cell'}
+                              {t('jobs.sourcePrefix')}{job.sourceName || t('jobs.placementCell')}
                             </span>
                           )}
                         </div>
@@ -2232,19 +2235,19 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     {/* Qualifications, Experience & Target Departments */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100">
                       <div>
-                        <span className="font-semibold text-slate-700">Education: </span>
+                        <span className="font-semibold text-slate-700">{t('jobs.education')}</span>
                         <span className="text-slate-600">
-                          {job.educationalQualifications || 'Diploma in Engineering (BTEB)'}
+                          {job.educationalQualifications || t('jobs.educationDefault')}
                         </span>
                       </div>
                       <div>
-                        <span className="font-semibold text-slate-700">Experience: </span>
+                        <span className="font-semibold text-slate-700">{t('jobs.experience')}</span>
                         <span className="text-slate-600">
-                          {job.experienceRequirements || 'Freshers / 0–2 Years'}
+                          {job.experienceRequirements || t('jobs.experienceDefault')}
                         </span>
                       </div>
                       <div className="sm:col-span-2">
-                        <span className="font-semibold text-slate-700">Technologies / Departments: </span>
+                        <span className="font-semibold text-slate-700">{t('jobs.techDepts')}</span>
                         <span className="text-brand-blue font-medium">
                           {job.targetDepartments.join(', ')}
                         </span>
@@ -2260,13 +2263,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
                         <span>
-                          Published: <strong className="text-slate-700">{job.publishedAt || job.postedAt}</strong>
+                          {t('jobs.published')}<strong className="text-slate-700">{job.publishedAt || job.postedAt}</strong>
                         </span>
                         {job.deadline && (
                           <span className="inline-flex items-center gap-1">
                             <Clock aria-hidden="true" className="w-3.5 h-3.5 text-slate-400" />
                             <span>
-                              Deadline:{' '}
+                              {t('jobs.deadlineLabel')}
                               <strong className={job.status === 'Expired' ? 'text-rose-600' : 'text-amber-700'}>
                                 {job.deadline}
                               </strong>
@@ -2281,7 +2284,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                           className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 cursor-pointer"
                         >
                           <Eye aria-hidden="true" className="w-3.5 h-3.5" />
-                          <span>Full Details</span>
+                          <span>{t('jobs.fullDetails')}</span>
                         </button>
 
                         {job.applyUrl ? (
@@ -2290,9 +2293,9 @@ export const NotesAssignmentsScreen: React.FC = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="px-3 py-1 rounded-lg bg-brand-blue hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer"
-                            title="Opens the original application page in your browser"
+                            title={t('jobs.applyOriginalTitle')}
                           >
-                            <span>Apply on Original Site</span>
+                            <span>{t('jobs.applyOriginal')}</span>
                             <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
                           </a>
                         ) : job.sourceUrl ? (
@@ -2301,9 +2304,9 @@ export const NotesAssignmentsScreen: React.FC = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                            title="No direct apply link was given — verify on the source site"
+                            title={t('jobs.viewSourceTitle')}
                           >
-                            <span>View on Source Site</span>
+                            <span>{t('jobs.viewSource')}</span>
                             <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
                           </a>
                         ) : null}
@@ -2321,7 +2324,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     onClick={() => fetchJobsList(jobsPage + 1, true)}
                     className="px-5 py-2 rounded-xl bg-surface hover:bg-slate-50 text-text-primary border border-slate-200 text-xs font-bold shadow-xs cursor-pointer"
                   >
-                    {isLoadingJobs ? 'Loading...' : 'Load More Job Circulars'}
+                    {isLoadingJobs ? t('jobs.loadingMore') : t('jobs.loadMore')}
                   </button>
                 </div>
               )}
@@ -2338,11 +2341,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
           {filteredAssignments.length === 0 ? (
             <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
               <FileCheck aria-hidden="true" className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <h3 className="text-sm font-bold text-text-primary">No assignments yet</h3>
+              <h3 className="text-sm font-bold text-text-primary">{t('notes.noAssignments')}</h3>
               <p className="text-xs text-slate-500 mt-1">
                 {isTeacher
-                  ? 'Click "Post Assignment" above to publish a new assignment for your class.'
-                  : 'No assignments have been published for your class yet.'}
+                  ? t('notes.noAssignmentsTeacher')
+                  : t('notes.noAssignmentsStudent')}
               </p>
             </div>
           ) : (
@@ -2362,12 +2365,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
                           {asg.subjectCode}
                         </span>
                         <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200/60">
-                          Sem {asg.semester} · {asg.shift} · Sec {asg.section}
+                          {t('notes.semShort')} {asg.semester} · {asg.shift} · {t('notes.secShort')} {asg.section}
                         </span>
                         <h3 className="font-bold text-sm text-text-primary">{asg.title}</h3>
                       </div>
                       <div className="text-xs font-semibold text-brand-blue mt-0.5">
-                        {asg.subjectName} · <span className="text-slate-500 font-normal">By {asg.assignedBy}</span>
+                        {asg.subjectName} · <span className="text-slate-500 font-normal">{t('notes.byWord')} {asg.assignedBy}</span>
                       </div>
                     </div>
 
@@ -2376,8 +2379,8 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         <Users aria-hidden="true" className="w-3 h-3" />
                         <span>
                           {summary
-                            ? `${summary.totalSubmitted} / ${summary.eligibleRosterCount ?? '?'} Submitted`
-                            : 'Active Assignment'}
+                            ? `${summary.totalSubmitted} / ${summary.eligibleRosterCount ?? '?'} ${t('notes.submittedWord')}`
+                            : t('notes.activeAssignment')}
                         </span>
                       </span>
                     ) : (
@@ -2402,22 +2405,22 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
                       {asg.marks && (
                         <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 font-semibold">
-                          Marks: {asg.marks}
+                          {t('notes.marksLabel')}{asg.marks}
                         </span>
                       )}
                       {asg.submissionMethod && (
                         <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200 font-medium">
-                          Submission: {asg.submissionMethod}
+                          {t('notes.submissionLabel')}{asg.submissionMethod}
                         </span>
                       )}
                       {asg.pageNumbers && asg.pageNumbers.length > 0 && (
                         <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono">
-                          PDF Pages: {asg.pageNumbers.join(', ')}
+                          {t('notes.pdfPagesLabel')}{asg.pageNumbers.join(', ')}
                         </span>
                       )}
                       {asg.scanConfidence && (
                         <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold">
-                          Scan Confidence: {asg.scanConfidence}
+                          {t('notes.scanConfidenceLabel')}{asg.scanConfidence}
                         </span>
                       )}
                     </div>
@@ -2426,7 +2429,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   {asg.questions && asg.questions.length > 0 && (
                     <div className="p-2.5 bg-blue-50/40 rounded-xl border border-blue-100/80 space-y-1">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-text-primary block">
-                        Extracted Questions ({asg.questions.length})
+                        {t('notes.extractedQuestions')} ({asg.questions.length})
                       </span>
                       <ol className="list-decimal list-inside text-xs text-slate-700 space-y-0.5">
                         {asg.questions.map((q, qIdx) => (
@@ -2449,7 +2452,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         className="px-2 py-1 text-[11px] font-bold bg-surface text-brand-blue rounded hover:bg-blue-100 border border-blue-200 flex items-center gap-1 cursor-pointer"
                       >
                         <Download aria-hidden="true" className="w-3 h-3" />
-                        <span>Download</span>
+                        <span>{t('notes.download')}</span>
                       </button>
                     </div>
                   )}
@@ -2459,7 +2462,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       <div className="grid grid-cols-3 gap-2 flex-1 text-center sm:text-left">
                         <div className="px-2.5 py-1.5 rounded-lg bg-surface border border-slate-200/80">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-green-700 block">
-                            Total Submitted
+                            {t('notes.totalSubmitted')}
                           </span>
                           <span className="text-sm font-bold text-green-700 font-mono">
                             {summary ? summary.totalSubmitted : 0}
@@ -2468,7 +2471,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
                         <div className="px-2.5 py-1.5 rounded-lg bg-surface border border-slate-200/80">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
-                            Not Submitted
+                            {t('notes.notSubmitted')}
                           </span>
                           <span className="text-sm font-bold text-amber-700 font-mono">
                             {summary && summary.totalNotSubmitted !== null
@@ -2479,7 +2482,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
                         <div className="px-2.5 py-1.5 rounded-lg bg-surface border border-slate-200/80">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-                            Class Roster
+                            {t('notes.classRoster')}
                           </span>
                           <span className="text-sm font-bold text-text-primary font-mono">
                             {summary && summary.eligibleRosterCount !== null
@@ -2495,7 +2498,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         className="px-3.5 py-2 rounded-xl bg-text-primary hover:bg-blue-950 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer shrink-0"
                       >
                         <Eye aria-hidden="true" className="w-3.5 h-3.5 text-teal-300" />
-                        <span>View Submissions</span>
+                        <span>{t('notes.viewSubmissions')}</span>
                       </button>
                     </div>
                   )}
@@ -2504,7 +2507,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     <div className="flex items-center gap-1.5 text-slate-500">
                       <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-slate-400" />
                       <span>
-                        Due: <span className="font-semibold text-slate-700">{asg.dueDate}</span>
+                        {t('notes.dueLabel')}<span className="font-semibold text-slate-700">{asg.dueDate}</span>
                       </span>
                     </div>
 
@@ -2519,13 +2522,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                           className="px-3 py-1.5 rounded-lg bg-brand-blue hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shadow-xs"
                         >
                           <Upload aria-hidden="true" className="w-3 h-3" />
-                          <span>Submit Work</span>
+                          <span>{t('notes.submitWork')}</span>
                         </button>
                       ) : (
                         <div className="flex items-center gap-2">
                           <span className="text-green-700 font-semibold text-xs flex items-center gap-1">
                             <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
-                            <span>Submitted {asg.submittedAt ? `(${asg.submittedAt})` : ''}</span>
+                            <span>{t('notes.submittedAtPrefix')}{asg.submittedAt ? `(${asg.submittedAt})` : ''}</span>
                           </span>
                           <button
                             type="button"
@@ -2536,7 +2539,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                             }}
                             className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
                           >
-                            Update
+                            {t('notes.update')}
                           </button>
                         </div>
                       )
@@ -2562,7 +2565,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 type="text"
                 value={noteSearchQuery}
                 onChange={e => setNoteSearchQuery(e.target.value)}
-                placeholder="Search notes..."
+                placeholder={t('notes.searchNotesPh')}
                 className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200 text-text-primary focus:outline-none focus:border-brand-teal"
               />
             </div>
@@ -2572,7 +2575,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 onClick={() => setNoteSearchQuery('')}
                 className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 rounded-lg cursor-pointer"
               >
-                Clear
+                {t('notes.clear')}
               </button>
             )}
           </div>
@@ -2581,14 +2584,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
             <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
               <BookOpen aria-hidden="true" className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <h3 className="text-sm font-bold text-text-primary">
-                {noteSearchQuery ? 'No matching study materials found' : 'No notes uploaded yet'}
+                {noteSearchQuery ? t('notes.noMatchingNotes') : t('notes.noNotesYet')}
               </h3>
               <p className="text-xs text-slate-500 mt-1">
                 {noteSearchQuery
-                  ? 'Try searching for a different topic, chapter, Bangla/English keyword, or subject code.'
+                  ? t('notes.trySearch')
                   : isTeacher
-                    ? 'Click "Upload Note / Lab" above to publish lecture slides, PDFs, or lab sheets for your students.'
-                    : 'Teachers and Class Captains can upload chapter PDFs, video links, or slides.'}
+                    ? t('notes.uploadNoteTeacherHint')
+                    : t('notes.uploadNoteStudentHint')}
               </p>
             </div>
           ) : (
@@ -2614,7 +2617,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       )}
                       {note.pageCount && note.pageCount > 0 && (
                         <span className="text-[10px] font-mono font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                          {note.pageCount} {note.pageCount === 1 ? 'Page' : 'Pages'}
+                          {note.pageCount} {note.pageCount === 1 ? t('notes.pageSingular') : t('notes.pagesPlural')}
                         </span>
                       )}
                     </div>
@@ -2633,7 +2636,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
                 {note.headings && note.headings.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase">Topics:</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">{t('notes.topicsLabel')}</span>
                     {note.headings.slice(0, 5).map((h, idx) => (
                       <span
                         key={idx}
@@ -2650,14 +2653,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-brand-teal flex items-center gap-1">
                         <Sparkles aria-hidden="true" className="w-3 h-3" />
-                        <span>Searchable Extracted Text</span>
+                        <span>{t('notes.extractedTextLabel')}</span>
                       </span>
                       <button
                         type="button"
                         onClick={() => setExpandedNoteId(expandedNoteId === note.id ? null : note.id)}
                         className="text-[11px] font-semibold text-brand-blue hover:underline cursor-pointer"
                       >
-                        {expandedNoteId === note.id ? 'Collapse Text' : 'Expand Full Text'}
+                        {expandedNoteId === note.id ? t('notes.collapseText') : t('notes.expandText')}
                       </button>
                     </div>
                     <p
@@ -2673,21 +2676,21 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 <div className="flex items-start justify-between gap-2 pt-1 border-t border-slate-100 text-xs">
                   <div className="space-y-0.5 min-w-0">
                     <span className="text-slate-500 text-[11px] block">
-                      By <span className="font-medium text-slate-700">{note.uploadedBy}</span>
+                      {t('notes.byWord')} <span className="font-medium text-slate-700">{note.uploadedBy}</span>
                       {note.uploadedByRole && (
                         <span className="ml-1 px-1.5 py-px rounded text-[10px] font-bold bg-blue-50 text-brand-blue border border-blue-200">
                           {note.uploadedByRole === 'teacher'
-                            ? 'Teacher'
+                            ? t('notes.roleTeacher')
                             : note.uploadedByRole === 'class_captain'
-                              ? 'Class Captain'
-                              : 'Admin'}
+                              ? t('notes.roleCaptain')
+                              : t('notes.roleAdmin')}
                         </span>
                       )}
                       {' '}· {note.uploadedDate}
                     </span>
                     {(note.sourceUrl || note.sourceName) && (
                       <span className="text-slate-500 text-[11px] block">
-                        Source:{' '}
+                        {t('notes.sourceLabel')}
                         {note.sourceUrl ? (
                           <a
                             href={note.sourceUrl}
@@ -2710,7 +2713,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 cursor-pointer"
                     >
                       <Eye aria-hidden="true" className="w-3 h-3" />
-                      <span>Preview</span>
+                      <span>{t('notes.preview')}</span>
                     </button>
                     <button
                       onClick={() =>
@@ -2722,7 +2725,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-teal-50 hover:bg-teal-100 text-brand-teal border border-teal-200 flex items-center gap-1 cursor-pointer"
                     >
                       <Download aria-hidden="true" className="w-3 h-3" />
-                      <span>Save</span>
+                      <span>{t('notes.save')}</span>
                     </button>
                   </div>
                 </div>
@@ -2769,21 +2772,21 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">প্রকাশের তারিখ (Publication Date):</span>
+                <span className="text-slate-500">{t('notes.publicationDateLabel')}</span>
                 <span className="font-bold text-text-primary">
                   {selectedBtebNotice.publishedDateBn} ({selectedBtebNotice.publishedDateDisplay})
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">ক্রমিক নং (Serial):</span>
+                <span className="text-slate-500">{t('notes.serialLabel')}</span>
                 <span className="font-mono font-bold text-slate-700">{selectedBtebNotice.serialBn}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">শিক্ষাক্রম / বিভাগ (Category):</span>
+                <span className="text-slate-500">{t('notes.categoryLabel')}</span>
                 <span className="font-semibold text-brand-blue">{selectedBtebNotice.category}</span>
               </div>
               <div className="pt-1 border-t border-slate-200/80 text-[11px] text-slate-500">
-                Original Source URL:{' '}
+                {t('notes.originalSourceUrl')}
                 <a
                   href={selectedBtebNotice.noticeUrl}
                   target="_blank"
@@ -2800,7 +2803,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 onClick={() => setSelectedBtebNotice(null)}
                 className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
-                Close
+                {t('notes.close')}
               </button>
               {selectedBtebNotice.pdfUrl && (
                 <a
@@ -2810,7 +2813,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   className="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-brand-teal text-white hover:bg-teal-700 flex items-center gap-1.5 shadow-xs"
                 >
                   <Download aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Open Official PDF (পিডিএফ দেখুন)</span>
+                  <span>{t('notes.openOfficialPdf')}</span>
                 </a>
               )}
               <a
@@ -2819,7 +2822,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 rel="noopener noreferrer"
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-brand-blue text-white hover:bg-blue-700 flex items-center gap-1.5 shadow-xs"
               >
-                <span>Open on bteb.gov.bd</span>
+                <span>{t('notes.openOnBteb')}</span>
                 <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
               </a>
             </div>
@@ -2839,12 +2842,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
               <div>
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-brand-teal border border-teal-200">
                   {selectedCampusNotice.publisherRole === 'class_captain'
-                    ? 'Class Captain (CR) Notice — Non-Board'
-                    : 'College / Faculty Notice — Non-Board'}
+                    ? t('notes.campusNoticeCr')
+                    : t('notes.campusNoticeFaculty')}
                 </span>
                 {selectedCampusNotice.isPinned && (
                   <span className="ml-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                    Pinned / পিন করা
+                    {t('notes.pinned')}
                   </span>
                 )}
                 <h3 id="notes-campus-notice-title" className="font-bold text-base text-text-primary mt-1">{selectedCampusNotice.title}</h3>
@@ -2863,25 +2866,25 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
             <div className="p-3 bg-slate-50/70 rounded-xl border border-slate-200 text-xs space-y-1.5">
               <div>
-                <span className="text-slate-500">Published By: </span>
+                <span className="text-slate-500">{t('notes.publishedByLabel')}</span>
                 <strong className="text-text-primary">{selectedCampusNotice.publisherName}</strong> (
                 {selectedCampusNotice.publisherDesignation || selectedCampusNotice.publisherRole})
               </div>
               <div>
-                <span className="text-slate-500">Institution: </span>
+                <span className="text-slate-500">{t('notes.institutionLabel')}</span>
                 <span className="font-medium text-slate-700">{selectedCampusNotice.college}</span>
               </div>
               <div>
-                <span className="text-slate-500">Target Scope: </span>
+                <span className="text-slate-500">{t('notes.targetScopeLabel')}</span>
                 <span className="font-semibold text-brand-blue">
                   {selectedCampusNotice.department}
-                  {selectedCampusNotice.semester ? ` · Semester ${selectedCampusNotice.semester}` : ''}
-                  {selectedCampusNotice.shift ? ` · ${selectedCampusNotice.shift} Shift` : ''}
-                  {selectedCampusNotice.section ? ` · Sec ${selectedCampusNotice.section}` : ''}
+                  {selectedCampusNotice.semester ? ` · ${t('notes.semesterWord')} ${selectedCampusNotice.semester}` : ''}
+                  {selectedCampusNotice.shift ? ` · ${selectedCampusNotice.shift} ${t('notes.shiftWord')}` : ''}
+                  {selectedCampusNotice.section ? ` · ${t('notes.secShort')} ${selectedCampusNotice.section}` : ''}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500">Published At: </span>
+                <span className="text-slate-500">{t('notes.publishedAtLabel')}</span>
                 <span>{formatDateTimeReadable(selectedCampusNotice.publishedAt)}</span>
               </div>
             </div>
@@ -2891,7 +2894,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 onClick={() => setSelectedCampusNotice(null)}
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
-                Close
+                {t('notes.close')}
               </button>
               {selectedCampusNotice.attachmentName && (
                 <button
@@ -2905,7 +2908,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   className="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-brand-teal text-white hover:bg-teal-700 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Open Attachment ({selectedCampusNotice.attachmentName})</span>
+                  <span>{t('notes.openAttachment')} ({selectedCampusNotice.attachmentName})</span>
                 </button>
               )}
             </div>
@@ -2924,12 +2927,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <div>
                 <h3 id="notes-publish-notice-title" className="font-bold text-sm sm:text-base text-text-primary">
-                  {editingCampusNotice ? 'Edit Campus / Group Notice' : 'Publish Teacher / Class Captain Notice'}
+                  {editingCampusNotice ? t('notes.editCampusNotice') : t('notes.publishTeacherNotice')}
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   {isVerifiedCaptain
-                    ? `Authorized Scope: ${userProfile.department} · Sem ${userProfile.semester} · ${userProfile.shift} · Sec ${userProfile.section}`
-                    : `Authorized Faculty Scope: ${userProfile.college}`}
+                    ? `${t('notes.authorizedScopePrefix')}${userProfile.department} · ${t('notes.semShort')} ${userProfile.semester} · ${userProfile.shift} · ${t('notes.secShort')} ${userProfile.section}`
+                    : `${t('notes.authorizedFacultyScopePrefix')}${userProfile.college}`}
                 </p>
               </div>
               <button
@@ -2943,12 +2946,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
             <form onSubmit={handlePublishOrUpdateCampusNotice} className="space-y-3 text-xs">
               {(isVerifiedTeacher || isAdmin) && (
                 <div className="p-3 rounded-xl bg-blue-50/50 border border-blue-200/70 space-y-2.5">
-                  <label className="block font-bold text-text-primary">Target Notice Scope</label>
+                  <label className="block font-bold text-text-primary">{t('notes.targetNoticeScope')}</label>
                   <div className="grid grid-cols-3 gap-2">
                     {[
-                      { id: 'college', label: 'Whole College' },
-                      { id: 'department', label: 'Department' },
-                      { id: 'cohort', label: 'Specific Section' }
+                      { id: 'college', label: t('notes.scopeWholeCollege') },
+                      { id: 'department', label: t('notes.scopeDepartment') },
+                      { id: 'cohort', label: t('notes.scopeSpecificSection') }
                     ].map(sc => (
                       <button
                         key={sc.id}
@@ -2968,7 +2971,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   {noticeForm.targetScope !== 'college' && (
                     <div className="grid grid-cols-3 gap-2 pt-1">
                       <div>
-                        <label className="block font-semibold text-slate-600 mb-1">Semester</label>
+                        <label className="block font-semibold text-slate-600 mb-1">{t('notes.semesterWord')}</label>
                         <select
                           value={noticeForm.semester}
                           onChange={e =>
@@ -2978,35 +2981,35 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         >
                           {[1, 2, 3, 4, 5, 6, 7, 8].map(s => (
                             <option key={s} value={s}>
-                              Semester {s}
+                              {t('notes.semesterWord')} {s}
                             </option>
                           ))}
                         </select>
                       </div>
                       <div>
-                        <label className="block font-semibold text-slate-600 mb-1">Shift</label>
+                        <label className="block font-semibold text-slate-600 mb-1">{t('notes.shiftWord')}</label>
                         <select
                           value={noticeForm.shift}
                           onChange={e => setNoticeForm(prev => ({ ...prev, shift: e.target.value as any }))}
                           className="w-full px-2 py-1.5 bg-surface border border-slate-200 rounded-lg font-bold text-text-primary"
                         >
-                          <option value="Both">Both Shifts</option>
-                          <option value="Morning">Morning</option>
-                          <option value="Day">Day</option>
+                          <option value="Both">{t('notes.shiftBoth')}</option>
+                          <option value="Morning">{t('notes.shiftMorning')}</option>
+                          <option value="Day">{t('notes.shiftDay')}</option>
                         </select>
                       </div>
                       <div>
-                        <label className="block font-semibold text-slate-600 mb-1">Section</label>
+                        <label className="block font-semibold text-slate-600 mb-1">{t('notes.sectionWord')}</label>
                         <select
                           value={noticeForm.section}
                           onChange={e => setNoticeForm(prev => ({ ...prev, section: e.target.value as any }))}
                           className="w-full px-2 py-1.5 bg-surface border border-slate-200 rounded-lg font-bold text-text-primary"
                         >
-                          <option value="All">All Sections</option>
-                          <option value="A1">Section A1</option>
-                          <option value="A2">Section A2</option>
-                          <option value="B1">Section B1</option>
-                          <option value="B2">Section B2</option>
+                          <option value="All">{t('notes.allSections')}</option>
+                          <option value="A1">{t('notes.sectionWord')} A1</option>
+                          <option value="A2">{t('notes.sectionWord')} A2</option>
+                          <option value="B1">{t('notes.sectionWord')} B1</option>
+                          <option value="B2">{t('notes.sectionWord')} B2</option>
                         </select>
                       </div>
                     </div>
@@ -3015,11 +3018,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
               )}
 
               <div>
-                <label className="block font-semibold text-text-primary mb-1">Notice Title (নোটিশের শিরোনাম) *</label>
+                <label className="block font-semibold text-text-primary mb-1">{t('notes.noticeTitleLabel')}</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Lab Viva Schedule or Class Test Room Change"
+                  placeholder={t('notes.noticeTitlePh')}
                   value={noticeForm.title}
                   onChange={e => setNoticeForm(prev => ({ ...prev, title: e.target.value }))}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -3027,11 +3030,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-text-primary mb-1">Detailed Notice Description *</label>
+                <label className="block font-semibold text-text-primary mb-1">{t('notes.noticeDescLabel')}</label>
                 <textarea
                   rows={3}
                   required
-                  placeholder="Instructions"
+                  placeholder={t('notes.instructionsPh')}
                   value={noticeForm.description}
                   onChange={e => setNoticeForm(prev => ({ ...prev, description: e.target.value }))}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -3040,7 +3043,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Priority</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('notes.priorityLabel')}</label>
                   <select
                     value={noticeForm.priority}
                     onChange={e =>
@@ -3048,12 +3051,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     }
                     className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   >
-                    <option value="Important">Urgent / Important</option>
-                    <option value="Normal">Regular Notice</option>
+                    <option value="Important">{t('notes.priorityUrgent')}</option>
+                    <option value="Normal">{t('notes.priorityNormal')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Expiry Date (Optional)</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('notes.expiryLabel')}</label>
                   <input
                     type="date"
                     value={noticeForm.expiryDate}
@@ -3065,7 +3068,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div className="space-y-1.5">
                 <label className="block font-semibold text-text-primary">
-                  Optional Attachment (PDF / Image — Auto-Scans Notice Title & Body)
+                  {t('notes.attachmentLabelNotice')}
                 </label>
                 <input
                   type="file"
@@ -3077,13 +3080,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 {isScanningDoc && (
                   <div className="p-2 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-800 flex items-center gap-1.5">
                     <RefreshCw aria-hidden="true" className="w-3.5 h-3.5 animate-spin text-blue-600 shrink-0" />
-                    <span>{scanStageText || 'Scanning notice document...'}</span>
+                    <span>{scanStageText || t('notes.scanningNotice')}</span>
                   </div>
                 )}
                 {attachedFile && (
                   <div className="flex items-center justify-between p-2 rounded-lg bg-teal-50/70 border border-teal-200 text-[11px]">
                     <span className="text-teal-800 font-semibold truncate">
-                      Attached: {attachedFile.name} ({attachedFile.size})
+                      {t('notes.attachedPrefix')}{attachedFile.name} ({attachedFile.size})
                     </span>
                     <button
                       type="button"
@@ -3091,7 +3094,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       onClick={() => runDocumentScanForAttachedFile('notice', attachedFile)}
                       className="px-2 py-0.5 rounded bg-surface text-brand-teal border border-teal-200 font-bold cursor-pointer"
                     >
-                      Re-Scan
+                      {t('notes.reScan')}
                     </button>
                   </div>
                 )}
@@ -3108,13 +3111,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onClick={() => setShowPublishNoticeModal(false)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer"
                 >
-                  Cancel
+                  {t('notes.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-brand-teal hover:bg-teal-700 text-white font-semibold shadow-xs cursor-pointer"
                 >
-                  {editingCampusNotice ? 'Save Changes' : 'Publish Notice'}
+                  {editingCampusNotice ? t('notes.saveChanges') : t('notes.publishNoticeBtn')}
                 </button>
               </div>
             </form>
@@ -3131,21 +3134,21 @@ export const NotesAssignmentsScreen: React.FC = () => {
           showCloseButton={false}
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h3 id="notes-report-notice-title" className="font-bold text-sm text-text-primary">Report Notice for Review</h3>
+              <h3 id="notes-report-notice-title" className="font-bold text-sm text-text-primary">{t('notes.reportNoticeForReview')}</h3>
               <button onClick={() => setReportingCampusNotice(null)} className="text-slate-400 p-1" aria-label="Close">
                 ✕
               </button>
             </div>
             <p className="text-xs text-slate-600">
-              Reporting: <strong className="text-text-primary">{reportingCampusNotice.title}</strong>
+              {t('notes.reportingLabel')}<strong className="text-text-primary">{reportingCampusNotice.title}</strong>
             </p>
             <form onSubmit={handleReportCampusNotice} className="space-y-3 text-xs">
               <div>
-                <label className="block font-semibold text-text-primary mb-1">Reason for Report *</label>
+                <label className="block font-semibold text-text-primary mb-1">{t('notes.reasonForReport')}</label>
                 <textarea
                   rows={3}
                   required
-                  placeholder="Reason for report"
+                  placeholder={t('notes.reasonPh')}
                   value={reportReason}
                   onChange={e => setReportReason(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -3157,13 +3160,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onClick={() => setReportingCampusNotice(null)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold"
                 >
-                  Cancel
+                  {t('notes.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold"
                 >
-                  Submit Report
+                  {t('notes.submitReport')}
                 </button>
               </div>
             </form>
@@ -3215,29 +3218,29 @@ export const NotesAssignmentsScreen: React.FC = () => {
             <div className="space-y-2.5 text-xs text-slate-700">
               <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <div>
-                  <span className="text-slate-500 block text-[11px]">Salary / Stipend</span>
+                  <span className="text-slate-500 block text-[11px]">{t('jobs.salary')}</span>
                   <span className="text-brand-teal font-bold">{selectedJob.stipendOrSalary}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block text-[11px]">Application Deadline</span>
-                  <span className="text-rose-600 font-bold">{selectedJob.deadline || 'Refer to circular'}</span>
+                  <span className="text-slate-500 block text-[11px]">{t('jobs.applicationDeadline')}</span>
+                  <span className="text-rose-600 font-bold">{selectedJob.deadline || t('jobs.referCircular')}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block text-[11px]">Educational Qualification</span>
+                  <span className="text-slate-500 block text-[11px]">{t('jobs.eduQual')}</span>
                   <span className="font-semibold text-text-primary">
-                    {selectedJob.educationalQualifications || 'Diploma in Engineering (BTEB)'}
+                    {selectedJob.educationalQualifications || t('jobs.educationDefault')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block text-[11px]">Experience Required</span>
+                  <span className="text-slate-500 block text-[11px]">{t('jobs.expRequired')}</span>
                   <span className="font-semibold text-text-primary">
-                    {selectedJob.experienceRequirements || 'Freshers / 0–2 Years'}
+                    {selectedJob.experienceRequirements || t('jobs.experienceDefault')}
                   </span>
                 </div>
               </div>
 
               <div>
-                <span className="font-bold text-text-primary block mb-1">Relevant Technologies / Departments:</span>
+                <span className="font-bold text-text-primary block mb-1">{t('jobs.relevantTech')}</span>
                 <div className="flex flex-wrap gap-1.5">
                   {selectedJob.targetDepartments.map(dept => (
                     <span
@@ -3252,7 +3255,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               {selectedJob.description && (
                 <div>
-                  <span className="font-bold text-text-primary block mb-1">Job Description:</span>
+                  <span className="font-bold text-text-primary block mb-1">{t('jobs.jobDesc')}</span>
                   <p className="leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200">
                     {selectedJob.description}
                   </p>
@@ -3260,7 +3263,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
               )}
 
               <div>
-                <span className="font-bold text-text-primary block mb-1">Technical Requirements:</span>
+                <span className="font-bold text-text-primary block mb-1">{t('jobs.techReq')}</span>
                 <p className="leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200">
                   {selectedJob.requirements}
                 </p>
@@ -3270,21 +3273,21 @@ export const NotesAssignmentsScreen: React.FC = () => {
               <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-[11px] text-slate-700 space-y-1">
                 <div className="font-bold text-text-primary flex items-center gap-1.5">
                   <ExternalLink aria-hidden="true" className="w-3.5 h-3.5 text-brand-blue" />
-                  <span>External Employer Application Process</span>
+                  <span>{t('jobs.externalProcess')}</span>
                 </div>
                 <p>
-                  DiplomaMate does not collect CVs, NIDs, or submit applications on your behalf. Clicking{' '}
-                  <strong>"Apply Now on Original Site"</strong> opens the original application page linked by the poster (
+                  {t('jobs.disclosure1')}
+                  <strong>"{t('jobs.applyNow')}"</strong>{t('jobs.disclosure2a')}
                   <span className="font-mono text-[10px] text-brand-blue">
-                    {selectedJob.applyUrl || selectedJob.sourceUrl || 'no link given'}
+                    {selectedJob.applyUrl || selectedJob.sourceUrl || t('jobs.noLinkGiven')}
                   </span>
-                  ) where you can complete your official application directly. Always check the deadline and details on that original page before applying.
+                  {t('jobs.disclosure2b')}
                 </p>
               </div>
 
               <div className="text-[11px] text-slate-500 flex items-center justify-between pt-1">
                 <span>
-                  Source:{' '}
+                  {t('jobs.sourcePrefix')}
                   {selectedJob.sourceUrl ? (
                     <a
                       href={selectedJob.sourceUrl}
@@ -3292,13 +3295,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       rel="noopener noreferrer"
                       className="font-medium text-brand-blue hover:underline"
                     >
-                      {selectedJob.sourceName || 'Placement Cell'}
+                      {selectedJob.sourceName || t('jobs.placementCell')}
                     </a>
                   ) : (
-                    selectedJob.sourceName || 'Placement Cell'
+                    selectedJob.sourceName || t('jobs.placementCell')
                   )}
                 </span>
-                <span>Published: {selectedJob.publishedAt || selectedJob.postedAt}</span>
+                <span>{t('jobs.published')}{selectedJob.publishedAt || selectedJob.postedAt}</span>
               </div>
             </div>
 
@@ -3307,7 +3310,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 onClick={() => setSelectedJob(null)}
                 className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
-                Close
+                {t('notes.close')}
               </button>
               {selectedJob.mediaUrl && (
                 <button
@@ -3318,7 +3321,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-teal-50 text-brand-teal hover:bg-teal-100 border border-teal-200 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Download Circular{selectedJob.mediaName ? ` (${selectedJob.mediaName})` : ''}</span>
+                  <span>{t('jobs.downloadCircular')}{selectedJob.mediaName ? ` (${selectedJob.mediaName})` : ''}</span>
                 </button>
               )}
               {selectedJob.applyUrl ? (
@@ -3328,7 +3331,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   rel="noopener noreferrer"
                   className="px-4 py-2 text-xs font-semibold rounded-xl bg-brand-blue text-white hover:bg-blue-700 flex items-center gap-1.5 shadow-xs"
                 >
-                  <span>Apply Now on Original Site</span>
+                  <span>{t('jobs.applyNow')}</span>
                   <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
                 </a>
               ) : selectedJob.sourceUrl ? (
@@ -3338,7 +3341,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   rel="noopener noreferrer"
                   className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 flex items-center gap-1.5 shadow-xs"
                 >
-                  <span>View on Source Site</span>
+                  <span>{t('jobs.viewSource')}</span>
                   <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
                 </a>
               ) : null}
@@ -3358,11 +3361,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <div>
                 <h3 id="notes-batch-import-jobs-title" className="font-bold text-sm text-text-primary">
-                  Admin / Placement Cell Batch Job Import
+                  {t('jobs.batchTitle')}
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Import verified Diploma Engineering job listings (JSON array) with automatic deduplication.
-                  Every item must include a real <span className="font-mono">applyUrl</span> to the original circular — items without one are skipped, never published.
+                  {t('jobs.batchDesc1')}
+                  {t('jobs.batchDesc2a')}<span className="font-mono">applyUrl</span>{t('jobs.batchDesc2b')}
                 </p>
               </div>
               <button onClick={() => setShowBatchImportJobsModal(false)} className="text-slate-400 p-1" aria-label="Close">
@@ -3373,7 +3376,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
             <form onSubmit={handleBatchImportJobs} className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-text-primary mb-1">
-                  Paste JSON Array of Job Circulars *
+                  {t('jobs.batchLabel')}
                 </label>
                 <textarea
                   rows={6}
@@ -3390,13 +3393,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onClick={() => setShowBatchImportJobsModal(false)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold"
                 >
-                  Cancel
+                  {t('notes.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-text-primary text-white font-semibold"
                 >
-                  Import & Deduplicate Jobs
+                  {t('jobs.importBtn')}
                 </button>
               </div>
             </form>
@@ -3429,11 +3432,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-700 space-y-2">
               <p>
-                <span className="font-semibold">Summary:</span> {selectedNote.summary}
+                <span className="font-semibold">{t('notes.summaryLabel')}</span> {selectedNote.summary}
               </p>
               {selectedNote.headings && selectedNote.headings.length > 0 && (
                 <div>
-                  <span className="font-semibold block mb-1">Extracted Headings / Topics:</span>
+                  <span className="font-semibold block mb-1">{t('notes.extractedHeadings')}</span>
                   <div className="flex flex-wrap gap-1">
                     {selectedNote.headings.map((h, i) => (
                       <span
@@ -3449,7 +3452,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
               {selectedNote.extractedText && (
                 <div className="pt-2 border-t border-slate-200/80">
                   <span className="font-semibold block mb-1 text-brand-teal">
-                    Extracted Document Content {selectedNote.pageCount ? `(${selectedNote.pageCount} pages)` : ''}:
+                    {t('notes.extractedContent')}{selectedNote.pageCount ? `(${selectedNote.pageCount} ${t('notes.pagesLowerPlural')})` : ''}:
                   </span>
                   <div className="max-h-48 overflow-y-auto p-2.5 rounded-lg bg-surface border border-slate-200 font-mono text-[11px] whitespace-pre-line text-slate-700">
                     {selectedNote.extractedText}
@@ -3458,12 +3461,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
               )}
               <div className="text-[11px] text-slate-500 space-y-0.5">
                 <div>
-                  Uploaded by {selectedNote.uploadedBy} on {selectedNote.uploadedDate} ({selectedNote.fileType},{' '}
+                  {t('notes.uploadedByPrefix')}{selectedNote.uploadedBy}{t('notes.uploadedOn')}{selectedNote.uploadedDate} ({selectedNote.fileType},{' '}
                   {selectedNote.fileSize})
                 </div>
                 {(selectedNote.sourceUrl || selectedNote.sourceName) && (
                   <div>
-                    Source:{' '}
+                    {t('notes.sourceLabel')}
                     {selectedNote.sourceUrl ? (
                       <a
                         href={selectedNote.sourceUrl}
@@ -3502,7 +3505,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 onClick={() => setSelectedNote(null)}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
               >
-                Close
+                {t('notes.close')}
               </button>
               <button
                 onClick={() =>
@@ -3514,7 +3517,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-brand-teal text-white hover:bg-teal-700 flex items-center gap-1.5"
               >
                 <Download aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Save Offline</span>
+                <span>{t('notes.saveOffline')}</span>
               </button>
             </div>
         </Modal>
@@ -3532,9 +3535,9 @@ export const NotesAssignmentsScreen: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <div>
                 <h3 id="notes-submit-assignment-title" className="font-bold text-sm text-text-primary">
-                  Submit Assignment: {submittingAssignment.title}
+                  {t('notes.submitAssignmentTitle')}{submittingAssignment.title}
                 </h3>
-                <p className="text-xs text-slate-500">Subject: {submittingAssignment.subjectName}</p>
+                <p className="text-xs text-slate-500">{t('notes.subjectLabel')}{submittingAssignment.subjectName}</p>
               </div>
               <button
                 type="button"
@@ -3548,12 +3551,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
             <form onSubmit={handleAssignmentSubmit} className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-text-primary mb-1">
-                  Submission Notes / Google Drive or GitHub Link *
+                  {t('notes.submissionNotesLabel')}
                 </label>
                 <textarea
                   rows={3}
                   required
-                  placeholder="Paste your submission link or solution notes here..."
+                  placeholder={t('notes.submissionNotesPh')}
                   value={submissionText}
                   onChange={e => setSubmissionText(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -3562,7 +3565,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-text-primary mb-1">
-                  Attach Solution File (PDF, Image, DOCX, or ZIP - Optional)
+                  {t('notes.attachSolutionLabel')}
                 </label>
                 <input
                   type="file"
@@ -3583,14 +3586,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onClick={() => setSubmittingAssignment(null)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold"
                 >
-                  Cancel
+                  {t('notes.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingWork}
                   className="flex-1 py-2 rounded-xl bg-brand-blue hover:bg-blue-700 text-white font-semibold disabled:opacity-50"
                 >
-                  {isSubmittingWork ? 'Submitting...' : 'Confirm Submission'}
+                  {isSubmittingWork ? t('notes.submitting') : t('notes.confirmSubmission')}
                 </button>
               </div>
             </form>
@@ -3613,15 +3616,15 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     {inspectingAssignment.subjectCode}
                   </span>
                   <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                    Sem {inspectingAssignment.semester} · {inspectingAssignment.shift} · Sec{' '}
+                    {t('notes.semShort')} {inspectingAssignment.semester} · {inspectingAssignment.shift} · {t('notes.secShort')}{' '}
                     {inspectingAssignment.section}
                   </span>
                 </div>
                 <h3 id="notes-submissions-title" className="font-bold text-sm sm:text-base text-text-primary mt-1">
-                  {inspectingAssignment.title} — Student Submissions
+                  {inspectingAssignment.title}{t('notes.inspectorTitleSuffix')}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Due Date: {inspectingAssignment.dueDate} · Deduplicated by unique student record
+                  {t('notes.dueDateLabel')}{inspectingAssignment.dueDate} · {t('notes.dedupNote')}
                 </p>
               </div>
               <button
@@ -3636,18 +3639,18 @@ export const NotesAssignmentsScreen: React.FC = () => {
             {isLoadingSubmissions ? (
               <div className="p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                 <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin text-blue-600" />
-                <span>Loading verified student submissions...</span>
+                <span>{t('notes.loadingSubmissions')}</span>
               </div>
             ) : !submissionsDetail ? (
               <div className="p-6 text-center text-xs text-rose-600">
-                Could not retrieve submission details for this assignment.
+                {t('notes.noSubmissionDetails')}
               </div>
             ) : (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className="p-3 rounded-xl bg-green-50 border border-green-200">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-green-700 block">
-                      Total Submitted
+                      {t('notes.totalSubmitted')}
                     </span>
                     <span className="text-lg font-bold text-green-800 font-mono">
                       {submissionsDetail.totalSubmitted}
@@ -3656,7 +3659,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
-                      Total Not Submitted
+                      {t('notes.totalNotSubmitted')}
                     </span>
                     <span className="text-lg font-bold text-amber-800 font-mono">
                       {submissionsDetail.totalNotSubmitted !== null
@@ -3667,7 +3670,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
                   <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 block">
-                      Eligible Roster
+                      {t('notes.eligibleRoster')}
                     </span>
                     <span className="text-lg font-bold text-blue-800 font-mono">
                       {submissionsDetail.eligibleRosterCount !== null
@@ -3678,7 +3681,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-                      Total Uploads
+                      {t('notes.totalUploads')}
                     </span>
                     <span className="text-lg font-bold text-text-primary font-mono">
                       {submissionsDetail.totalAttempts}
@@ -3696,7 +3699,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Submitted Students ({submissionsDetail.submissions.length})
+                    {t('notes.submittedStudents')} ({submissionsDetail.submissions.length})
                   </button>
                   <button
                     type="button"
@@ -3707,14 +3710,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Not Submitted ({submissionsDetail.notSubmittedStudents.length})
+                    {t('notes.notSubmitted')} ({submissionsDetail.notSubmittedStudents.length})
                   </button>
                 </div>
 
                 {inspectorTab === 'submitted' ? (
                   submissionsDetail.submissions.length === 0 ? (
                     <div className="p-6 text-center text-xs text-slate-400 border border-slate-200 rounded-xl">
-                      No students have submitted this assignment yet.
+                      {t('notes.noStudentsSubmitted')}
                     </div>
                   ) : (
                     <div className="space-y-2.5 max-h-72 overflow-y-auto">
@@ -3727,13 +3730,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                             <div>
                               <span className="font-bold text-text-primary">{sub.studentName}</span>
                               <span className="text-slate-500 font-mono ml-2">
-                                Class Roll #{sub.classRoll} · Board Roll {sub.boardRoll}
+                                {t('notes.classRollHash')}{sub.classRoll} · {t('notes.boardRoll')} {sub.boardRoll}
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5">
                               {sub.attemptCount > 1 && (
                                 <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">
-                                  Attempt #{sub.attemptCount}
+                                  {t('notes.attemptPrefix')}{sub.attemptCount}
                                 </span>
                               )}
                               <span className="text-[11px] text-green-700 font-semibold">
@@ -3749,7 +3752,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                           {sub.attachmentName && (
                             <div className="flex items-center justify-between p-2 rounded-lg bg-blue-50 border border-blue-200/70">
                               <span className="font-semibold text-blue-800 truncate">
-                                Attachment: {sub.attachmentName}
+                                {t('notes.attachmentPrefix')}{sub.attachmentName}
                               </span>
                               <button
                                 type="button"
@@ -3759,7 +3762,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                                 className="px-2.5 py-1 rounded bg-surface text-blue-700 font-bold text-[11px] border border-blue-200 flex items-center gap-1 cursor-pointer"
                               >
                                 <Download aria-hidden="true" className="w-3 h-3" />
-                                <span>Download</span>
+                                <span>{t('notes.download')}</span>
                               </button>
                             </div>
                           )}
@@ -3769,18 +3772,18 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   )
                 ) : submissionsDetail.notSubmittedStudents.length === 0 ? (
                   <div className="p-6 text-center text-xs text-green-700 font-semibold border border-green-200 bg-green-50/50 rounded-xl">
-                    All eligible students in this class roster have submitted their work!
+                    {t('notes.allSubmitted')}
                   </div>
                 ) : (
                   <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-72 overflow-y-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold sticky top-0">
                         <tr>
-                          <th className="py-2 px-3">Class Roll</th>
-                          <th className="py-2 px-3">Student Name</th>
-                          <th className="py-2 px-3 font-mono">Board Roll</th>
-                          <th className="py-2 px-3 font-mono">Reg Number</th>
-                          <th className="py-2 px-3 text-right">Status</th>
+                          <th className="py-2 px-3">{t('notes.classRoll')}</th>
+                          <th className="py-2 px-3">{t('notes.studentName')}</th>
+                          <th className="py-2 px-3 font-mono">{t('notes.boardRoll')}</th>
+                          <th className="py-2 px-3 font-mono">{t('notes.regNumber')}</th>
+                          <th className="py-2 px-3 text-right">{t('notes.status')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -3794,7 +3797,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                             <td className="py-2 px-3 font-mono text-slate-500">{st.regNumber}</td>
                             <td className="py-2 px-3 text-right">
                               <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-                                Pending
+                                {t('notes.pending')}
                               </span>
                             </td>
                           </tr>
@@ -3812,7 +3815,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 onClick={() => setInspectingAssignment(null)}
                 className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer"
               >
-                Close Inspector
+                {t('notes.closeInspector')}
               </button>
             </div>
         </Modal>
@@ -3829,7 +3832,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <h3 id="notes-add-assignment-title" className="font-bold text-sm text-text-primary">
-                Post New Assignment ({isTeacher ? 'Verified Faculty' : 'Class Captain'})
+                {t('notes.postAssignmentTitle')} ({isTeacher ? t('notes.verifiedFaculty') : t('notes.roleCaptain')})
               </h3>
               <button onClick={() => setShowAddAssignmentModal(false)} className="text-slate-400 p-1" aria-label="Close">
                 ✕
@@ -3840,23 +3843,23 @@ export const NotesAssignmentsScreen: React.FC = () => {
               {isTeacher && (
                 <div className="p-3 rounded-xl bg-blue-50/50 border border-blue-200/70 space-y-2.5">
                   <span className="font-bold text-text-primary block">
-                    Target Class Cohort (Authorized Scope)
+                    {t('notes.targetCohort')}
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <SearchableCollegeSelect
                       value={targetCollege}
                       onChange={name => setTargetCollege(name)}
-                      label="Polytechnic"
+                      label={t('notes.polytechnicLabel')}
                     />
                     <SearchableDepartmentSelect
                       value={targetDepartment}
                       onChange={name => setTargetDepartment(name)}
-                      label="Department"
+                      label={t('notes.departmentLabel')}
                     />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Semester</label>
+                      <label className="block font-semibold text-slate-600 mb-1">{t('notes.semesterWord')}</label>
                       <select
                         value={targetSemester}
                         onChange={e => setTargetSemester(Number(e.target.value) as SemesterNumber)}
@@ -3864,24 +3867,24 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       >
                         {(userProfile.semestersTaught || [1, 2, 3, 4, 5, 6, 7, 8]).map(s => (
                           <option key={s} value={s}>
-                            {s}th Semester
+                            {s}{t('notes.thSemesterSuffix')}
                           </option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Shift</label>
+                      <label className="block font-semibold text-slate-600 mb-1">{t('notes.shiftWord')}</label>
                       <select
                         value={targetShift}
                         onChange={e => handleTargetShiftChange(e.target.value as Shift)}
                         className="w-full px-2 py-1.5 bg-surface border border-slate-200 rounded-lg font-bold text-text-primary"
                       >
-                        <option value="Morning">Morning</option>
-                        <option value="Day">Day</option>
+                        <option value="Morning">{t('notes.shiftMorning')}</option>
+                        <option value="Day">{t('notes.shiftDay')}</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Section</label>
+                      <label className="block font-semibold text-slate-600 mb-1">{t('notes.sectionWord')}</label>
                       <select
                         value={targetSection}
                         onChange={e => setTargetSection(e.target.value as Section)}
@@ -3889,7 +3892,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       >
                         {sectionsForShift(targetShift).map(sec => (
                           <option key={sec} value={sec}>
-                            Section {sec}
+                            {t('notes.sectionWord')} {sec}
                           </option>
                         ))}
                       </select>
@@ -3899,11 +3902,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
               )}
 
               <div>
-                <label className="block font-semibold text-text-primary mb-1">Assignment Title *</label>
+                <label className="block font-semibold text-text-primary mb-1">{t('notes.assignmentTitleLabel')}</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Lab Report 3: SQL Triggers & Normalization"
+                  placeholder={t('notes.assignmentTitlePh')}
                   value={newAsgData.title}
                   onChange={e => setNewAsgData({ ...newAsgData, title: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -3932,13 +3935,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     }));
                   }
                 }}
-                label="Assignment Subject (Code & Name)"
+                label={t('notes.assignmentSubjectLabel')}
                 required
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Due Date *</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('notes.dueDateLabel2')}</label>
                   <input
                     type="date"
                     required
@@ -3948,7 +3951,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Assigned By Teacher</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('notes.assignedByLabel')}</label>
                   <input
                     type="text"
                     value={isTeacher ? userProfile.name : newAsgData.assignedBy}
@@ -3961,20 +3964,20 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Total Marks (Optional)</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('notes.totalMarksLabel')}</label>
                   <input
                     type="text"
-                    placeholder="e.g. 20 Marks"
+                    placeholder={t('notes.totalMarksPh')}
                     value={newAsgData.marks}
                     onChange={e => setNewAsgData({ ...newAsgData, marks: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Submission Method (Optional)</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('notes.submissionMethodLabel')}</label>
                   <input
                     type="text"
-                    placeholder="e.g. Lab File / Online PDF Upload"
+                    placeholder={t('notes.submissionMethodPh')}
                     value={newAsgData.submissionMethod}
                     onChange={e => setNewAsgData({ ...newAsgData, submissionMethod: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -3984,12 +3987,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-text-primary mb-1">
-                  Description & Instructions *
+                  {t('notes.descInstrLabel')}
                 </label>
                 <textarea
                   rows={2}
                   required
-                  placeholder="Explain instructions and format requirements..."
+                  placeholder={t('notes.descInstrPh')}
                   value={newAsgData.description}
                   onChange={e => setNewAsgData({ ...newAsgData, description: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -3998,11 +4001,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-text-primary mb-1">
-                  Extracted / Numbered Questions (One per line — Editable)
+                  {t('notes.questionsLabel')}
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Type questions, one per line"
+                  placeholder={t('notes.questionsPh')}
                   value={newAsgData.questionsText}
                   onChange={e => setNewAsgData({ ...newAsgData, questionsText: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary font-mono text-[11px]"
@@ -4013,14 +4016,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <label className="font-bold text-text-primary flex items-center gap-1.5">
                     <Sparkles aria-hidden="true" className="w-3.5 h-3.5 text-brand-blue" />
-                    <span>Upload Assignment Sheet (Auto-Scans Image or PDF)</span>
+                    <span>{t('notes.uploadSheetLabel')}</span>
                   </label>
                   <div className="flex items-center gap-1 text-[10px] text-slate-600">
-                    <span>PDF Pages:</span>
+                    <span>{t('notes.pdfPagesLabel2')}</span>
                     <input
                       type="number"
                       min="1"
-                      placeholder="From"
+                      placeholder={t('notes.fromPh')}
                       value={pdfPageStart}
                       onChange={e => setPdfPageStart(e.target.value)}
                       className="w-12 px-1.5 py-0.5 bg-surface border border-slate-200 rounded text-center"
@@ -4029,7 +4032,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     <input
                       type="number"
                       min="1"
-                      placeholder="To"
+                      placeholder={t('notes.toPh')}
                       value={pdfPageEnd}
                       onChange={e => setPdfPageEnd(e.target.value)}
                       className="w-12 px-1.5 py-0.5 bg-surface border border-slate-200 rounded text-center"
@@ -4048,14 +4051,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 {isScanningDoc && (
                   <div className="p-2 rounded-lg bg-surface border border-blue-200 text-xs text-blue-800 flex items-center gap-2">
                     <RefreshCw aria-hidden="true" className="w-3.5 h-3.5 animate-spin text-brand-blue shrink-0" />
-                    <span>{scanStageText || 'Scanning assignment sheet...'}</span>
+                    <span>{scanStageText || t('notes.scanningSheet')}</span>
                   </div>
                 )}
 
                 {attachedFile && (
                   <div className="flex items-center justify-between p-2 rounded-lg bg-surface border border-teal-200 text-[11px]">
                     <span className="text-teal-800 font-semibold truncate">
-                      Original Preserved: {attachedFile.name} ({attachedFile.size})
+                      {t('notes.originalPreserved')}{attachedFile.name} ({attachedFile.size})
                     </span>
                     <button
                       type="button"
@@ -4063,7 +4066,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       onClick={() => runDocumentScanForAttachedFile('assignment', attachedFile)}
                       className="px-2 py-0.5 rounded bg-blue-50 text-brand-blue border border-blue-200 font-bold cursor-pointer"
                     >
-                      Retry Scan
+                      {t('notes.retryScan')}
                     </button>
                   </div>
                 )}
@@ -4072,15 +4075,15 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   <div className="p-2.5 rounded-lg bg-surface border border-slate-200 space-y-1 text-[11px]">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-text-primary">
-                        Extraction Confidence: {activeScanResult.confidence}
+                        {t('notes.extractionConfidence')}{activeScanResult.confidence}
                       </span>
                       <span className="font-mono text-slate-500">
-                        {activeScanResult.pageCount} {activeScanResult.pageCount === 1 ? 'page' : 'pages'}
+                        {activeScanResult.pageCount} {activeScanResult.pageCount === 1 ? t('notes.pageLowerSingular') : t('notes.pagesLowerPlural')}
                       </span>
                     </div>
                     {activeScanResult.uncertainFields.length > 0 && (
                       <p className="text-amber-700">
-                        Review recommended for: {activeScanResult.uncertainFields.join(', ')}
+                        {t('notes.reviewRecommended')}{activeScanResult.uncertainFields.join(', ')}
                       </p>
                     )}
                     {activeScanResult.warnings.map((w, idx) => (
@@ -4104,13 +4107,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onClick={() => setShowAddAssignmentModal(false)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold"
                 >
-                  Cancel
+                  {t('notes.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-brand-blue text-white font-semibold shadow-xs"
                 >
-                  Publish Assignment
+                  {t('notes.publishAssignmentBtn')}
                 </button>
               </div>
             </form>
@@ -4128,7 +4131,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <h3 id="notes-add-note-title" className="font-bold text-sm text-text-primary">
-                Upload Lecture Note or Lab Sheet ({isTeacher ? 'Verified Faculty' : 'Class Captain'})
+                {t('notes.uploadNoteTitle')} ({isTeacher ? t('notes.verifiedFaculty') : t('notes.roleCaptain')})
               </h3>
               <button onClick={() => setShowAddNoteModal(false)} className="text-slate-400 p-1" aria-label="Close">
                 ✕
@@ -4139,11 +4142,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
               {isTeacher && (
                 <div className="p-3 rounded-xl bg-teal-50/50 border border-teal-200/70 space-y-2.5">
                   <span className="font-bold text-text-primary block">
-                    Target Class Cohort (Authorized Scope)
+                    {t('notes.targetCohort')}
                   </span>
                   <div className="grid grid-cols-3 gap-2">
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Semester</label>
+                      <label className="block font-semibold text-slate-600 mb-1">{t('notes.semesterWord')}</label>
                       <select
                         value={targetSemester}
                         onChange={e => setTargetSemester(Number(e.target.value) as SemesterNumber)}
@@ -4151,24 +4154,24 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       >
                         {(userProfile.semestersTaught || [1, 2, 3, 4, 5, 6, 7, 8]).map(s => (
                           <option key={s} value={s}>
-                            {s}th Semester
+                            {s}{t('notes.thSemesterSuffix')}
                           </option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Shift</label>
+                      <label className="block font-semibold text-slate-600 mb-1">{t('notes.shiftWord')}</label>
                       <select
                         value={targetShift}
                         onChange={e => handleTargetShiftChange(e.target.value as Shift)}
                         className="w-full px-2 py-1.5 bg-surface border border-slate-200 rounded-lg font-bold text-text-primary"
                       >
-                        <option value="Morning">Morning</option>
-                        <option value="Day">Day</option>
+                        <option value="Morning">{t('notes.shiftMorning')}</option>
+                        <option value="Day">{t('notes.shiftDay')}</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Section</label>
+                      <label className="block font-semibold text-slate-600 mb-1">{t('notes.sectionWord')}</label>
                       <select
                         value={targetSection}
                         onChange={e => setTargetSection(e.target.value as Section)}
@@ -4176,7 +4179,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       >
                         {sectionsForShift(targetShift).map(sec => (
                           <option key={sec} value={sec}>
-                            Section {sec}
+                            {t('notes.sectionWord')} {sec}
                           </option>
                         ))}
                       </select>
@@ -4186,11 +4189,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
               )}
 
               <div>
-                <label className="block font-semibold text-text-primary mb-1">Resource Title *</label>
+                <label className="block font-semibold text-text-primary mb-1">{t('notes.resourceTitleLabel')}</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Chapter 4: Microprocessor Pin Diagrams & Architecture"
+                  placeholder={t('notes.resourceTitlePh')}
                   value={newNoteData.title}
                   onChange={e => setNewNoteData({ ...newNoteData, title: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -4219,16 +4222,16 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     }));
                   }
                 }}
-                label="Lecture / Lab Subject (Code & Name)"
+                label={t('notes.lectureSubjectLabel')}
                 required
               />
 
               <div>
-                <label className="block font-semibold text-text-primary mb-1">Chapter / Unit</label>
+                <label className="block font-semibold text-text-primary mb-1">{t('notes.chapterLabel')}</label>
                 <input
                   type="text"
                   required
-                  placeholder="Chapter 4"
+                  placeholder={t('notes.chapterPh')}
                   value={newNoteData.chapter}
                   onChange={e => setNewNoteData({ ...newNoteData, chapter: e.target.value })}
                   className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -4236,11 +4239,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-text-primary mb-1">Summary / Key Topics *</label>
+                <label className="block font-semibold text-text-primary mb-1">{t('notes.summaryLabel2')}</label>
                 <textarea
                   rows={2}
                   required
-                  placeholder="Brief summary of what this note or lab sheet covers..."
+                  placeholder={t('notes.summaryPh')}
                   value={newNoteData.summary}
                   onChange={e => setNewNoteData({ ...newNoteData, summary: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -4250,11 +4253,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="block font-semibold text-text-primary mb-1">
-                    Source / Reference (optional)
+                    {t('notes.sourceRefLabel')}
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. BTEB curriculum book, Theraja Vol. 1"
+                    placeholder={t('notes.sourceRefPh')}
                     value={newNoteData.sourceName}
                     onChange={e => setNewNoteData({ ...newNoteData, sourceName: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -4262,7 +4265,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 </div>
                 <div>
                   <label className="block font-semibold text-text-primary mb-1">
-                    Source Link (optional, https://...)
+                    {t('notes.sourceLinkLabel')}
                   </label>
                   <input
                     type="url"
@@ -4276,11 +4279,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-text-primary mb-1">
-                  Extracted Section Headings (Pipe "|" separated — Editable)
+                  {t('notes.headingsLabel')}
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. 1. Architecture | 2. Pin Diagram | 3. Addressing Modes"
+                  placeholder={t('notes.headingsPh')}
                   value={newNoteData.headingsText}
                   onChange={e => setNewNoteData({ ...newNoteData, headingsText: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -4289,11 +4292,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-text-primary mb-1">
-                  Extracted Searchable Text (Auto-populated from PDF / Image / Video Keyframes)
+                  {t('notes.extractedTextLabel2')}
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Upload a file to extract text"
+                  placeholder={t('notes.extractedTextPh')}
                   value={newNoteData.extractedText}
                   onChange={e => setNewNoteData({ ...newNoteData, extractedText: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary font-mono text-[11px]"
@@ -4304,14 +4307,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <label className="font-bold text-text-primary flex items-center gap-1.5">
                     <Sparkles aria-hidden="true" className="w-3.5 h-3.5 text-brand-teal" />
-                    <span>File (PDF, Image, Slides, or Video — Auto-Extracts Text) *</span>
+                    <span>{t('notes.fileLabel')}</span>
                   </label>
                   <div className="flex items-center gap-1 text-[10px] text-slate-600">
-                    <span>PDF Pages:</span>
+                    <span>{t('notes.pdfPagesLabel2')}</span>
                     <input
                       type="number"
                       min="1"
-                      placeholder="From"
+                      placeholder={t('notes.fromPh')}
                       value={pdfPageStart}
                       onChange={e => setPdfPageStart(e.target.value)}
                       className="w-12 px-1.5 py-0.5 bg-surface border border-slate-200 rounded text-center"
@@ -4320,7 +4323,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                     <input
                       type="number"
                       min="1"
-                      placeholder="To"
+                      placeholder={t('notes.toPh')}
                       value={pdfPageEnd}
                       onChange={e => setPdfPageEnd(e.target.value)}
                       className="w-12 px-1.5 py-0.5 bg-surface border border-slate-200 rounded text-center"
@@ -4339,14 +4342,14 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 {isScanningDoc && (
                   <div className="p-2 rounded-lg bg-surface border border-teal-200 text-xs text-teal-800 flex items-center gap-2">
                     <RefreshCw aria-hidden="true" className="w-3.5 h-3.5 animate-spin text-brand-teal shrink-0" />
-                    <span>{scanStageText || 'Processing study material...'}</span>
+                    <span>{scanStageText || t('notes.processingMaterial')}</span>
                   </div>
                 )}
 
                 {attachedFile && (
                   <div className="flex items-center justify-between p-2 rounded-lg bg-surface border border-teal-200 text-[11px]">
                     <span className="text-teal-800 font-semibold truncate">
-                      Original Preserved: {attachedFile.name} ({attachedFile.size})
+                      {t('notes.originalPreserved')}{attachedFile.name} ({attachedFile.size})
                     </span>
                     <button
                       type="button"
@@ -4354,7 +4357,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                       onClick={() => runDocumentScanForAttachedFile('note', attachedFile)}
                       className="px-2 py-0.5 rounded bg-teal-50 text-brand-teal border border-teal-200 font-bold cursor-pointer"
                     >
-                      Retry Scan
+                      {t('notes.retryScan')}
                     </button>
                   </div>
                 )}
@@ -4363,10 +4366,10 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   <div className="p-2.5 rounded-lg bg-surface border border-slate-200 space-y-1 text-[11px]">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-text-primary">
-                        Extraction Confidence: {activeScanResult.confidence}
+                        {t('notes.extractionConfidence')}{activeScanResult.confidence}
                       </span>
                       <span className="font-mono text-slate-500">
-                        {activeScanResult.pageCount} {activeScanResult.pageCount === 1 ? 'page/frame' : 'pages/frames'}
+                        {activeScanResult.pageCount} {activeScanResult.pageCount === 1 ? t('notes.pageFrameSingular') : t('notes.pagesFramesPlural')}
                       </span>
                     </div>
                     {activeScanResult.videoData && (
@@ -4395,13 +4398,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onClick={() => setShowAddNoteModal(false)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold"
                 >
-                  Cancel
+                  {t('notes.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-brand-teal text-white font-semibold shadow-xs"
                 >
-                  Upload Resource
+                  {t('notes.uploadResourceBtn')}
                 </button>
               </div>
             </form>
@@ -4418,7 +4421,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
           showCloseButton={false}
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h3 id="notes-add-job-title" className="font-bold text-sm text-text-primary">Post Diploma Job Circular / Internship</h3>
+              <h3 id="notes-add-job-title" className="font-bold text-sm text-text-primary">{t('jobs.postTitle')}</h3>
               <button onClick={() => setShowAddJobModal(false)} className="text-slate-400 p-1" aria-label="Close">
                 ✕
               </button>
@@ -4426,11 +4429,11 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
             <form onSubmit={handleCreateJob} className="space-y-3 text-xs">
               <div>
-                <label className="block font-semibold text-text-primary mb-1">Job / Internship Title *</label>
+                <label className="block font-semibold text-text-primary mb-1">{t('jobs.titleLabel')}</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Sub-Assistant Engineer (Network & Fiber Operations)"
+                  placeholder={t('jobs.titlePh')}
                   value={newJobData.title}
                   onChange={e => setNewJobData({ ...newJobData, title: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -4439,22 +4442,22 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Company / Employer *</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('jobs.companyLabel')}</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Summit Communications Ltd."
+                    placeholder={t('jobs.companyPh')}
                     value={newJobData.company}
                     onChange={e => setNewJobData({ ...newJobData, company: e.target.value })}
                     className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Job Location *</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('jobs.locationLabel')}</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Tejgaon, Dhaka"
+                    placeholder={t('jobs.locationPh')}
                     value={newJobData.location}
                     onChange={e => setNewJobData({ ...newJobData, location: e.target.value })}
                     className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -4464,31 +4467,31 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Employment Type</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('jobs.empTypeLabel')}</label>
                   <select
                     value={newJobData.type}
                     onChange={e => setNewJobData({ ...newJobData, type: e.target.value as any })}
                     className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   >
-                    <option value="Full-Time">Full-Time</option>
-                    <option value="Internship">Internship</option>
-                    <option value="Apprenticeship">Apprenticeship</option>
-                    <option value="Part-Time">Part-Time</option>
-                    <option value="Contract">Contract</option>
+                    <option value="Full-Time">{t('jobs.typeFullTime')}</option>
+                    <option value="Internship">{t('jobs.typeInternship')}</option>
+                    <option value="Apprenticeship">{t('jobs.typeApprenticeship')}</option>
+                    <option value="Part-Time">{t('jobs.typePartTime')}</option>
+                    <option value="Contract">{t('jobs.typeContract')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Salary / Stipend</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('jobs.salaryLabel')}</label>
                   <input
                     type="text"
-                    placeholder="e.g. BDT 22,000 / mo"
+                    placeholder={t('jobs.salaryPh')}
                     value={newJobData.stipendOrSalary}
                     onChange={e => setNewJobData({ ...newJobData, stipendOrSalary: e.target.value })}
                     className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Deadline *</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('jobs.deadlineLabel2')}</label>
                   <input
                     type="date"
                     required
@@ -4501,7 +4504,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Educational Qualification</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('jobs.eduQualLabel')}</label>
                   <input
                     type="text"
                     value={newJobData.educationalQualifications}
@@ -4512,7 +4515,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-text-primary mb-1">Experience Requirement</label>
+                  <label className="block font-semibold text-text-primary mb-1">{t('jobs.expReqLabel')}</label>
                   <input
                     type="text"
                     value={newJobData.experienceRequirements}
@@ -4526,12 +4529,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-text-primary mb-1">
-                  Job Description & Technical Requirements *
+                  {t('jobs.descReqLabel')}
                 </label>
                 <textarea
                   rows={2}
                   required
-                  placeholder="Job description"
+                  placeholder={t('jobs.descPh')}
                   value={newJobData.requirements}
                   onChange={e =>
                     setNewJobData({
@@ -4546,7 +4549,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-text-primary mb-1">
-                  Original External Application URL (https://...) *
+                  {t('jobs.applyUrlLabel')}
                 </label>
                 <input
                   type="url"
@@ -4560,7 +4563,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
 
               <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
                 <label className="block font-semibold text-text-primary">
-                  Optional Job Circular PDF / Image (Auto-Scans Title, Employer, Salary & Deadline)
+                  {t('jobs.circularFileLabel')}
                 </label>
                 <input
                   type="file"
@@ -4571,12 +4574,12 @@ export const NotesAssignmentsScreen: React.FC = () => {
                 {isScanningDoc && (
                   <p className="text-[11px] text-blue-700 flex items-center gap-1">
                     <RefreshCw aria-hidden="true" className="w-3 h-3 animate-spin" />
-                    <span>{scanStageText || 'Scanning job circular...'}</span>
+                    <span>{scanStageText || t('jobs.scanningCircular')}</span>
                   </p>
                 )}
                 {attachedFile && (
                   <p className="text-teal-700 text-[11px] font-semibold">
-                    Attached: {attachedFile.name} ({attachedFile.size})
+                    {t('notes.attachedPrefix')}{attachedFile.name} ({attachedFile.size})
                   </p>
                 )}
               </div>
@@ -4587,13 +4590,13 @@ export const NotesAssignmentsScreen: React.FC = () => {
                   onClick={() => setShowAddJobModal(false)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold"
                 >
-                  Cancel
+                  {t('notes.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-text-primary text-white font-semibold shadow-xs"
                 >
-                  Publish Job Circular
+                  {t('jobs.publishBtn')}
                 </button>
               </div>
             </form>

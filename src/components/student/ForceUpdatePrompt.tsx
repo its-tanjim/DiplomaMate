@@ -6,6 +6,7 @@ import { evaluateVersionControl } from '../../services/appConfigService';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../../config/appVersion';
 import { fetchLatestRelease } from '../../services/appUpdateService';
 import { nativeService } from '../../services/nativeService';
+import { useLanguage } from '../../context/LanguageContext';
 
 // Mandatory full-screen update prompt. Shown only on native Android when
 // the server's version control says this build is below minVersionCode
@@ -17,6 +18,7 @@ import { nativeService } from '../../services/nativeService';
 export const ForceUpdatePrompt: React.FC<{
   versionControl: AppVersionControl | null;
 }> = ({ versionControl }) => {
+  const { t } = useLanguage();
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
 
   const result = evaluateVersionControl(versionControl);
@@ -62,15 +64,15 @@ export const ForceUpdatePrompt: React.FC<{
         </div>
         <div>
           <h2 id="force-update-title" className="text-lg font-bold text-text-primary">
-            Update required to continue
+            {t('update.forceTitle')}
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed mt-1.5">
-            This version of DiplomaMate (v{APP_VERSION_NAME} · build {APP_VERSION_CODE}) is no
-            longer supported. Please update to{' '}
+            {t('update.forceBodyA')}v{APP_VERSION_NAME} · build {APP_VERSION_CODE}
+            {t('update.forceBodyB')}{' '}
             {result.latestVersionName
               ? `v${result.latestVersionName} (build ${result.latestVersionCode})`
               : `build ${result.latestVersionCode}`}{' '}
-            to keep using the app.
+            {t('update.forceBodyC')}
           </p>
         </div>
         <button
@@ -79,10 +81,10 @@ export const ForceUpdatePrompt: React.FC<{
           className="w-full py-3 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
         >
           <Download aria-hidden="true" className="w-4 h-4" />
-          <span>Download Update</span>
+          <span>{t('update.download')}</span>
         </button>
         <p className="text-[11px] text-slate-400">
-          The download opens in your browser — install the APK once to update.
+          {t('update.downloadNote')}
         </p>
       </div>
     </div>

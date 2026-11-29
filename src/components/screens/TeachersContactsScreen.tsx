@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { 
   Contact2, 
   Phone, 
@@ -40,6 +41,7 @@ export const TeachersContactsScreen: React.FC = () => {
     showToast 
   } = useApp();
 
+  const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState('All');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -168,7 +170,7 @@ export const TeachersContactsScreen: React.FC = () => {
     setAddFormError(null);
 
     if (!newTeacher.name.trim() || !newTeacher.phone.trim()) {
-      setAddFormError('Teacher full name and phone number are required.');
+      setAddFormError(t('teachers.namePhoneRequired'));
       return;
     }
 
@@ -176,7 +178,7 @@ export const TeachersContactsScreen: React.FC = () => {
     const bdPhoneRegex = /^(?:\+?8801|01)[3-9]\d{8}$/;
     const cleanPhone = newTeacher.phone.replace(/[\s-]/g, '');
     if (!bdPhoneRegex.test(cleanPhone)) {
-      setAddFormError('Please enter a valid Bangladesh mobile number (e.g. 01712345678 or +8801819334455).');
+      setAddFormError(t('teachers.invalidPhone'));
       return;
     }
 
@@ -225,7 +227,7 @@ export const TeachersContactsScreen: React.FC = () => {
     if (!contactToArchive) return;
     const finalReason = archiveReason === 'Other' ? customArchiveReason.trim() : archiveReason;
     if (!finalReason) {
-      showToast('⚠️ Please specify a reason for archiving.');
+      showToast(t('teachers.archiveReasonToast'));
       return;
     }
 
@@ -254,7 +256,7 @@ export const TeachersContactsScreen: React.FC = () => {
                 <Contact2 aria-hidden="true" className="w-4 h-4" />
               </div>
               <h1 className="ios-large-title text-base sm:text-lg font-bold text-text-primary">
-                Teachers' Contacts
+                {t('teachers.title')}
               </h1>
             </div>
           </div>
@@ -270,7 +272,7 @@ export const TeachersContactsScreen: React.FC = () => {
               className="bg-brand-teal hover:bg-teal-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors self-start sm:self-auto cursor-pointer"
             >
               <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Add Teacher</span>
+              <span>{t('teachers.addTeacher')}</span>
             </button>
           ) : isCaptain ? (
             <button
@@ -294,7 +296,7 @@ export const TeachersContactsScreen: React.FC = () => {
               className="bg-brand-teal hover:bg-teal-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors self-start sm:self-auto cursor-pointer"
             >
               <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Add Teacher (CR Scope)</span>
+              <span>{t('teachers.addTeacherCr')}</span>
             </button>
           ) : isTeacher ? (
             <button
@@ -302,11 +304,11 @@ export const TeachersContactsScreen: React.FC = () => {
               className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors self-start sm:self-auto cursor-pointer"
             >
               <UserCheck aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Edit My Profile & Contact</span>
+              <span>{t('teachers.editMyProfile')}</span>
             </button>
           ) : (
             <div className="bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-medium px-2.5 py-1 rounded-lg self-start sm:self-auto">
-              Student Mode: Read-Only Faculty Directory
+              {t('teachers.studentMode')}
             </div>
           )}
         </div>
@@ -316,7 +318,7 @@ export const TeachersContactsScreen: React.FC = () => {
           <Search aria-hidden="true" className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Search teachers..."
+            placeholder={t('teachers.searchPlaceholder')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-text-primary placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-teal"
@@ -328,7 +330,7 @@ export const TeachersContactsScreen: React.FC = () => {
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-sm font-bold text-text-primary">
-            Faculty Directory ({filteredTeachers.length})
+            {t('teachers.facultyDirectory')} ({filteredTeachers.length})
           </h2>
         </div>
 
@@ -336,10 +338,10 @@ export const TeachersContactsScreen: React.FC = () => {
           <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
             <Contact2 aria-hidden="true" className="w-10 h-10 text-slate-300 mx-auto mb-2" />
             <h3 className="text-sm font-bold text-text-primary">
-              {teachers.length === 0 ? 'No teacher contacts yet' : 'No teachers found'}
+              {teachers.length === 0 ? t('teachers.noContacts') : t('teachers.noTeachersFound')}
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              {teachers.length === 0 ? 'Teacher contacts will appear here when available.' : 'Try another search term or filter.'}
+              {teachers.length === 0 ? t('teachers.noContactsHint') : t('teachers.noTeachersHint')}
             </p>
           </div>
         ) : (
@@ -365,7 +367,7 @@ export const TeachersContactsScreen: React.FC = () => {
                         </h3>
                         {canTeacherManage && (
                           <span className="bg-blue-50 text-blue-700 text-[10px] font-bold px-1.5 py-0.5 rounded border border-blue-200">
-                            My Profile
+                            {t('teachers.myProfile')}
                           </span>
                         )}
                       </div>
@@ -373,7 +375,7 @@ export const TeachersContactsScreen: React.FC = () => {
                         {tch.designation}
                       </div>
                       <div className="text-xs text-slate-600 mt-0.5">
-                        <span className="font-medium text-slate-700">Course:</span> {tch.subject}
+                        <span className="font-medium text-slate-700">{t('teachers.course')}</span> {tch.subject}
                       </div>
                       {tch.department && (
                         <div className="text-[11px] text-slate-500 mt-0.5">
@@ -391,15 +393,15 @@ export const TeachersContactsScreen: React.FC = () => {
                       className="px-3 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 border border-green-200/80 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Phone aria-hidden="true" className="w-3.5 h-3.5" />
-                      <span>Call</span>
+                      <span>{t('teachers.call')}</span>
                     </a>
                     <a
                       href={`sms:${cleanPhone}`}
                       className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue border border-blue-200/80 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                      title="Send SMS"
+                      title={t('teachers.sendSms')}
                     >
                       <MessageSquare aria-hidden="true" className="w-3.5 h-3.5" />
-                      <span>SMS</span>
+                      <span>{t('teachers.sms')}</span>
                     </a>
 
                     {/* Class Captain Removal Action (scoped to their cohort) */}
@@ -408,7 +410,7 @@ export const TeachersContactsScreen: React.FC = () => {
                         onClick={() => setContactToArchive(tch)}
                         className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs transition-colors cursor-pointer"
                         aria-label="Archive contact"
-                        title="Archive contact (Class Captain permission)"
+                        title={t('teachers.archiveCrTitle')}
                       >
                         <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
@@ -419,9 +421,9 @@ export const TeachersContactsScreen: React.FC = () => {
                       <button
                         onClick={() => setActiveScreen('teacher_setup')}
                         className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer"
-                        title="Edit profile"
+                        title={t('teachers.editProfileTitle')}
                       >
-                        Edit
+                        {t('common.edit')}
                       </button>
                     )}
 
@@ -431,15 +433,15 @@ export const TeachersContactsScreen: React.FC = () => {
                         <button
                           onClick={() => openEditContactModal(tch)}
                           className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer"
-                          title="Edit contact (Admin)"
+                          title={t('teachers.editContactAdmin')}
                         >
-                          Edit
+                          {t('common.edit')}
                         </button>
                         <button
                           onClick={() => setContactToArchive(tch)}
                           className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs transition-colors cursor-pointer"
                           aria-label="Archive contact"
-                          title="Archive contact (Admin)"
+                          title={t('teachers.archiveAdminTitle')}
                         >
                           <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                         </button>
@@ -488,8 +490,8 @@ export const TeachersContactsScreen: React.FC = () => {
                   <Contact2 aria-hidden="true" className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 id="contacts-contact-title" className="font-bold text-text-primary text-base">{editingContact ? 'Edit Teacher Contact' : 'Add Teacher Contact'}</h3>
-                  <p className="text-[10px] text-slate-500">{isAdmin ? 'Full admin access — any college & department' : 'Scoped to your Class Captain authority'}</p>
+                  <h3 id="contacts-contact-title" className="font-bold text-text-primary text-base">{editingContact ? t('teachers.editContactTitle') : t('teachers.addContactTitle')}</h3>
+                  <p className="text-[10px] text-slate-500">{isAdmin ? t('teachers.adminScope') : t('teachers.crScope')}</p>
                 </div>
               </div>
               <button 
@@ -509,12 +511,12 @@ export const TeachersContactsScreen: React.FC = () => {
             <form onSubmit={handleAddSubmit} className="space-y-3 mt-3">
               <div>
                 <label className="block text-xs font-semibold text-text-primary mb-1">
-                  Teacher's Full Name <span className="text-rose-500">*</span>
+                  {t('teachers.nameLabel')} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Engr. Md. Rafiqul Islam"
+                  placeholder={t('teachers.namePlaceholder')}
                   value={newTeacher.name}
                   onChange={(e) => setNewTeacher({ ...newTeacher, name: e.target.value })}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -525,7 +527,7 @@ export const TeachersContactsScreen: React.FC = () => {
               <SearchableCollegeSelect
                 value={newTeacher.collegeName}
                 onChange={(name) => setNewTeacher({ ...newTeacher, collegeName: name })}
-                label={isAdmin ? 'College' : 'College (Auto-set to your institution)'}
+                label={isAdmin ? t('teachers.collegeAdmin') : t('teachers.collegeCr')}
                 required
               />
 
@@ -533,46 +535,46 @@ export const TeachersContactsScreen: React.FC = () => {
               <SearchableDepartmentSelect
                 value={newTeacher.department}
                 onChange={(name) => setNewTeacher({ ...newTeacher, department: name })}
-                label="Department / Technology"
+                label={t('common.department')}
                 required
               />
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">Designation</label>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">{t('teachers.designation')}</label>
                   <select
                     value={newTeacher.designation}
                     onChange={(e) => setNewTeacher({ ...newTeacher, designation: e.target.value })}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   >
-                    <option value="Chief Instructor & Dept Head">Chief Instructor & Dept Head</option>
-                    <option value="Senior Instructor">Senior Instructor</option>
-                    <option value="Junior Instructor">Junior Instructor</option>
-                    <option value="Workshop Super">Workshop Super</option>
-                    <option value="Craft Instructor">Craft Instructor</option>
-                    <option value="Guest Lecturer">Guest Lecturer</option>
+                    <option value="Chief Instructor & Dept Head">{t('teachers.desigChief')}</option>
+                    <option value="Senior Instructor">{t('teachers.desigSenior')}</option>
+                    <option value="Junior Instructor">{t('teachers.desigJunior')}</option>
+                    <option value="Workshop Super">{t('teachers.desigWorkshop')}</option>
+                    <option value="Craft Instructor">{t('teachers.desigCraft')}</option>
+                    <option value="Guest Lecturer">{t('teachers.desigGuest')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">Regulation</label>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">{t('teachers.regulation')}</label>
                   <select
                     value={newTeacher.regulation}
                     onChange={(e) => setNewTeacher({ ...newTeacher, regulation: e.target.value as CatalogRegulation })}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   >
-                    <option value="2022">Probidhan 2022</option>
-                    <option value="2016">Probidhan 2016</option>
+                    <option value="2022">{t('teachers.reg2022')}</option>
+                    <option value="2016">{t('teachers.reg2016')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">Semester</label>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">{t('teachers.semester')}</label>
                   <select
                     value={newTeacher.semester}
                     onChange={(e) => setNewTeacher({ ...newTeacher, semester: Number(e.target.value) as SemesterNumber })}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   >
                     {[1, 2, 3, 4, 5, 6, 7, 8].map(s => (
-                      <option key={s} value={s}>Sem {s}</option>
+                      <option key={s} value={s}>{t('teachers.sem')} {s}</option>
                     ))}
                   </select>
                 </div>
@@ -592,14 +594,14 @@ export const TeachersContactsScreen: React.FC = () => {
                       setNewTeacher({ ...newTeacher, subject: '' });
                     }
                   }}
-                  label="Primary Course (Central Catalog Suggestion)"
+                  label={t('teachers.primaryCourse')}
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-text-primary mb-1">
-                    Phone Number <span className="text-rose-500">*</span>
+                    {t('teachers.phoneLabel')} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -611,7 +613,7 @@ export const TeachersContactsScreen: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">Office Email</label>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">{t('teachers.emailLabel')}</label>
                   <input
                     type="email"
                     placeholder="teacher@dpi.gov.bd"
@@ -624,20 +626,20 @@ export const TeachersContactsScreen: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">Office / Lab Room</label>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">{t('teachers.roomLabel')}</label>
                   <input
                     type="text"
-                    placeholder="Room 304, Bldg 2"
+                    placeholder={t('teachers.roomPlaceholder')}
                     value={newTeacher.room}
                     onChange={(e) => setNewTeacher({ ...newTeacher, room: e.target.value })}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">Consulting Hours</label>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">{t('teachers.hoursLabel')}</label>
                   <input
                     type="text"
-                    placeholder="Sun & Tue: 10am-12pm"
+                    placeholder={t('teachers.hoursPlaceholder')}
                     value={newTeacher.consultingHours}
                     onChange={(e) => setNewTeacher({ ...newTeacher, consultingHours: e.target.value })}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -651,13 +653,13 @@ export const TeachersContactsScreen: React.FC = () => {
                   onClick={closeContactModal}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-brand-teal text-white text-xs font-semibold hover:bg-teal-700 shadow-xs cursor-pointer"
                 >
-                  {editingContact ? 'Save Changes' : 'Save Contact'}
+                  {editingContact ? t('teachers.saveChanges') : t('teachers.saveContact')}
                 </button>
               </div>
             </form>
@@ -674,32 +676,32 @@ export const TeachersContactsScreen: React.FC = () => {
         >
             <div className="flex items-center gap-2 pb-3 border-b border-slate-100 text-rose-600">
               <AlertTriangle aria-hidden="true" className="w-5 h-5 shrink-0" />
-              <h3 id="contacts-archive-title" className="font-bold text-text-primary text-sm">Archive Teacher Contact?</h3>
+              <h3 id="contacts-archive-title" className="font-bold text-text-primary text-sm">{t('teachers.archiveTitle')}</h3>
             </div>
 
             <div className="mt-3 space-y-2 text-xs text-slate-600">
               <p>
-                Are you sure you want to remove <strong>{contactToArchive.name}</strong> from the student contact directory?
+                {t('teachers.archiveConfirm1')} <strong>{contactToArchive.name}</strong> {t('teachers.archiveConfirm2')}
               </p>
 
               <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px] text-amber-900">
-                <strong>Important:</strong> This performs a soft-deletion for directory cleanup. The teacher's actual account and institutional login privileges will <em>NOT</em> be deleted.
+                <strong>{t('teachers.archiveImportant')}</strong> {t('teachers.archiveNote1')} <em>{t('teachers.archiveNoteNot')}</em> {t('teachers.archiveNote2')}
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold text-text-primary mb-1">
-                  Reason for Removal <span className="text-rose-500">*</span>
+                  {t('teachers.reasonLabel')} <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={archiveReason}
                   onChange={(e) => setArchiveReason(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                 >
-                  <option value="Faculty reassignment / transfer">Faculty reassignment / transfer</option>
-                  <option value="Retired / Left institution">Retired / Left institution</option>
-                  <option value="On higher study / training leave">On higher study / training leave</option>
-                  <option value="Duplicate or outdated record">Duplicate or outdated record</option>
-                  <option value="Other">Other reason...</option>
+                  <option value="Faculty reassignment / transfer">{t('teachers.reasonTransfer')}</option>
+                  <option value="Retired / Left institution">{t('teachers.reasonRetired')}</option>
+                  <option value="On higher study / training leave">{t('teachers.reasonStudyLeave')}</option>
+                  <option value="Duplicate or outdated record">{t('teachers.reasonDuplicate')}</option>
+                  <option value="Other">{t('teachers.reasonOther')}</option>
                 </select>
               </div>
 
@@ -708,7 +710,7 @@ export const TeachersContactsScreen: React.FC = () => {
                   <input
                     type="text"
                     required
-                    placeholder="Specify the reason..."
+                    placeholder={t('teachers.otherReasonPlaceholder')}
                     value={customArchiveReason}
                     onChange={(e) => setCustomArchiveReason(e.target.value)}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -723,7 +725,7 @@ export const TeachersContactsScreen: React.FC = () => {
                 onClick={() => setContactToArchive(null)}
                 className="flex-1 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -731,7 +733,7 @@ export const TeachersContactsScreen: React.FC = () => {
                 disabled={isArchiving}
                 className="flex-1 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs disabled:opacity-50 cursor-pointer"
               >
-                {isArchiving ? 'Archiving...' : 'Confirm Archive'}
+                {isArchiving ? t('teachers.archiving') : t('teachers.confirmArchive')}
               </button>
             </div>
         </Modal>

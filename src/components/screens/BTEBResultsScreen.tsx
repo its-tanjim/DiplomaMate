@@ -3,6 +3,7 @@ import { nativeService } from '../../services/nativeService';
 import { LiquidFillLoader } from '../LiquidFillLoader';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import {
   ArrowLeft,
   Search,
@@ -107,6 +108,7 @@ function buildResultZoneUrl(roll?: string): string {
 
 export const BTEBResultsScreen: React.FC = () => {
   const { userProfile, accountType, isServerVerifiedAdmin, setActiveScreen, showToast } = useApp();
+  const { t } = useLanguage();
   const canAccessAdminImport = accountType === 'system_admin' && isServerVerifiedAdmin;
 
   // View state: 'search' or 'statement' (Native results page)
@@ -183,7 +185,7 @@ export const BTEBResultsScreen: React.FC = () => {
       await nativeService.openExternalUrl(OFFICIAL_BTEB_RESULTS_URL);
     } catch (error) {
       console.error('Failed to open official BTEB result portal:', error);
-      showToast('Could not open the official BTEB Result Portal.');
+      showToast(t('results.toastOpenOfficialFailed'));
     }
   };
 
@@ -195,7 +197,7 @@ export const BTEBResultsScreen: React.FC = () => {
       await nativeService.openExternalUrl(buildResultZoneUrl(zoneRollInput));
     } catch (error) {
       console.error('Failed to open BTEB Results Zone:', error);
-      showToast('Could not open BTEB Results Zone.');
+      showToast(t('results.toastOpenZoneFailed'));
     }
   };
 
@@ -215,10 +217,10 @@ export const BTEBResultsScreen: React.FC = () => {
         document.execCommand('copy');
         document.body.removeChild(ta);
       }
-      showToast(`${label} copied — paste it into the portal form.`);
+      showToast(`${label} ${t('results.copiedSuffix')}`);
     } catch (error) {
       console.error('Failed to copy text:', error);
-      showToast(`Could not copy ${label}. Please type it manually.`);
+      showToast(`${t('results.copyFailedPrefix')} ${label}${t('results.copyFailedSuffix')}`);
     }
   };
 
@@ -283,17 +285,17 @@ export const BTEBResultsScreen: React.FC = () => {
 
         const message =
           failure === 'timeout'
-            ? 'The result lookup request timed out.'
+            ? t('results.lookupTimeout')
             : failure === 'network'
-              ? 'Could not connect to DiplomaMate’s result service.'
-              : 'The result service returned an unreadable response.';
+              ? t('results.lookupNoConnect')
+              : t('results.lookupUnreadable');
         throw new ResultLookupRequestError(message, failure);
       } finally {
         window.clearTimeout(timeoutId);
       }
     }
 
-    throw new ResultLookupRequestError('Could not connect to DiplomaMate’s result service.', 'network');
+    throw new ResultLookupRequestError(t('results.lookupNoConnect'), 'network');
   };
 
   // Fetch batches
@@ -371,7 +373,7 @@ export const BTEBResultsScreen: React.FC = () => {
 
     if (!targetRoll || !/^\d{4,8}$/.test(targetRoll)) {
       setSearchStatus('error');
-      setErrorMessage('Please enter a valid BTEB Board Roll Number (4 to 8 numeric digits).');
+      setErrorMessage(t('results.errInvalidRoll'));
       return;
     }
 
@@ -390,7 +392,7 @@ export const BTEBResultsScreen: React.FC = () => {
 
       if (res.status === 429 || data?.rateLimited) {
         setSearchStatus('rate_limited');
-        setErrorMessage(data?.error || 'The result lookup service is temporarily limiting requests. Please retry shortly.');
+        setErrorMessage(data?.error || t('results.rateLimitedFallback'));
         return;
       }
 
@@ -411,7 +413,7 @@ export const BTEBResultsScreen: React.FC = () => {
       if (data?.timeout) {
         setSearchStatus('timeout');
         setErrorMessage(
-          data.error || 'The result lookup timed out after 15 seconds. This does not mean the student has no result; please try again.'
+          data.error || t('results.timeout15')
         );
         return;
       }
@@ -420,23 +422,23 @@ export const BTEBResultsScreen: React.FC = () => {
         console.error(`BTEB result API returned HTTP ${res.status}:`, data?.error || 'No error details returned.');
         if (res.status >= 500) {
           setSearchStatus('service_unavailable');
-          setErrorMessage(data?.error || 'DiplomaMate’s result service is temporarily unavailable. Please try again later.');
+          setErrorMessage(data?.error || t('results.serviceUnavailable'));
         } else {
           setSearchStatus('error');
-          setErrorMessage(data?.error || `The result service returned HTTP ${res.status}. Please check the request and try again.`);
+          setErrorMessage(data?.error || `${t('results.httpErrorPrefix')} ${res.status}${t('results.httpErrorSuffix')}`);
         }
         return;
       }
 
       if (!data) {
         setSearchStatus('error');
-        setErrorMessage('The result service returned an unreadable response. Please try again later.');
+        setErrorMessage(t('results.lookupUnreadableLater'));
         return;
       }
 
       if (data.externalUnavailable) {
         setSearchStatus('service_unavailable');
-        setErrorMessage(data.error || 'The result service is temporarily unavailable. This does not mean the student has no result.');
+        setErrorMessage(data.error || t('results.serviceUnavailableNoResult'));
         return;
       }
 
@@ -456,17 +458,17 @@ export const BTEBResultsScreen: React.FC = () => {
       setViewMode('statement');
       setSelectedSemesterTab('all');
       setSearchStatus('idle');
-      showToast(`Results loaded for Board Roll ${targetRoll}`);
+      showToast(`${t('results.loadedPrefix')} ${targetRoll} ${t('results.loadedSuffix')}`);
     } catch (err) {
       const failure = err instanceof ResultLookupRequestError ? err.failure : 'request';
-      const reason = err instanceof Error ? err.message : 'Unknown result lookup error.';
+      const reason = err instanceof Error ? err.message : t('results.unknownLookupError');
       console.error('BTEB Result lookup request failed:', reason);
       if (failure === 'timeout') {
         setSearchStatus('timeout');
-        setErrorMessage('The result lookup timed out after 15 seconds, including one retry. This does not mean the student has no result; please try again.');
+        setErrorMessage(t('results.timeoutRetry'));
       } else if (failure === 'network') {
         setSearchStatus('network_error');
-        setErrorMessage('Could not connect to DiplomaMate’s result service after one retry. Check your internet connection, backend URL, and CORS settings.');
+        setErrorMessage(t('results.networkRetry'));
       } else {
         setSearchStatus('error');
         setErrorMessage(reason);
@@ -480,7 +482,7 @@ export const BTEBResultsScreen: React.FC = () => {
     if (e) e.preventDefault();
     setGroupError('');
     if (!groupRollInput.trim()) {
-      setGroupError('Please enter comma-separated Board Roll numbers or a valid roll range (e.g., 750101-750120).');
+      setGroupError(t('results.groupErrEmpty'));
       return;
     }
 
@@ -499,13 +501,13 @@ export const BTEBResultsScreen: React.FC = () => {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setGroupError(data.error || 'Group result query failed.');
+        setGroupError(data.error || t('results.groupQueryFailed'));
       } else {
         setGroupResultData(data);
         setExpandedGroupRoll(null);
       }
     } catch {
-      setGroupError('Network error while performing group result analysis.');
+      setGroupError(t('results.groupNetworkError'));
     } finally {
       setIsSearchingGroup(false);
     }
@@ -523,8 +525,8 @@ export const BTEBResultsScreen: React.FC = () => {
     setGroupRegulation('all');
     showToast(
       combined.length
-        ? 'Loaded your own board roll into Group Search — add other rolls manually'
-        : 'No imported gazette rolls available — enter rolls manually'
+        ? t('results.toastRosterLoaded')
+        : t('results.toastNoRoster')
     );
   };
 
@@ -534,10 +536,10 @@ export const BTEBResultsScreen: React.FC = () => {
   };
 
   const formatOrdinal = (num: number) => {
-    if (num === 1) return '1st';
-    if (num === 2) return '2nd';
-    if (num === 3) return '3rd';
-    return `${num}th`;
+    if (num === 1) return t('semester.ordinal1st');
+    if (num === 2) return t('semester.ordinal2nd');
+    if (num === 3) return t('semester.ordinal3rd');
+    return `${num}${t('semester.ordinalTh')}`;
   };
 
   const getGpaBadge = (gpa: number | null | undefined) => {
@@ -547,16 +549,16 @@ export const BTEBResultsScreen: React.FC = () => {
 
   const getGpaScaleComment = (gpa: number | null | undefined) => {
     if (gpa === null || gpa === undefined) return '';
-    if (gpa >= 4.0) return 'A+ (Outstanding)';
-    if (gpa >= 3.75) return 'A (Excellent)';
-    if (gpa >= 3.5) return 'A- (Very Good)';
-    if (gpa >= 3.25) return 'B+ (Good)';
-    if (gpa >= 3.0) return 'B (Above Average)';
-    if (gpa >= 2.75) return 'B- (Average)';
-    if (gpa >= 2.5) return 'C+ (Satisfactory)';
-    if (gpa >= 2.25) return 'C (Pass)';
-    if (gpa >= 2.0) return 'D (Minimum Pass)';
-    return 'F (Fail)';
+    if (gpa >= 4.0) return t('results.gpaAplus');
+    if (gpa >= 3.75) return t('results.gpaA');
+    if (gpa >= 3.5) return t('results.gpaAminus');
+    if (gpa >= 3.25) return t('results.gpaBplus');
+    if (gpa >= 3.0) return t('results.gpaB');
+    if (gpa >= 2.75) return t('results.gpaBminus');
+    if (gpa >= 2.5) return t('results.gpaCplus');
+    if (gpa >= 2.25) return t('results.gpaC');
+    if (gpa >= 2.0) return t('results.gpaD');
+    return t('results.gpaF');
   };
 
   // Filtered semester results for active statement
@@ -584,16 +586,16 @@ export const BTEBResultsScreen: React.FC = () => {
               type="button"
               onClick={() => setViewMode('search')}
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center font-bold text-xs gap-1.5 cursor-pointer"
-              title="Return to Result Search"
+              title={t('results.returnToSearchTitle')}
             >
               <ArrowLeft aria-hidden="true" className="w-4 h-4" />
-              <span>Back to Search</span>
+              <span>{t('results.backToSearch')}</span>
             </button>
 
             <div className="h-5 w-px bg-slate-200 hidden sm:block" />
 
             <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
-              Viewing Official Result for Roll <strong className="font-mono text-text-primary">{activeStatement.rollNumber}</strong>
+              {t('results.viewingFor')} <strong className="font-mono text-text-primary">{activeStatement.rollNumber}</strong>
             </span>
           </div>
 
@@ -602,10 +604,10 @@ export const BTEBResultsScreen: React.FC = () => {
               type="button"
               onClick={handlePrintOrSavePdf}
               className="allow-print px-3.5 py-2 rounded-xl bg-brand-blue hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
-              title="Print result sheet or save as PDF"
+              title={t('results.printTitle')}
             >
               <Printer aria-hidden="true" className="w-4 h-4" />
-              <span>Print / Save as PDF</span>
+              <span>{t('results.printPdf')}</span>
             </button>
 
             <button
@@ -616,7 +618,7 @@ export const BTEBResultsScreen: React.FC = () => {
               }}
               className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
             >
-              Search Another Roll
+              {t('results.searchAnotherRoll')}
             </button>
           </div>
         </div>
@@ -630,17 +632,17 @@ export const BTEBResultsScreen: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/30 text-[11px] font-bold">
                     <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5 text-teal-300" />
-                    Gazette Result Statement (admin-imported)
+                    {t('results.gazetteStatement')}
                   </span>
                   <span className="text-[11px] text-blue-200 font-mono">
-                    {activeStatement.regulation} Probidhan
+                    {activeStatement.regulation} {t('results.probidhan')}
                   </span>
                 </div>
                 <h1 className="ios-large-title text-xl sm:text-2xl font-black tracking-tight text-white">
-                  Bangladesh Technical Education Board
+                  {t('results.boardName')}
                 </h1>
                 <p className="text-xs sm:text-sm text-blue-200 font-medium">
-                  {activeStatement.curriculumName} · Academic Progression Sheet
+                  {activeStatement.curriculumName} · {t('results.academicProgression')}
                 </p>
               </div>
 
@@ -650,29 +652,29 @@ export const BTEBResultsScreen: React.FC = () => {
                   <div className="inline-flex flex-col sm:items-end bg-green-500/20 border border-green-400/40 px-3.5 py-2 rounded-2xl">
                     <span className="text-[10px] font-extrabold uppercase text-green-300 tracking-wider flex items-center gap-1">
                       <Award aria-hidden="true" className="w-3.5 h-3.5" />
-                      Diploma Completed
+                      {t('results.diplomaCompleted')}
                     </span>
                     <span className="text-xl font-black font-mono text-green-200">
-                      CGPA {activeStatement.overallCgpa?.toFixed(2) || 'PASS'}
+                      CGPA {activeStatement.overallCgpa?.toFixed(2) || t('results.passUpper')}
                     </span>
                   </div>
                 ) : isReferredPending ? (
                   <div className="inline-flex flex-col sm:items-end bg-amber-500/20 border border-amber-400/40 px-3.5 py-2 rounded-2xl">
                     <span className="text-[10px] font-extrabold uppercase text-amber-300 tracking-wider flex items-center gap-1">
                       <AlertTriangle aria-hidden="true" className="w-3.5 h-3.5" />
-                      Referred Pending
+                      {t('results.referredPending')}
                     </span>
                     <span className="text-sm font-extrabold text-amber-200 font-mono">
-                      {activeStatement.currentFailedSubjects.length} Subject{activeStatement.currentFailedSubjects.length !== 1 ? 's' : ''} to Clear
+                      {activeStatement.currentFailedSubjects.length} {activeStatement.currentFailedSubjects.length === 1 ? t('results.subjectToClearSingular') : t('results.subjectsToClearPlural')}
                     </span>
                   </div>
                 ) : (
                   <div className="inline-flex flex-col sm:items-end bg-blue-500/20 border border-blue-400/40 px-3.5 py-2 rounded-2xl">
                     <span className="text-[10px] font-extrabold uppercase text-blue-300 tracking-wider">
-                      Academic Progress
+                      {t('results.academicProgress')}
                     </span>
                     <span className="text-sm font-extrabold text-blue-100 font-mono">
-                      {activeStatement.completedSemestersCount} Semesters Cleared
+                      {activeStatement.completedSemestersCount} {t('results.semestersCleared')}
                     </span>
                   </div>
                 )}
@@ -685,7 +687,7 @@ export const BTEBResultsScreen: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <div className="p-3 bg-surface rounded-xl border border-slate-200/80 shadow-2xs">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  BTEB Board Roll
+                  {t('results.boardRollHeading')}
                 </span>
                 <span className="text-base sm:text-lg font-black font-mono text-text-primary tracking-tight tabular-nums block mt-0.5">
                   {activeStatement.rollNumber}
@@ -694,25 +696,25 @@ export const BTEBResultsScreen: React.FC = () => {
 
               <div className="p-3 bg-surface rounded-xl border border-slate-200/80 shadow-2xs">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Curriculum & Reg
+                  {t('results.curriculumReg')}
                 </span>
                 <span className="font-bold text-text-primary text-xs sm:text-sm block mt-0.5 truncate" title={activeStatement.curriculumName}>
                   {activeStatement.curriculumName}
                 </span>
                 <span className="text-[11px] text-slate-500 font-mono">
-                  {activeStatement.regulation} Probidhan
+                  {activeStatement.regulation} {t('results.probidhan')}
                 </span>
               </div>
 
               <div className="p-3 bg-surface rounded-xl border border-slate-200/80 shadow-2xs col-span-2">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Polytechnic Institute
+                  {t('results.instituteHeading')}
                 </span>
                 <span className="font-bold text-text-primary text-xs sm:text-sm block mt-0.5">
                   {activeStatement.institute.name}
                 </span>
                 <span className="text-[11px] text-slate-500 font-mono">
-                  Code: {activeStatement.institute.code} {activeStatement.institute.district ? `· District: ${activeStatement.institute.district}` : ''}
+                  {t('results.codeLabel')} {activeStatement.institute.code} {activeStatement.institute.district ? `${t('results.districtLabel')} ${activeStatement.institute.district}` : ''}
                 </span>
               </div>
             </div>
@@ -734,10 +736,10 @@ export const BTEBResultsScreen: React.FC = () => {
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-bold uppercase tracking-wider text-text-primary flex items-center gap-1.5">
                 <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-brand-blue" />
-                <span>1st through 8th Semester Progression Strip</span>
+                <span>{t('results.progressionStrip')}</span>
               </h2>
               <span className="text-[11px] text-slate-500 font-medium">
-                {activeStatement.semesterResults.length} Published Semester{activeStatement.semesterResults.length !== 1 ? 's' : ''}
+                {activeStatement.semesterResults.length} {activeStatement.semesterResults.length === 1 ? t('results.publishedSemesterSingular') : t('results.publishedSemesterPlural')}
               </span>
             </div>
 
@@ -774,15 +776,15 @@ export const BTEBResultsScreen: React.FC = () => {
                     </span>
                     {isPassed ? (
                       <span className="text-xs font-black font-mono text-green-700 block mt-0.5 tabular-nums">
-                        {semRec?.gpa ? semRec.gpa.toFixed(2) : 'PASS'}
+                        {semRec?.gpa ? semRec.gpa.toFixed(2) : t('results.passUpper')}
                       </span>
                     ) : isReferred ? (
                       <span className="text-[10px] font-bold text-amber-800 block mt-0.5">
-                        REF ({activeRefCount || '!'})
+                        {t('results.refUpper')} ({activeRefCount || '!'})
                       </span>
                     ) : isWithheld ? (
                       <span className="text-[10px] font-bold text-rose-800 block mt-0.5">
-                        WH
+                        {t('results.whShort')}
                       </span>
                     ) : (
                       <span className="text-[10px] font-mono block mt-0.5 text-slate-300">
@@ -797,14 +799,14 @@ export const BTEBResultsScreen: React.FC = () => {
             {selectedSemesterTab !== 'all' && (
               <div className="flex items-center justify-between text-xs pt-1">
                 <span className="text-slate-500">
-                  Filtered to: <strong>{formatOrdinal(selectedSemesterTab)} Semester</strong>
+                  {t('results.filteredTo')} <strong>{formatOrdinal(selectedSemesterTab)} {t('results.semesterWord')}</strong>
                 </span>
                 <button
                   type="button"
                   onClick={() => setSelectedSemesterTab('all')}
                   className="text-brand-blue font-bold hover:underline"
                 >
-                  Show All Semesters
+                  {t('results.showAllSemesters')}
                 </button>
               </div>
             )}
@@ -817,10 +819,10 @@ export const BTEBResultsScreen: React.FC = () => {
                 <AlertTriangle aria-hidden="true" className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <div>
                   <h3 className="text-xs sm:text-sm font-bold text-amber-950">
-                    Action Required: {activeStatement.currentFailedSubjects.length} Referred Subject(s) Currently Uncleared
+                    {t('results.actionRequired')} {activeStatement.currentFailedSubjects.length} {activeStatement.currentFailedSubjects.length === 1 ? t('results.referredUnclearedSingular') : t('results.referredUnclearedPlural')}
                   </h3>
                   <p className="text-xs text-amber-800/90 mt-0.5">
-                    According to BTEB examination regulations, a student must clear all referred theoretical (T) and practical (P) components in the upcoming examination to receive their official final GPA.
+                    {t('results.referredNote')}
                   </p>
                 </div>
               </div>
@@ -841,12 +843,12 @@ export const BTEBResultsScreen: React.FC = () => {
                         </span>
                       </div>
                       <span className="text-[10px] text-slate-500 mt-0.5 block">
-                        Origin: {formatOrdinal(sub.originSemester)} Semester
+                        {t('results.originLabel')} {formatOrdinal(sub.originSemester)} {t('results.semesterWord')}
                       </span>
                     </div>
 
                     <span className="px-2 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 font-mono font-bold text-[10px] shrink-0">
-                      Failed: {sub.type === 'T' ? 'Theory (T)' : sub.type === 'P' ? 'Practical (P)' : sub.type === 'T,P' ? 'Theory & Practical (T,P)' : sub.type}
+                      {t('results.failedPrefix')} {sub.type === 'T' ? t('results.theoryT') : sub.type === 'P' ? t('results.practicalP') : sub.type === 'T,P' ? t('results.theoryPractical') : sub.type}
                     </span>
                   </div>
                 ))}
@@ -858,12 +860,12 @@ export const BTEBResultsScreen: React.FC = () => {
           <div className="p-4 sm:p-6 space-y-4">
             <h2 className="text-xs font-bold uppercase tracking-wider text-text-primary flex items-center gap-1.5">
               <GraduationCap aria-hidden="true" className="w-4 h-4 text-brand-blue" />
-              <span>Official Semester-Wise Examination Results</span>
+              <span>{t('results.semesterWiseResults')}</span>
             </h2>
 
             {displayedSemesterItems.length === 0 ? (
               <div className="p-8 text-center text-slate-400 text-xs">
-                No examination records match this semester filter.
+                {t('results.noRecordsFilter')}
               </div>
             ) : (
               <div className="space-y-4">
@@ -890,14 +892,14 @@ export const BTEBResultsScreen: React.FC = () => {
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
                             <span className="px-2 py-0.5 rounded-md bg-text-primary text-white text-[11px] font-bold uppercase font-mono">
-                              {formatOrdinal(semItem.semester)} Semester
+                              {formatOrdinal(semItem.semester)} {t('results.semesterWord')}
                             </span>
                             <span className="text-xs font-semibold text-slate-600">
-                              {activeStatement.regulation} Probidhan
+                              {activeStatement.regulation} {t('results.probidhan')}
                             </span>
                           </div>
                           <h3 className="text-sm font-bold text-text-primary mt-1">
-                            {formatOrdinal(semItem.semester)} Semester Examination Result
+                            {formatOrdinal(semItem.semester)} {t('results.semesterExamResult')}
                           </h3>
                         </div>
 
@@ -907,10 +909,10 @@ export const BTEBResultsScreen: React.FC = () => {
                               <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-green-600" />
                               <div>
                                 <span className="text-[10px] font-bold uppercase text-green-700 block">
-                                  Semester GPA
+                                  {t('results.semesterGpaLabel')}
                                 </span>
                                 <span className="text-base font-black font-mono text-green-800 tabular-nums">
-                                  {semItem.gpa !== null && semItem.gpa !== undefined ? semItem.gpa.toFixed(2) : 'PASS'}
+                                  {semItem.gpa !== null && semItem.gpa !== undefined ? semItem.gpa.toFixed(2) : t('results.passUpper')}
                                 </span>
                               </div>
                             </div>
@@ -919,10 +921,10 @@ export const BTEBResultsScreen: React.FC = () => {
                               <AlertTriangle aria-hidden="true" className="w-4 h-4 text-amber-600" />
                               <div>
                                 <span className="text-[10px] font-bold uppercase text-amber-700 block">
-                                  Result Status
+                                  {t('results.resultStatus')}
                                 </span>
                                 <span className="text-xs font-extrabold text-amber-900 font-mono">
-                                  REFERRED ({activeSemFailedCount} Subj)
+                                  {t('results.referredLabel')} ({activeSemFailedCount} {t('results.subjShort')})
                                 </span>
                               </div>
                             </div>
@@ -948,7 +950,7 @@ export const BTEBResultsScreen: React.FC = () => {
                         {isPass && semItem.gpa !== null && (
                           <div className="flex items-center justify-between p-2.5 rounded-xl bg-green-50/50 border border-green-200/60">
                             <span className="font-semibold text-green-950">
-                              Status: Clear Pass across all prescribed curriculum subjects
+                              {t('results.clearPass')}
                             </span>
                             <span className="font-bold text-green-800 bg-surface px-2 py-0.5 rounded border border-green-200 text-[11px]">
                               {getGpaScaleComment(semItem.gpa)}
@@ -960,7 +962,7 @@ export const BTEBResultsScreen: React.FC = () => {
                         {semItem.failedSubjects.length > 0 && (
                           <div className="space-y-1.5">
                             <span className="font-bold text-amber-950 text-[11px] uppercase tracking-wider block">
-                              Referred & Cleared Subject Breakdown:
+                              {t('results.referredBreakdown')}
                             </span>
                             <div className="divide-y divide-amber-100 border border-amber-200 rounded-xl overflow-hidden bg-amber-50/30">
                               {semItem.failedSubjects.map((fs, idx) => (
@@ -984,11 +986,11 @@ export const BTEBResultsScreen: React.FC = () => {
                                   </div>
                                   {fs.passed ? (
                                     <span className="px-2 py-0.5 rounded bg-green-100 text-green-800 border border-green-200 font-mono font-bold text-[10px] self-start sm:self-center">
-                                      Cleared in Subsequent Exam ({fs.type === 'T' ? 'Theory' : fs.type === 'P' ? 'Practical' : fs.type})
+                                      {fs.type === 'T' ? t('results.clearedTheory') : fs.type === 'P' ? t('results.clearedPractical') : `${t('results.clearedOther')} (${fs.type})`}
                                     </span>
                                   ) : (
                                     <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 font-mono font-bold text-[10px] self-start sm:self-center">
-                                      Failed: {fs.type === 'T' ? 'Theory (T)' : fs.type === 'P' ? 'Practical (P)' : fs.type}
+                                      {t('results.failedPrefix')} {fs.type === 'T' ? t('results.theoryT') : fs.type === 'P' ? t('results.practicalP') : fs.type}
                                     </span>
                                   )}
                                 </div>
@@ -1000,7 +1002,7 @@ export const BTEBResultsScreen: React.FC = () => {
                         {/* Publications & Gazette Provenance */}
                         <div className="pt-2 border-t border-slate-100 space-y-1">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                            Official BTEB Publication Gazette Reference:
+                            {t('results.gazetteRef')}
                           </span>
                           <div className="space-y-1">
                             {semItem.publications.map((pub, pIdx) => (
@@ -1009,15 +1011,15 @@ export const BTEBResultsScreen: React.FC = () => {
                                 className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px] text-slate-600"
                               >
                                 <span className="font-mono text-slate-700">
-                                  📄 {pub.fileName || 'Official Result Book PDF'}
+                                  📄 {pub.fileName || t('results.officialResultBook')}
                                 </span>
                                 <div className="flex items-center gap-2 text-slate-500">
                                   <span>
-                                    Published: {pub.date ? new Date(pub.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Official Gazette'}
+                                    {t('results.publishedLabel')} {pub.date ? new Date(pub.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : t('results.officialGazette')}
                                   </span>
                                   {pub.republished && (
                                     <span className="px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
-                                      Republished
+                                      {t('results.republished')}
                                     </span>
                                   )}
                                 </div>
@@ -1039,15 +1041,15 @@ export const BTEBResultsScreen: React.FC = () => {
               <div className="flex items-center gap-1.5">
                 <ShieldCheck aria-hidden="true" className="w-4 h-4 text-green-600" />
                 <span className="font-bold text-text-primary">
-                  Data Source: {activeStatement.dataSourceLabel}
+                  {t('results.dataSourceLabel')} {activeStatement.dataSourceLabel}
                 </span>
               </div>
               <span className="text-[11px] font-mono text-slate-400">
-                Retrieved: {new Date(activeStatement.retrievedAt).toLocaleString('en-GB')}
+                {t('results.retrievedLabel')} {new Date(activeStatement.retrievedAt).toLocaleString('en-GB')}
               </span>
             </div>
             <p className="text-[11px] leading-relaxed text-slate-500">
-              This result transcript is retrieved and formatted for academic tracking within DiplomaMate. The signed paper gazette and official transcript issued by the Bangladesh Technical Education Board (BTEB) and your polytechnic registrar remain the official legal authority.
+              {t('results.disclaimer')}
             </p>
           </div>
         </div>
@@ -1060,7 +1062,7 @@ export const BTEBResultsScreen: React.FC = () => {
             className="px-4 py-2.5 rounded-xl border border-slate-200 bg-surface hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft aria-hidden="true" className="w-4 h-4" />
-            <span>Search Another Roll</span>
+            <span>{t('results.searchAnotherRoll')}</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -1069,7 +1071,7 @@ export const BTEBResultsScreen: React.FC = () => {
               onClick={() => setActiveScreen('semester')}
               className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs transition-colors cursor-pointer"
             >
-              Open CGPA Calculator
+              {t('results.openCgpa')}
             </button>
 
             <button
@@ -1078,7 +1080,7 @@ export const BTEBResultsScreen: React.FC = () => {
               className="allow-print px-4 py-2.5 rounded-xl bg-brand-blue hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <Printer aria-hidden="true" className="w-4 h-4" />
-              <span>Print / Save as PDF</span>
+              <span>{t('results.printPdf')}</span>
             </button>
           </div>
         </div>
@@ -1102,13 +1104,13 @@ export const BTEBResultsScreen: React.FC = () => {
                 setViewMode('search');
               }}
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center font-bold text-xs gap-1.5 cursor-pointer"
-              title="Return to Result Search"
+              title={t('results.returnToSearchTitle')}
             >
               <ArrowLeft aria-hidden="true" className="w-4 h-4" />
-              <span>Back to Search</span>
+              <span>{t('results.backToSearch')}</span>
             </button>
             <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
-              Live result, shown inside DiplomaMate
+              {t('results.liveInside')}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -1116,10 +1118,10 @@ export const BTEBResultsScreen: React.FC = () => {
               type="button"
               onClick={openOfficialBteb}
               className="px-3 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
-              title="Open BTEB's official result portal instead"
+              title={t('results.openOfficialTitle')}
             >
               <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Open Official BTEB</span>
+              <span>{t('results.openOfficialBteb')}</span>
             </button>
             <button
               type="button"
@@ -1127,7 +1129,7 @@ export const BTEBResultsScreen: React.FC = () => {
               className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Open in Browser</span>
+              <span>{t('results.openInBrowser')}</span>
             </button>
           </div>
         </div>
@@ -1140,7 +1142,7 @@ export const BTEBResultsScreen: React.FC = () => {
               BTEB RESULT ZONE
             </span>
             <span className="text-[11px] font-semibold text-teal-800">
-              Result source: btebresultszone.com
+              {t('results.resultSource')} btebresultszone.com
             </span>
           </div>
         </div>
@@ -1155,7 +1157,7 @@ export const BTEBResultsScreen: React.FC = () => {
         >
           <div>
             <label className="block text-xs font-bold text-text-primary mb-1.5">
-              BTEB Board Roll Number *
+              {t('results.boardRollNumberLabel')}
             </label>
             <div className="flex gap-2">
               <div className="relative flex-1">
@@ -1164,7 +1166,7 @@ export const BTEBResultsScreen: React.FC = () => {
                   type="text"
                   required
                   inputMode="numeric"
-                  placeholder="Enter Board Roll (e.g. 750102)"
+                  placeholder={t('results.rollPlaceholderZone')}
                   value={zoneRollInput}
                   onChange={(e) => setZoneRollInput(e.target.value)}
                   className="dm-field w-full pl-10 pr-4 py-2.5 text-sm font-mono text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
@@ -1175,11 +1177,11 @@ export const BTEBResultsScreen: React.FC = () => {
                 className="dm-primary-action px-4 py-2.5 text-sm font-bold shadow-sm flex items-center justify-center gap-2 cursor-pointer shrink-0"
               >
                 <Search aria-hidden="true" className="w-4 h-4" />
-                <span>View Result</span>
+                <span>{t('results.viewResult')}</span>
               </button>
             </div>
             <p className="text-[11px] text-slate-400 mt-1">
-              Enter your roll above and the Diploma in Engineering result will appear below, inside the app.
+              {t('results.zoneRollHelp')}
               {userProfile.boardRoll && zoneRollInput !== userProfile.boardRoll && (
                 <>
                   {' '}
@@ -1188,7 +1190,7 @@ export const BTEBResultsScreen: React.FC = () => {
                     onClick={() => setZoneRollInput(userProfile.boardRoll || '')}
                     className="font-semibold text-brand-blue hover:underline cursor-pointer"
                   >
-                    Use my roll ({userProfile.boardRoll})
+                    {t('results.useMyRoll')} ({userProfile.boardRoll})
                   </button>
                 </>
               )}
@@ -1200,7 +1202,7 @@ export const BTEBResultsScreen: React.FC = () => {
         <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-surface shadow-xs">
           {isZoneFrameLoading && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface p-6 text-center">
-              <LiquidFillLoader size={44} label="Loading result from BTEB Result Zone..." />
+              <LiquidFillLoader size={44} label={t('results.loadingZone')} />
             </div>
           )}
           <iframe
@@ -1214,7 +1216,7 @@ export const BTEBResultsScreen: React.FC = () => {
         </div>
         <div className="space-y-2">
           <p className="text-[11px] text-slate-500 text-center">
-            Result source: <strong className="text-slate-700">BTEB Result Zone</strong> (btebresultszone.com) · Diploma in Engineering filter applied · If the result does not load here, use one of the buttons below.
+            {t('results.resultSource')} <strong className="text-slate-700">BTEB Result Zone</strong> {t('results.zoneSourceRest')}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
@@ -1223,7 +1225,7 @@ export const BTEBResultsScreen: React.FC = () => {
               className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Check on Official BTEB instead</span>
+              <span>{t('results.checkOfficialInstead')}</span>
             </button>
             <button
               type="button"
@@ -1231,7 +1233,7 @@ export const BTEBResultsScreen: React.FC = () => {
               className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Open Result Zone in Browser</span>
+              <span>{t('results.openZoneBrowser')}</span>
             </button>
           </div>
         </div>
@@ -1244,10 +1246,10 @@ export const BTEBResultsScreen: React.FC = () => {
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 shadow-xs space-y-1.5" role="alert">
           <p className="text-xs font-bold text-amber-950 flex items-start gap-2">
             <AlertTriangle aria-hidden="true" className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <span>Diploma in Engineering result only — if this page shows HSC / BMT, SSC (Vocational) or any other exam, it is NOT your result.</span>
+            <span>{t('results.diplomaOnlyWarning')}</span>
           </p>
           <p className="text-xs text-amber-900/90 leading-relaxed">
-            This page was opened with the Diploma in Engineering filter, but DiplomaMate cannot see inside it to double-check — please look at the exam name at the top of the result below. If it is not Diploma in Engineering, use “Open Official BTEB” above and check on BTEB&apos;s own portal.
+            {t('results.diplomaOnlyNote')}
           </p>
           <p className="text-xs text-amber-900/90 leading-relaxed" lang="bn">
             শুধু Diploma in Engineering এর ফলাফল দেখুন — নিচে HSC / BMT বা SSC দেখালে সেটা আপনার ফলাফল নয়।
@@ -1258,7 +1260,7 @@ export const BTEBResultsScreen: React.FC = () => {
         {zoneFallbackRoll && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-xs space-y-2.5">
             <p className="text-xs text-amber-900 leading-relaxed">
-              DiplomaMate&apos;s gazette did not have a record for Board Roll <strong className="font-mono">{zoneFallbackRoll}</strong>, so the live result from <strong>BTEB Result Zone</strong> is shown here instead — still inside the app.
+              {t('results.gazetteMissStart')} <strong className="font-mono">{zoneFallbackRoll}</strong>{t('results.gazetteMissMid')} <strong>BTEB Result Zone</strong> {t('results.gazetteMissEnd')}
             </p>
             <p className="text-xs text-amber-900 leading-relaxed" lang="bn">
               এই রোলের ফলাফল DiplomaMate-এর গেজেটে পাওয়া যায়নি, তাই BTEB Result Zone থেকে দেখানো হচ্ছে।
@@ -1269,7 +1271,7 @@ export const BTEBResultsScreen: React.FC = () => {
               className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-sm font-bold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               <ShieldCheck aria-hidden="true" className="w-4 h-4" />
-              <span>Not here either? Check Official BTEB Result →</span>
+              <span>{t('results.notHereEither')}</span>
             </button>
           </div>
         )}
@@ -1290,13 +1292,13 @@ export const BTEBResultsScreen: React.FC = () => {
               type="button"
               onClick={() => setViewMode('search')}
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center font-bold text-xs gap-1.5 cursor-pointer"
-              title="Return to Result Search"
+              title={t('results.returnToSearchTitle')}
             >
               <ArrowLeft aria-hidden="true" className="w-4 h-4" />
-              <span>Back to Search</span>
+              <span>{t('results.backToSearch')}</span>
             </button>
             <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
-              Official result, shown inside DiplomaMate
+              {t('results.officialInside')}
             </span>
           </div>
           <button
@@ -1305,7 +1307,7 @@ export const BTEBResultsScreen: React.FC = () => {
             className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>Open in Browser</span>
+            <span>{t('results.openInBrowser')}</span>
           </button>
         </div>
 
@@ -1317,7 +1319,7 @@ export const BTEBResultsScreen: React.FC = () => {
               BTEB OFFICIAL
             </span>
             <span className="text-[11px] font-semibold text-blue-900">
-              Result source: Bangladesh Technical Education Board — result.bteb.gov.bd
+              {t('results.resultSource')} {t('results.boardName')} — result.bteb.gov.bd
             </span>
           </div>
         </div>
@@ -1326,38 +1328,38 @@ export const BTEBResultsScreen: React.FC = () => {
         <div className="dm-card p-4 sm:p-5 space-y-2.5">
           {(userProfile.boardRoll || userProfile.regNumber) && (
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-600 space-y-2">
-              <span className="font-bold text-slate-700 block">Your saved details (copy, then paste into the portal):</span>
+              <span className="font-bold text-slate-700 block">{t('results.savedDetails')}</span>
               {userProfile.boardRoll && (
                 <p className="flex flex-wrap items-center justify-between gap-2">
-                  <span>Board Roll: <strong className="font-mono text-text-primary">{userProfile.boardRoll}</strong></span>
+                  <span>{t('results.boardRollColon')} <strong className="font-mono text-text-primary">{userProfile.boardRoll}</strong></span>
                   <button
                     type="button"
-                    onClick={() => copyTextToClipboard(userProfile.boardRoll || '', 'Board Roll')}
+                    onClick={() => copyTextToClipboard(userProfile.boardRoll || '', t('results.boardRollLabel'))}
                     className="px-2.5 py-1.5 rounded-lg bg-surface border border-slate-200 hover:border-blue-400 text-brand-blue font-bold text-[11px] cursor-pointer"
                   >
-                    Copy roll
+                    {t('results.copyRoll')}
                   </button>
                 </p>
               )}
               {userProfile.regNumber && (
                 <p className="flex flex-wrap items-center justify-between gap-2">
-                  <span>Registration No: <strong className="font-mono text-text-primary">{userProfile.regNumber}</strong></span>
+                  <span>{t('results.regNoColon')} <strong className="font-mono text-text-primary">{userProfile.regNumber}</strong></span>
                   <button
                     type="button"
-                    onClick={() => copyTextToClipboard(userProfile.regNumber || '', 'Registration Number')}
+                    onClick={() => copyTextToClipboard(userProfile.regNumber || '', t('results.regNumberLabel'))}
                     className="px-2.5 py-1.5 rounded-lg bg-surface border border-slate-200 hover:border-blue-400 text-brand-blue font-bold text-[11px] cursor-pointer"
                   >
-                    Copy reg. no.
+                    {t('results.copyRegNo')}
                   </button>
                 </p>
               )}
               {userProfile.boardRoll && userProfile.regNumber && (
                 <button
                   type="button"
-                  onClick={() => copyTextToClipboard(`Roll: ${userProfile.boardRoll}, Reg: ${userProfile.regNumber}`, 'Roll and registration number')}
+                  onClick={() => copyTextToClipboard(`Roll: ${userProfile.boardRoll}, Reg: ${userProfile.regNumber}`, t('results.rollAndRegLabel'))}
                   className="px-3 py-2 rounded-xl bg-brand-blue hover:bg-blue-700 text-white font-bold text-[11px] shadow-xs cursor-pointer"
                 >
-                  Copy both
+                  {t('results.copyBoth')}
                 </button>
               )}
             </div>
@@ -1368,7 +1370,7 @@ export const BTEBResultsScreen: React.FC = () => {
         <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-surface shadow-xs">
           {isOfficialFrameLoading && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface p-6 text-center">
-              <LiquidFillLoader size={44} label="Loading the official BTEB result portal..." />
+              <LiquidFillLoader size={44} label={t('results.loadingOfficial')} />
             </div>
           )}
           <iframe
@@ -1380,7 +1382,7 @@ export const BTEBResultsScreen: React.FC = () => {
           />
         </div>
         <p className="text-[11px] text-slate-500 text-center">
-          Result source: <strong className="text-slate-700">Bangladesh Technical Education Board (Official)</strong> (result.bteb.gov.bd) · If the portal does not load here, use “Open in Browser” above.
+          {t('results.resultSource')} <strong className="text-slate-700">{t('results.boardNameOfficial')}</strong> {t('results.officialSourceRest')}
         </p>
       </div>
     );
@@ -1407,11 +1409,11 @@ export const BTEBResultsScreen: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <span className="inline-flex items-center gap-1 bg-teal-500/20 text-teal-300 border border-teal-400/30 text-[11px] font-semibold px-2.5 py-0.5 rounded-md">
                   <Award aria-hidden="true" className="w-3.5 h-3.5 text-teal-300" />
-                  BTEB Examination Hub
+                  {t('results.examHub')}
                 </span>
               </div>
               <h1 className="ios-large-title text-lg sm:text-xl font-bold tracking-tight text-white">
-                BTEB Examination Results
+                {t('results.examResultsTitle')}
               </h1>
             </div>
           </div>
@@ -1419,10 +1421,10 @@ export const BTEBResultsScreen: React.FC = () => {
           <div className="flex items-center justify-between sm:flex-col sm:items-end gap-2 border-t sm:border-t-0 border-blue-800/60 pt-2.5 sm:pt-0">
             <div className="text-left sm:text-right">
               <span className="text-[10px] uppercase tracking-wider text-blue-300 block font-semibold">
-                Indexed Datasets
+                {t('results.indexedDatasets')}
               </span>
               <span className="text-xs font-bold font-mono text-teal-300">
-                {batches.length} Batch{batches.length !== 1 ? 'es' : ''} · {totalRecordsInDb} Verified Rolls
+                {batches.length} {batches.length === 1 ? t('results.batchSingular') : t('results.batchPlural')} · {totalRecordsInDb} {t('results.verifiedRolls')}
               </span>
             </div>
             {canAccessAdminImport && (
@@ -1431,7 +1433,7 @@ export const BTEBResultsScreen: React.FC = () => {
                 className="text-[11px] font-semibold bg-surface/10 hover:bg-surface/20 text-white px-3 py-1.5 rounded-xl border border-white/15 transition-colors flex items-center gap-1.5 cursor-pointer"
               >
                 <Database aria-hidden="true" className="w-3.5 h-3.5 text-teal-300" />
-                <span>Admin Result Import</span>
+                <span>{t('results.adminImport')}</span>
               </button>
             )}
           </div>
@@ -1450,7 +1452,7 @@ export const BTEBResultsScreen: React.FC = () => {
           }`}
         >
           <Search aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-          <span>My Result (Roll Search)</span>
+          <span>{t('results.tabMyResult')}</span>
         </button>
 
         <button
@@ -1463,7 +1465,7 @@ export const BTEBResultsScreen: React.FC = () => {
           }`}
         >
           <Users aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-          <span>Group Results</span>
+          <span>{t('results.tabGroup')}</span>
         </button>
 
         <button
@@ -1476,7 +1478,7 @@ export const BTEBResultsScreen: React.FC = () => {
           }`}
         >
           <Database aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-          <span>Datasets ({batches.length})</span>
+          <span>{t('results.tabDatasets')} ({batches.length})</span>
         </button>
       </div>
 
@@ -1489,10 +1491,10 @@ export const BTEBResultsScreen: React.FC = () => {
               <div>
                 <h2 className="text-base font-bold text-text-primary flex items-center gap-2">
                   <Search aria-hidden="true" className="w-5 h-5 text-brand-blue" />
-                  <span>Search BTEB Board Result</span>
+                  <span>{t('results.searchTitle')}</span>
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  View full semester-by-semester grades, GPA, referred papers, and CGPA
+                  {t('results.searchSubtitle')}
                 </p>
               </div>
 
@@ -1505,7 +1507,7 @@ export const BTEBResultsScreen: React.FC = () => {
                   }}
                   className="text-xs font-semibold text-brand-blue hover:underline cursor-pointer"
                 >
-                  Use My Roll ({userProfile.boardRoll})
+                  {t('results.useMyRollCaps')} ({userProfile.boardRoll})
                 </button>
               )}
             </div>
@@ -1524,34 +1526,34 @@ export const BTEBResultsScreen: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-teal-50 border border-teal-200">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-600 text-white text-[11px] font-extrabold tracking-wide">
                   <GraduationCap aria-hidden="true" className="w-3.5 h-3.5" />
-                  {DIPLOMA_CURRICULUM_LABEL} ONLY
+                  {DIPLOMA_CURRICULUM_LABEL} {t('results.diplomaOnlyBadge')}
                 </span>
                 <span className="text-[11px] text-teal-900">
-                  Results are shown for Diploma in Engineering only — never HSC, BMT or SSC.
+                  {t('results.diplomaOnlyNote2')}
                 </span>
               </div>
 
               {/* Regulation (Probidhan) Selector */}
               <div>
                 <label className="block text-xs font-bold text-text-primary mb-1.5">
-                  Regulation (Probidhan)
+                  {t('results.regulationLabel')}
                 </label>
                 <select
                   value={selectedRegulation}
                   onChange={(e) => setSelectedRegulation(e.target.value)}
                   className="dm-field w-full px-3.5 py-2.5 text-sm font-semibold text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
                 >
-                  <option value="all">All Regulations (Auto-Detect)</option>
-                  <option value="2022">2022 Probidhan (Current Standard)</option>
-                  <option value="2016">2016 Probidhan</option>
-                  <option value="2010">2010 Probidhan</option>
+                  <option value="all">{t('results.regAll')}</option>
+                  <option value="2022">{t('results.reg2022')}</option>
+                  <option value="2016">{t('results.reg2016')}</option>
+                  <option value="2010">{t('results.reg2010')}</option>
                 </select>
               </div>
 
               {/* Board Roll Input */}
               <div>
                 <label className="block text-xs font-bold text-text-primary mb-1.5">
-                  BTEB Board Roll Number *
+                  {t('results.boardRollNumberLabel')}
                 </label>
                 <div className="relative">
                   <Hash aria-hidden="true" className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -1559,7 +1561,7 @@ export const BTEBResultsScreen: React.FC = () => {
                     type="text"
                     required
                     inputMode="numeric"
-                    placeholder="Enter 6-digit Board Roll (e.g. 542880, 750102, 750104)"
+                    placeholder={t('results.rollPlaceholder')}
                     value={rollInput}
                     onChange={(e) => {
                       setRollInput(e.target.value);
@@ -1574,7 +1576,7 @@ export const BTEBResultsScreen: React.FC = () => {
               <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-1.5">
                 <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
                   <Sparkles aria-hidden="true" className="w-3.5 h-3.5 text-teal-600" />
-                  <span>Verified Official Gazette Records for One-Click Inspection:</span>
+                  <span>{t('results.sampleTitle')}</span>
                 </span>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -1628,12 +1630,12 @@ export const BTEBResultsScreen: React.FC = () => {
                 {searchStatus === 'loading' ? (
                   <>
                     <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin" />
-                    <span>Checking Imported Gazette Results...</span>
+                    <span>{t('results.checkingGazette')}</span>
                   </>
                 ) : (
                   <>
                     <Search aria-hidden="true" className="w-4 h-4" />
-                    <span>View Result</span>
+                    <span>{t('results.viewResult')}</span>
                   </>
                 )}
               </button>
@@ -1644,12 +1646,12 @@ export const BTEBResultsScreen: React.FC = () => {
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 shadow-xs space-y-2.5">
             <h2 className="text-xs font-bold text-text-primary flex items-center gap-1.5">
               <Info aria-hidden="true" className="w-4 h-4 text-brand-blue" />
-              <span>How View Result works — 3 steps, inside the app</span>
+              <span>{t('results.howTitle')}</span>
             </h2>
             <ol className="text-xs text-slate-600 leading-relaxed space-y-1 list-decimal list-inside">
-              <li><strong>Step 1 — DiplomaMate gazette:</strong> your roll is checked against DiplomaMate&apos;s own imported gazette (Diploma in Engineering only).</li>
-              <li><strong>Step 2 — BTEB Result Zone:</strong> if the roll is not in the gazette, the live result from <strong>BTEB Result Zone</strong> (btebresultszone.com) opens automatically, with the Diploma in Engineering filter applied.</li>
-              <li><strong>Step 3 — Official BTEB:</strong> if it is not there either, one tap opens <strong>BTEB&apos;s official portal</strong> (result.bteb.gov.bd) — your roll and registration number are ready to copy, and only you solve its security check.</li>
+              <li><strong>{t('results.step1Title')}</strong> {t('results.step1Body')}</li>
+              <li><strong>{t('results.step2Title')}</strong> {t('results.step2Start')} <strong>BTEB Result Zone</strong> {t('results.step2End')}</li>
+              <li><strong>{t('results.step3Title')}</strong> {t('results.step3Start')} <strong>{t('results.step3Portal')}</strong> {t('results.step3End')}</li>
             </ol>
           </div>
 
@@ -1659,7 +1661,7 @@ export const BTEBResultsScreen: React.FC = () => {
               <LiquidFillLoader size={44} />
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-text-primary">
-                  Checking DiplomaMate’s Imported Gazette...
+                  {t('results.loadingGazetteBanner')}
                 </h3>
               </div>
             </div>
@@ -1673,46 +1675,46 @@ export const BTEBResultsScreen: React.FC = () => {
               </div>
               <div className="space-y-1.5 max-w-md mx-auto">
                 <h3 className="text-base font-bold text-text-primary">
-                  No Result in DiplomaMate Gazette
+                  {t('results.notFoundTitle')}
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  No imported Gazette record was found for Board Roll <strong className="font-mono text-text-primary">{notFoundRoll}</strong> under <strong>{DIPLOMA_CURRICULUM_LABEL}</strong>.
+                  {t('results.noRecordStart')} <strong className="font-mono text-text-primary">{notFoundRoll}</strong> {t('results.noRecordMid')} <strong>{DIPLOMA_CURRICULUM_LABEL}</strong>{t('results.noRecordEnd')}
                 </p>
                 <p className="text-sm font-semibold text-amber-900" lang="bn">
                   এই রোল নম্বরের ফলাফল বর্তমানে DiplomaMate-এ পাওয়া যায়নি।
                 </p>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  BTEB Result Zone was already shown automatically — if the result was not there either, try BTEB&apos;s official portal below.
+                  {t('results.zoneAlreadyShown')}
                 </p>
                 <button
                   type="button"
                   onClick={openOfficialBteb}
                   className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
                 >
-                  Official BTEB Result দেখুন
+                  {t('results.officialResultBtn')}
                 </button>
                 <button
                   type="button"
                   onClick={() => openResultZone(notFoundRoll || rollInput)}
                   className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
                 >
-                  BTEB Results Zone থেকে আবার দেখুন
+                  {t('results.zoneAgainBtn')}
                 </button>
                 <p className="text-[11px] text-slate-500">
-                  BTEB Results Zone is a third-party portal. Results viewed there are not verified or provided by DiplomaMate.
+                  {t('results.zoneThirdParty')}
                 </p>
                 {alternateCurricula.length > 0 && (
                   <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-left text-xs text-blue-900 space-y-1 mt-2">
-                    <span className="font-bold block">Same roll, another exam:</span>
+                    <span className="font-bold block">{t('results.sameRollTitle')}</span>
                     <p>
-                      Board Roll <strong className="font-mono">{notFoundRoll}</strong> also has published BTEB records under{' '}
-                      <strong>{alternateCurricula.join(', ')}</strong>. DiplomaMate only shows Diploma in Engineering results, so those are not shown here — check them on BTEB&apos;s official portal if you need them.
+                      {t('results.altStart')} <strong className="font-mono">{notFoundRoll}</strong>{t('results.altMid')}{' '}
+                      <strong>{alternateCurricula.join(', ')}</strong>{t('results.altEnd')}
                     </p>
                   </div>
                 )}
                 <div className="p-3 bg-slate-50 rounded-xl text-left text-xs text-slate-500 space-y-1 mt-2">
-                  <span className="font-bold text-slate-700 block">Common reasons:</span>
-                  <p>• If your semester result has not yet been imported into the official gazette dataset, ask your System Administrator to import the official BTEB result sheet PDF/text.</p>
+                  <span className="font-bold text-slate-700 block">{t('results.commonReasons')}</span>
+                  <p>{t('results.commonReason1')}</p>
                 </div>
               </div>
             </div>
@@ -1726,10 +1728,10 @@ export const BTEBResultsScreen: React.FC = () => {
               </div>
               <div className="space-y-1 max-w-md mx-auto">
                 <h3 className="text-sm font-bold text-amber-950">
-                  Result Lookup Temporarily Unavailable
+                  {t('results.rateLimitedTitle')}
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  {errorMessage || 'The result lookup service is temporarily limiting requests. This does not mean the student has no result.'}
+                  {errorMessage || t('results.rateLimitedNoResult')}
                 </p>
               </div>
               <button
@@ -1737,7 +1739,7 @@ export const BTEBResultsScreen: React.FC = () => {
                 onClick={() => handleViewResult()}
                 className="px-4 py-2 rounded-xl bg-brand-blue hover:bg-blue-700 text-white font-bold text-xs shadow-xs cursor-pointer"
               >
-                Try Again
+                {t('results.tryAgain')}
               </button>
             </div>
           )}
@@ -1750,10 +1752,10 @@ export const BTEBResultsScreen: React.FC = () => {
               <div className="space-y-1 max-w-md mx-auto">
                 <h3 className="text-sm font-bold text-rose-950">
                   {searchStatus === 'timeout'
-                    ? 'Result Check Timed Out'
+                    ? t('results.timeoutTitle')
                     : searchStatus === 'network_error'
-                      ? 'Connection Error'
-                      : 'Result Service Unavailable'}
+                      ? t('results.connectionTitle')
+                      : t('results.serviceTitle')}
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">{errorMessage}</p>
               </div>
@@ -1762,7 +1764,7 @@ export const BTEBResultsScreen: React.FC = () => {
                 onClick={() => handleViewResult()}
                 className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-blue hover:bg-blue-700 text-white font-bold text-xs shadow-xs cursor-pointer"
               >
-                Try Again
+                {t('results.tryAgain')}
               </button>
             </div>
           )}
@@ -1771,10 +1773,10 @@ export const BTEBResultsScreen: React.FC = () => {
           <div className="bg-surface rounded-2xl border border-slate-200/90 p-4 shadow-xs space-y-2 text-xs">
             <h3 className="font-bold text-text-primary flex items-center gap-1.5">
               <ShieldCheck aria-hidden="true" className="w-4 h-4 text-brand-teal" />
-              <span>How Results Are Retrieved and Protected</span>
+              <span>{t('results.howRetrieved')}</span>
             </h3>
             <p className="text-slate-600 leading-relaxed">
-              We do not store or track students&apos; private searches, nor do we fabricate academic results.
+              {t('results.privacyNote')}
             </p>
           </div>
         </div>
@@ -1791,7 +1793,7 @@ export const BTEBResultsScreen: React.FC = () => {
               <div>
                 <h2 className="text-sm font-bold text-text-primary flex items-center gap-1.5">
                   <Users aria-hidden="true" className="w-4 h-4 text-brand-teal" />
-                  <span>Multi-Roll & Range Group Results Search</span>
+                  <span>{t('results.groupTitle')}</span>
                 </h2>
               </div>
 
@@ -1800,23 +1802,23 @@ export const BTEBResultsScreen: React.FC = () => {
                 onClick={handleLoadSectionRosterRolls}
                 className="text-xs font-semibold bg-teal-50 hover:bg-teal-100 text-brand-teal px-3 py-1.5 rounded-xl border border-teal-200 transition-colors cursor-pointer"
               >
-                + Load Section Roster Rolls
+                {t('results.loadRoster')}
               </button>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-semibold text-text-primary">
-                  Board Roll Numbers / Roll Ranges (Max 150 Rolls per Query) *
+                  {t('results.groupRollsLabel')}
                 </label>
                 <span className="text-[11px] font-mono font-bold text-brand-teal">
-                  {parsedGroupPreviewCount} Roll{parsedGroupPreviewCount !== 1 ? 's' : ''} Queued
+                  {parsedGroupPreviewCount} {parsedGroupPreviewCount === 1 ? t('results.rollsQueuedSingular') : t('results.rollsQueuedPlural')}
                 </span>
               </div>
               <textarea
                 rows={3}
                 required
-                placeholder="Example: 542880, 542891, 542915, 750102, 750104"
+                placeholder={t('results.groupPlaceholder')}
                 value={groupRollInput}
                 onChange={(e) => setGroupRollInput(e.target.value)}
                 className="dm-field w-full px-3 py-2.5 text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-teal"
@@ -1826,46 +1828,46 @@ export const BTEBResultsScreen: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Semester
+                  {t('results.semesterLabel')}
                 </label>
                 <select
                   value={groupSemester}
                   onChange={(e) => setGroupSemester(e.target.value)}
                   className="w-full px-2.5 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                 >
-                  <option value="all">All Semesters (Latest)</option>
+                  <option value="all">{t('results.allSemesters')}</option>
                   {semestersList.map(sem => (
-                    <option key={sem} value={String(sem)}>{formatOrdinal(sem)} Semester</option>
+                    <option key={sem} value={String(sem)}>{formatOrdinal(sem)} {t('results.semesterWord')}</option>
                   ))}
                 </select>
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Regulation
+                  {t('results.regulationWord')}
                 </label>
                 <select
                   value={groupRegulation}
                   onChange={(e) => setGroupRegulation(e.target.value)}
                   className="w-full px-2.5 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                 >
-                  <option value="all">All Regulations</option>
+                  <option value="all">{t('results.allRegulations')}</option>
                   {regulationsList.map(r => (
-                    <option key={r} value={r}>{r} Probidhan</option>
+                    <option key={r} value={r}>{r} {t('results.probidhan')}</option>
                   ))}
                 </select>
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Exam Year
+                  {t('results.examYearLabel')}
                 </label>
                 <select
                   value={groupExamYear}
                   onChange={(e) => setGroupExamYear(e.target.value)}
                   className="w-full px-2.5 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                 >
-                  <option value="all">All Years</option>
+                  <option value="all">{t('results.allYears')}</option>
                   {[2025, 2024, 2023, 2022, 2021, 2020].map(yr => (
                     <option key={yr} value={String(yr)}>{yr}</option>
                   ))}
@@ -1874,16 +1876,16 @@ export const BTEBResultsScreen: React.FC = () => {
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Exam Type
+                  {t('results.examTypeLabel')}
                 </label>
                 <select
                   value={groupExamType}
                   onChange={(e) => setGroupExamType(e.target.value)}
                   className="w-full px-2.5 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-text-primary"
                 >
-                  <option value="all">All Types</option>
-                  {examTypesList.map(t => (
-                    <option key={t} value={t}>{t}</option>
+                  <option value="all">{t('results.allTypes')}</option>
+                  {examTypesList.map(et => (
+                    <option key={et} value={et}>{et === 'Regular' ? t('results.examRegular') : et === 'Irregular' ? t('results.examIrregular') : t('results.examImprovement')}</option>
                   ))}
                 </select>
               </div>
@@ -1902,16 +1904,16 @@ export const BTEBResultsScreen: React.FC = () => {
               className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-brand-teal hover:bg-teal-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <BarChart3 aria-hidden="true" className="w-4 h-4" />
-              <span>{isSearchingGroup ? 'Analyzing Group Results...' : 'Analyze Group Results'}</span>
+              <span>{isSearchingGroup ? t('results.analyzing') : t('results.analyzeGroup')}</span>
             </button>
           </form>
 
           {/* Group search loading state */}
           {isSearchingGroup && (
             <div className="p-6 bg-surface rounded-2xl border border-teal-100 text-center space-y-3 shadow-xs">
-              <LiquidFillLoader size={44} label="Analyzing group results from the imported gazette..." />
+              <LiquidFillLoader size={44} label={t('results.loadingGroup')} />
               <p className="text-xs text-slate-500">
-                Checking the imported Diploma in Engineering gazette for your rolls.
+                {t('results.checkingGazetteRolls')}
               </p>
             </div>
           )}
@@ -1923,17 +1925,17 @@ export const BTEBResultsScreen: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-1.5">
                     <BarChart3 aria-hidden="true" className="w-4 h-4 text-brand-teal" />
-                    <span>Group Analytics Summary</span>
+                    <span>{t('results.groupAnalytics')}</span>
                   </h3>
                   <span className="text-[11px] text-slate-500 font-mono">
-                    {groupResultData.analytics.foundCount} of {groupResultData.analytics.totalRequested} Found in Verified Gazette Store
+                    {groupResultData.analytics.foundCount} {t('results.ofWord')} {groupResultData.analytics.totalRequested} {t('results.foundInStore')}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
                     <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                      Records Found
+                      {t('results.recordsFound')}
                     </span>
                     <span className="text-xl font-extrabold font-mono text-text-primary tabular-nums">
                       {groupResultData.analytics.foundCount}
@@ -1943,7 +1945,7 @@ export const BTEBResultsScreen: React.FC = () => {
 
                   <div className="p-3 rounded-xl bg-green-50/70 border border-green-200">
                     <span className="text-[10px] font-bold uppercase text-green-700 block">
-                      Passed
+                      {t('results.passedLabel')}
                     </span>
                     <span className="text-xl font-extrabold font-mono text-green-800 tabular-nums">
                       {groupResultData.analytics.passCount}
@@ -1955,7 +1957,7 @@ export const BTEBResultsScreen: React.FC = () => {
 
                   <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200">
                     <span className="text-[10px] font-bold uppercase text-amber-700 block">
-                      Referred
+                      {t('results.referredWord')}
                     </span>
                     <span className="text-xl font-extrabold font-mono text-amber-800 tabular-nums">
                       {groupResultData.analytics.referredCount}
@@ -1964,7 +1966,7 @@ export const BTEBResultsScreen: React.FC = () => {
 
                   <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200">
                     <span className="text-[10px] font-bold uppercase text-brand-blue block">
-                      Group GPA
+                      {t('results.groupGpa')}
                     </span>
                     <span className="text-xl font-extrabold font-mono text-text-primary tabular-nums">
                       {groupResultData.analytics.averageGpa !== null
@@ -1978,7 +1980,7 @@ export const BTEBResultsScreen: React.FC = () => {
                 {groupResultData.analytics.mostCommonReferredSubjects.length > 0 && (
                   <div className="pt-2 border-t border-slate-100 space-y-1.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 block">
-                      Most Frequently Referred Subjects in Group:
+                      {t('results.commonReferred')}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {groupResultData.analytics.mostCommonReferredSubjects.map(sub => (
@@ -1987,7 +1989,7 @@ export const BTEBResultsScreen: React.FC = () => {
                           className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900"
                         >
                           <strong className="font-mono">{sub.code}</strong>
-                          {sub.name ? ` · ${sub.name}` : ''} ({sub.count} student{sub.count !== 1 ? 's' : ''})
+                          {sub.name ? ` · ${sub.name}` : ''} ({sub.count} {sub.count === 1 ? t('results.studentSingular') : t('results.studentPlural')})
                         </span>
                       ))}
                     </div>
@@ -1996,7 +1998,7 @@ export const BTEBResultsScreen: React.FC = () => {
 
                 {groupResultData.invalidTokens.length > 0 && (
                   <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
-                    Skipped invalid roll token(s): <code className="font-mono">{groupResultData.invalidTokens.join(', ')}</code>
+                    {t('results.skippedTokens')} <code className="font-mono">{groupResultData.invalidTokens.join(', ')}</code>
                   </div>
                 )}
               </div>
@@ -2007,10 +2009,10 @@ export const BTEBResultsScreen: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-1.5">
                     {(
                       [
-                        { id: 'ALL', label: `All (${groupResultData.items.length})` },
-                        { id: 'PASSED', label: `Passed (${groupResultData.analytics.passCount})` },
-                        { id: 'REFERRED', label: `Referred (${groupResultData.analytics.referredCount})` },
-                        { id: 'NOT_FOUND', label: `Not in Store (${groupResultData.analytics.notFoundCount})` }
+                        { id: 'ALL', label: `${t('results.filterAll')} (${groupResultData.items.length})` },
+                        { id: 'PASSED', label: `${t('results.passedLabel')} (${groupResultData.analytics.passCount})` },
+                        { id: 'REFERRED', label: `${t('results.referredWord')} (${groupResultData.analytics.referredCount})` },
+                        { id: 'NOT_FOUND', label: `${t('results.filterNotFound')} (${groupResultData.analytics.notFoundCount})` }
                       ] as { id: GroupStatusFilter; label: string }[]
                     ).map(f => (
                       <button
@@ -2029,15 +2031,15 @@ export const BTEBResultsScreen: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1.5 text-xs">
-                    <span className="text-slate-500 font-semibold">Sort:</span>
+                    <span className="text-slate-500 font-semibold">{t('results.sortLabel')}</span>
                     <select
                       value={groupSort}
                       onChange={e => setGroupSort(e.target.value as GroupSortField)}
                       className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-text-primary"
                     >
-                      <option value="roll_asc">Roll (Ascending)</option>
-                      <option value="gpa_desc">GPA (Highest First)</option>
-                      <option value="status">Status (Pass / Ref)</option>
+                      <option value="roll_asc">{t('results.sortRollAsc')}</option>
+                      <option value="gpa_desc">{t('results.sortGpaDesc')}</option>
+                      <option value="status">{t('results.sortStatus')}</option>
                     </select>
                   </div>
                 </div>
@@ -2087,10 +2089,10 @@ export const BTEBResultsScreen: React.FC = () => {
                                           : 'bg-amber-50 text-amber-800 border-amber-200'
                                     }`}
                                   >
-                                    {rec.status}
+                                    {rec.status === 'PASSED' ? t('results.statusPassed') : rec.status === 'REFERRED' ? t('results.statusReferred') : t('results.statusWithheld')}
                                   </span>
                                   <span className="text-slate-600 font-semibold">
-                                    {formatOrdinal(rec.semester)} Sem ({rec.regulation} Reg)
+                                    {formatOrdinal(rec.semester)} {t('results.semShort')} ({rec.regulation} {t('results.regWord')})
                                   </span>
                                   {rec.collegeName && (
                                     <span className="text-slate-500 hidden sm:inline">
@@ -2100,7 +2102,7 @@ export const BTEBResultsScreen: React.FC = () => {
                                 </>
                               ) : (
                                 <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-500">
-                                  Not in Local Gazette Store
+                                  {t('results.notInStore')}
                                 </span>
                               )}
                             </div>
@@ -2111,8 +2113,8 @@ export const BTEBResultsScreen: React.FC = () => {
                                   {rec.status === 'PASSED'
                                     ? rec.gpa !== null
                                       ? `GPA ${rec.gpa.toFixed(2)}`
-                                      : 'PASS'
-                                    : `${rec.referredSubjects.length} Ref Subj`}
+                                      : t('results.passUpper')
+                                    : `${rec.referredSubjects.length} ${t('results.refSubj')}`}
                                 </span>
                               )}
 
@@ -2124,7 +2126,7 @@ export const BTEBResultsScreen: React.FC = () => {
                                   }
                                   className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold text-[11px] cursor-pointer"
                                 >
-                                  {isExpanded ? 'Hide Subjects' : 'Subjects'}
+                                  {isExpanded ? t('results.hideSubjects') : t('results.subjectsBtn')}
                                 </button>
                               )}
 
@@ -2138,7 +2140,7 @@ export const BTEBResultsScreen: React.FC = () => {
                                 }
                                 className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue font-bold text-[11px] cursor-pointer"
                               >
-                                View Transcript
+                                {t('results.viewTranscript')}
                               </button>
                             </div>
                           </div>
@@ -2173,7 +2175,7 @@ export const BTEBResultsScreen: React.FC = () => {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold text-text-primary">
-                  Indexed Examination Batches ({batches.length})
+                  {t('results.indexedBatches')} ({batches.length})
                 </h2>
               </div>
               <button
@@ -2191,7 +2193,7 @@ export const BTEBResultsScreen: React.FC = () => {
               <div className="p-8 rounded-xl bg-slate-50 text-center space-y-2">
                 <Database aria-hidden="true" className="w-8 h-8 text-slate-300 mx-auto" />
                 <p className="text-xs text-slate-500">
-                  No gazette batches imported yet. Results then come live from BTEB Result Zone (Diploma in Engineering only) or BTEB&apos;s official portal — ask an admin to import the official result sheet to search the gazette here.
+                  {t('results.noBatches')}
                 </p>
               </div>
             ) : (
@@ -2205,10 +2207,10 @@ export const BTEBResultsScreen: React.FC = () => {
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-brand-blue">
-                            {formatOrdinal(batch.semester)} Semester
+                            {formatOrdinal(batch.semester)} {t('results.semesterWord')}
                           </span>
                           <span className="text-xs font-semibold text-slate-500">
-                            {batch.examYear} · {batch.regulation} Probidhan · {batch.examType}
+                            {batch.examYear} · {batch.regulation} {t('results.probidhan')} · {batch.examType}
                           </span>
                         </div>
                         <h3 className="text-sm font-bold text-text-primary mt-1">
@@ -2218,20 +2220,20 @@ export const BTEBResultsScreen: React.FC = () => {
 
                       <div className="flex items-center gap-2 text-xs font-mono">
                         <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-bold">
-                          {batch.totalRecords} Rolls
+                          {batch.totalRecords} {t('results.rollsWord')}
                         </span>
                         <span className="px-2.5 py-1 rounded-lg bg-green-50 text-green-700 font-bold">
-                          {batch.passCount} Passed
+                          {batch.passCount} {t('results.passedWord')}
                         </span>
                         <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-bold">
-                          {batch.referredCount} Ref
+                          {batch.referredCount} {t('results.refShort')}
                         </span>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-400">
-                      <span>Source: <strong className="text-slate-600">{batch.sourceFileName}</strong></span>
-                      <span>Published: {batch.publishedDate || new Date(batch.importedAt).toLocaleDateString('en-GB')}</span>
+                      <span>{t('results.sourceLabel')} <strong className="text-slate-600">{batch.sourceFileName}</strong></span>
+                      <span>{t('results.publishedLabel')} {batch.publishedDate || new Date(batch.importedAt).toLocaleDateString('en-GB')}</span>
                     </div>
                   </div>
                 ))}

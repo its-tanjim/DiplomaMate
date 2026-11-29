@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, HelpCircle, LifeBuoy, RefreshCw, Send, AlertTriangle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import {
   createSupportTicket,
   fetchMySupportTickets,
@@ -15,6 +16,22 @@ import {
 // and sees their own tickets below the form (GET /api/support/tickets/mine).
 export const SupportScreen: React.FC = () => {
   const { setActiveScreen, showToast } = useApp();
+  const { t } = useLanguage();
+
+  // Category / priority option labels live in supportService as English
+  // data; the screen maps each value to its translated label instead.
+  const categoryLabels: Record<SupportTicketCategory, string> = {
+    missing_note: 'support.catMissingNote',
+    wrong_info: 'support.catWrongInfo',
+    account_help: 'support.catAccountHelp',
+    app_bug: 'support.catAppBug',
+    other: 'support.catOther'
+  };
+  const priorityLabels: Record<SupportTicketPriority, string> = {
+    low: 'support.priLow',
+    medium: 'support.priMedium',
+    high: 'support.priHigh'
+  };
 
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState<SupportTicketCategory>('other');
@@ -62,10 +79,10 @@ export const SupportScreen: React.FC = () => {
       setDescription('');
       setCategory('other');
       setPriority('medium');
-      showToast('Support ticket submitted.');
+      showToast(t('support.ticketSubmittedToast'));
       void loadTickets();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not submit your ticket. Please try again.');
+      setError(err instanceof Error ? err.message : t('support.submitFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +116,7 @@ export const SupportScreen: React.FC = () => {
             onClick={() => setActiveScreen('settings')}
             className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
             aria-label="Back to settings"
-            title="Back"
+            title={t('common.back')}
           >
             <ArrowLeft aria-hidden="true" className="w-4 h-4" />
           </button>
@@ -107,8 +124,8 @@ export const SupportScreen: React.FC = () => {
             <LifeBuoy aria-hidden="true" className="w-4 h-4" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-text-primary">Help &amp; Support</h1>
-            <p className="text-[11px] text-slate-500">Report a problem or ask for help</p>
+            <h1 className="text-lg font-bold text-text-primary">{t('support.title')}</h1>
+            <p className="text-[11px] text-slate-500">{t('support.subtitle')}</p>
           </div>
         </div>
       </div>
@@ -117,17 +134,17 @@ export const SupportScreen: React.FC = () => {
         <div role="status" className="p-4 rounded-2xl bg-teal-50 border border-teal-200 text-teal-900 flex items-start gap-2 shadow-xs">
           <CheckCircle2 aria-hidden="true" className="w-4 h-4 shrink-0 text-teal-600 mt-px" />
           <div>
-            <p className="text-xs font-bold">Ticket submitted successfully.</p>
+            <p className="text-xs font-bold">{t('support.submitted')}</p>
             <p className="text-xs leading-relaxed mt-0.5">
-              Your ticket ID is <strong className="font-mono">{createdTicket.id}</strong>.
-              Keep it for reference — an admin will reply to it.
+              {t('support.ticketIdPrefix')} <strong className="font-mono">{createdTicket.id}</strong>.
+              {t('support.ticketIdSuffix')}
             </p>
             <button
               type="button"
               onClick={() => setCreatedTicket(null)}
               className="mt-2 text-[11px] font-semibold text-teal-700 hover:text-teal-900 cursor-pointer"
             >
-              Dismiss
+              {t('support.dismiss')}
             </button>
           </div>
         </div>
@@ -137,17 +154,17 @@ export const SupportScreen: React.FC = () => {
       <form onSubmit={handleSubmit} className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
         <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
           <HelpCircle aria-hidden="true" className="w-4 h-4 text-brand-blue" />
-          <h2 className="text-sm font-bold text-text-primary">New support ticket</h2>
+          <h2 className="text-sm font-bold text-text-primary">{t('support.newTicket')}</h2>
         </div>
 
         <div>
-          <label htmlFor="support-subject" className="block text-xs font-semibold text-slate-700 mb-1">Subject</label>
+          <label htmlFor="support-subject" className="block text-xs font-semibold text-slate-700 mb-1">{t('support.subject')}</label>
           <input
             id="support-subject"
             type="text"
             value={subject}
             onChange={e => setSubject(e.target.value)}
-            placeholder="e.g. Routine for 5th semester is missing"
+            placeholder={t('support.subjectPlaceholder')}
             maxLength={120}
             required
             className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-text-primary font-medium"
@@ -156,7 +173,7 @@ export const SupportScreen: React.FC = () => {
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor="support-category" className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+            <label htmlFor="support-category" className="block text-xs font-semibold text-slate-700 mb-1">{t('support.category')}</label>
             <select
               id="support-category"
               value={category}
@@ -164,12 +181,12 @@ export const SupportScreen: React.FC = () => {
               className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-text-primary font-medium"
             >
               {SUPPORT_TICKET_CATEGORIES.map(c => (
-                <option key={c.value} value={c.value}>{c.label}</option>
+                <option key={c.value} value={c.value}>{t(categoryLabels[c.value])}</option>
               ))}
             </select>
           </div>
           <div>
-            <label htmlFor="support-priority" className="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
+            <label htmlFor="support-priority" className="block text-xs font-semibold text-slate-700 mb-1">{t('support.priority')}</label>
             <select
               id="support-priority"
               value={priority}
@@ -177,19 +194,19 @@ export const SupportScreen: React.FC = () => {
               className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-text-primary font-medium"
             >
               {SUPPORT_TICKET_PRIORITIES.map(p => (
-                <option key={p.value} value={p.value}>{p.label}</option>
+                <option key={p.value} value={p.value}>{t(priorityLabels[p.value])}</option>
               ))}
             </select>
           </div>
         </div>
 
         <div>
-          <label htmlFor="support-description" className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+          <label htmlFor="support-description" className="block text-xs font-semibold text-slate-700 mb-1">{t('support.description')}</label>
           <textarea
             id="support-description"
             value={description}
             onChange={e => setDescription(e.target.value)}
-            placeholder="Describe the problem in detail…"
+            placeholder={t('support.descriptionPlaceholder')}
             rows={4}
             maxLength={2000}
             required
@@ -210,21 +227,21 @@ export const SupportScreen: React.FC = () => {
           className="w-full py-2.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
         >
           <Send aria-hidden="true" className="w-3.5 h-3.5" />
-          <span>{submitting ? 'Submitting…' : 'Submit ticket'}</span>
+          <span>{submitting ? t('support.submitting') : t('support.submitTicket')}</span>
         </button>
       </form>
 
       {/* My tickets */}
       <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-          <h2 className="text-sm font-bold text-text-primary">My tickets</h2>
+          <h2 className="text-sm font-bold text-text-primary">{t('support.myTickets')}</h2>
           <button
             type="button"
             onClick={() => void loadTickets()}
             disabled={loadingTickets}
             className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
             aria-label="Refresh my tickets"
-            title="Refresh"
+            title={t('support.refresh')}
           >
             <RefreshCw aria-hidden="true" className={`w-4 h-4 ${loadingTickets ? 'animate-spin' : ''}`} />
           </button>
@@ -233,12 +250,12 @@ export const SupportScreen: React.FC = () => {
         {loadingTickets ? (
           <div className="p-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
             <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin text-teal-600" />
-            <span>Loading your tickets…</span>
+            <span>{t('support.loadingTickets')}</span>
           </div>
         ) : ticketsFailed ? (
-          <p className="text-xs text-slate-500 text-center p-2">Could not load your tickets. Pull to refresh.</p>
+          <p className="text-xs text-slate-500 text-center p-2">{t('support.ticketsFailed')}</p>
         ) : tickets.length === 0 ? (
-          <p className="text-xs text-slate-500 text-center p-2">You have not submitted any tickets yet.</p>
+          <p className="text-xs text-slate-500 text-center p-2">{t('support.noTickets')}</p>
         ) : (
           tickets.map(ticket => (
             <div key={ticket.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-1">
@@ -251,9 +268,9 @@ export const SupportScreen: React.FC = () => {
               <p className="text-[11px] text-slate-500">
                 <span className="font-mono">{ticket.id}</span>
                 {' · '}
-                {SUPPORT_TICKET_CATEGORIES.find(c => c.value === ticket.category)?.label || ticket.category}
+                {categoryLabels[ticket.category as SupportTicketCategory] ? t(categoryLabels[ticket.category as SupportTicketCategory]) : ticket.category}
                 {' · '}
-                {ticket.priority} priority
+                {ticket.priority} {t('support.priorityWord')}
                 {ticket.createdAt && ` · ${formatDate(ticket.createdAt)}`}
               </p>
               {ticket.description && (

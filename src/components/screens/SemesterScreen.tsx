@@ -1,4 +1,5 @@
 import { apiFetch } from '../../services/apiClient';
+import { useLanguage } from '../../context/LanguageContext';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -58,6 +59,7 @@ export const SemesterScreen: React.FC = () => {
     setActiveScreen,
     showToast
   } = useApp();
+  const { t } = useLanguage();
 
   const [selectedTechnology, setSelectedTechnology] = useState<string>(userProfile.department);
   const [selectedRegulation, setSelectedRegulation] = useState<CatalogRegulation>(
@@ -278,15 +280,13 @@ export const SemesterScreen: React.FC = () => {
         });
       })
     );
-    showToast(
-      'Applied provisional BTEB Full Marks (Credits × 50). Results using provisional full marks are labeled as Estimates.'
-    );
+    showToast(t('semester.toastProvisionalApplied'));
   };
 
   // Save current semester marks & GPA to user's private records
   const handleSaveCurrentSemesterResult = async () => {
     if (gpaSummary.evaluatedSubjectCount === 0) {
-      showToast('Please enter marks for at least one subject before saving.');
+      showToast(t('semester.toastEnterMarks'));
       return;
     }
 
@@ -322,7 +322,7 @@ export const SemesterScreen: React.FC = () => {
       if (!tokenToUse) {
         // Fail loudly (B14-fallback): no token means no server save —
         // never fall through to a local save with the same success toast.
-        showToast('Please sign in again to save your semester result.');
+        showToast(t('semester.toastSignInAgain'));
         return;
       }
       const res = await apiFetch('/api/my-semester-results', {
@@ -337,14 +337,14 @@ export const SemesterScreen: React.FC = () => {
       if (res.ok && data.success && Array.isArray(data.records)) {
         setSavedRecords(data.records);
         localStorage.setItem(localStorageKey, JSON.stringify(data.records));
-        showToast(data.message || `Semester ${selectedSemester} GPA saved!`);
+        showToast(data.message || `${t('semester.gpaSavedPrefix')} ${selectedSemester} ${t('semester.gpaSavedSuffix')}`);
         return;
       }
       // Fail loudly (B14-fallback): a non-OK PUT must NOT fall through
       // to a local save with the same "Saved … to your profile" toast.
-      showToast(data?.error || 'Could not save your semester result. Please try again.');
+      showToast(data?.error || t('semester.toastSaveFailed'));
     } catch {
-      showToast('Could not save your semester result — check your connection and try again.');
+      showToast(t('semester.toastSaveFailedConn'));
     } finally {
       setIsSavingRecord(false);
     }
@@ -358,7 +358,7 @@ export const SemesterScreen: React.FC = () => {
       const next = savedRecords.filter(r => r.id !== record.id);
       setSavedRecords(next);
       localStorage.setItem(localStorageKey, JSON.stringify(next));
-      showToast(`Removed saved Semester ${record.semester} result.`);
+      showToast(`${t('semester.removedPrefix')} ${record.semester} ${t('semester.removedSuffix')}`);
       return;
     }
     try {
@@ -370,14 +370,14 @@ export const SemesterScreen: React.FC = () => {
       if (res.ok && data.success && Array.isArray(data.records)) {
         setSavedRecords(data.records);
         localStorage.setItem(localStorageKey, JSON.stringify(data.records));
-        showToast(`Removed saved Semester ${record.semester} result.`);
+        showToast(`${t('semester.removedPrefix')} ${record.semester} ${t('semester.removedSuffix')}`);
         return;
       }
       // Fail loudly: a rejected DELETE must NOT remove the record
       // locally and claim success — the server still has it.
-      showToast(data?.error || 'Could not delete the saved result. Please try again.');
+      showToast(data?.error || t('semester.toastDeleteFailed'));
     } catch {
-      showToast('Could not delete the saved result — check your connection and try again.');
+      showToast(t('semester.toastDeleteFailedConn'));
     }
   };
 
@@ -446,7 +446,7 @@ export const SemesterScreen: React.FC = () => {
     const cgpaText =
       cgpaCalculation.weightedCgpa !== null ? cgpaCalculation.weightedCgpa.toFixed(2) : null;
     if (!cgpaText) return;
-    const text = `My CGPA is ${cgpaText} / 4.00 (Regulation ${cgpaWeightRegulation}) — DiplomaMate`;
+    const text = `${t('semester.sharePrefix')} ${cgpaText} ${t('semester.shareMid')} ${cgpaWeightRegulation}) — DiplomaMate`;
     const canShare = typeof navigator !== 'undefined' && 'share' in navigator;
     const canClipboard =
       typeof navigator !== 'undefined' &&
@@ -454,7 +454,7 @@ export const SemesterScreen: React.FC = () => {
       navigator.clipboard !== null;
     try {
       if (canShare) {
-        await navigator.share({ title: 'My CGPA — DiplomaMate', text });
+        await navigator.share({ title: t('semester.shareTitle'), text });
         setCgpaShareState('shared');
       } else if (canClipboard) {
         await navigator.clipboard.writeText(text);
@@ -487,14 +487,14 @@ export const SemesterScreen: React.FC = () => {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg font-bold text-text-primary">
-                  My Semester & BTEB GPA/CGPA Calculator
+                  {t('semester.title')}
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
                   {accountType === 'teacher'
-                    ? 'Faculty Educational Mode'
+                    ? t('semester.modeTeacher')
                     : isVerifiedCaptain
-                    ? 'Class Captain Mode'
-                    : 'Student Academic Mode'}
+                    ? t('semester.modeCaptain')
+                    : t('semester.modeStudent')}
                 </span>
               </div>
             </div>
@@ -507,11 +507,11 @@ export const SemesterScreen: React.FC = () => {
               className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-brand-blue text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <BookOpen aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Book List (বইয়ের তালিকা)</span>
+              <span>{t('semester.bookListBtn')}</span>
             </button>
             {totalCatalogCredits > 0 && (
               <div className="text-right pl-2 border-l border-slate-200">
-                <span className="text-[10px] text-slate-400 block font-medium">Verified Credits</span>
+                <span className="text-[10px] text-slate-400 block font-medium">{t('semester.verifiedCredits')}</span>
                 <span className="font-bold font-mono text-sm text-brand-blue">{totalCatalogCredits} Cr</span>
               </div>
             )}
@@ -525,11 +525,11 @@ export const SemesterScreen: React.FC = () => {
             <span>
               {accountType === 'teacher' || isVerifiedCaptain ? (
                 <>
-                  <strong>Educational & Advising Access:</strong> Teachers and Class Captains can simulate marks and GPA/CGPA for any department/semester. Saved records are strictly private to your own account (<strong>{userProfile.name}</strong>).
+                  <strong>{t('semester.privacyTeacherTitle')}</strong> {t('semester.privacyTeacherBody')} (<strong>{userProfile.name}</strong>).
                 </>
               ) : (
                 <>
-                  <strong>Private Student Records:</strong> Your saved semester marks and GPA calculations are linked privately to your account (<strong>{userProfile.name}</strong>).
+                  <strong>{t('semester.privacyStudentTitle')}</strong> {t('semester.privacyStudentBody')} (<strong>{userProfile.name}</strong>).
                 </>
               )}
             </span>
@@ -542,14 +542,14 @@ export const SemesterScreen: React.FC = () => {
             <SearchableDepartmentSelect
               value={selectedTechnology}
               onChange={(dept) => setSelectedTechnology(dept)}
-              label="1. Department / Technology"
+              label={t('semester.deptLabel')}
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-text-primary mb-1.5 flex items-center gap-1">
               <Layers aria-hidden="true" className="w-3.5 h-3.5 text-blue-600" />
-              <span>2. Catalog Regulation (প্রবিধান)</span>
+              <span>{t('semester.regLabel')}</span>
             </label>
             <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
               {(['2016', '2022'] as CatalogRegulation[]).map((reg) => (
@@ -563,7 +563,7 @@ export const SemesterScreen: React.FC = () => {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Regulation {reg}
+                  {t('semester.regulationWord')} {reg}
                 </button>
               ))}
             </div>
@@ -572,7 +572,7 @@ export const SemesterScreen: React.FC = () => {
           <div>
             <label className="block text-xs font-semibold text-text-primary mb-1.5 flex items-center gap-1">
               <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-teal-600" />
-              <span>3. Semester (পর্ব ১–৮)</span>
+              <span>{t('semester.semLabel')}</span>
             </label>
             <select
               value={selectedSemester}
@@ -581,7 +581,7 @@ export const SemesterScreen: React.FC = () => {
             >
               {([1, 2, 3, 4, 5, 6, 7, 8] as SemesterNumber[]).map((sem) => (
                 <option key={sem} value={sem}>
-                  Semester {sem}
+                  {t('semester.semesterWord')} {sem}
                 </option>
               ))}
             </select>
@@ -594,7 +594,7 @@ export const SemesterScreen: React.FC = () => {
       {/* ===================================================================== */}
       {isLoadingCatalog ? (
         <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
-          Loading subjects from Central Subject Catalog...
+          {t('semester.loadingCatalog')}
         </div>
       ) : catalogSubjects.length === 0 ? (
         <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs space-y-2">
@@ -602,12 +602,11 @@ export const SemesterScreen: React.FC = () => {
             <AlertTriangle aria-hidden="true" className="w-6 h-6" />
           </div>
           <h3 className="text-sm font-bold text-text-primary">
-            Book list is not available for this selection yet.
+            {t('semester.emptyTitle')}
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            No catalog subjects exist for <strong>{selectedTechnology}</strong> · Regulation{' '}
-            <strong>{selectedRegulation}</strong> · <strong>Semester {selectedSemester}</strong>. Missing
-            subjects or credits are never invented or borrowed from another semester.
+            {t('semester.emptyBodyStart')} <strong>{selectedTechnology}</strong> {t('semester.emptyBodyReg')}{' '}
+            <strong>{selectedRegulation}</strong> · <strong>{t('semester.semesterWord')} {selectedSemester}</strong>{t('semester.emptyBodyEnd')}
           </p>
         </div>
       ) : (
@@ -619,22 +618,22 @@ export const SemesterScreen: React.FC = () => {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-teal-500/20 text-teal-300 text-[11px] font-bold border border-teal-400/30">
                     <Calculator aria-hidden="true" className="w-3.5 h-3.5" />
-                    Semester {selectedSemester} GPA Calculator
+                    {t('semester.semesterWord')} {selectedSemester} {t('semester.gpaCalculatorSuffix')}
                   </span>
                   {gpaSummary.isEstimate ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-500/20 text-amber-200 text-[11px] font-bold border border-amber-400/30">
                       <AlertTriangle aria-hidden="true" className="w-3 h-3" />
-                      Estimate (See Data Notes Below)
+                      {t('semester.estimateBadge')}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-green-500/20 text-green-300 text-[11px] font-bold border border-green-400/30">
                       <CheckCircle2 aria-hidden="true" className="w-3 h-3" />
-                      Verified Catalog Credits & Marks
+                      {t('semester.verifiedBadge')}
                     </span>
                   )}
                   {matchingSavedRecord && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-blue-500/20 text-blue-200 text-[10px] font-semibold border border-blue-400/30">
-                      Saved {new Date(matchingSavedRecord.updatedAt).toLocaleDateString('en-GB')}
+                      {t('semester.saved')} {new Date(matchingSavedRecord.updatedAt).toLocaleDateString('en-GB')}
                     </span>
                   )}
                 </div>
@@ -647,7 +646,7 @@ export const SemesterScreen: React.FC = () => {
               <div className="flex items-center gap-3 self-start sm:self-auto">
                 <div className="bg-surface/10 backdrop-blur-xs border border-white/15 rounded-2xl px-4 py-2.5 text-center min-w-[135px]">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-teal-300 block">
-                    {gpaSummary.isEstimate ? 'Estimated SGPA' : 'Semester GPA'}
+                    {gpaSummary.isEstimate ? t('semester.estimatedSgpa') : t('semester.semesterGpa')}
                   </span>
                   <div className="text-2xl font-black font-mono tracking-tight text-white">
                     {gpaSummary.semesterGpa !== null ? gpaSummary.semesterGpa.toFixed(2) : '—'}
@@ -655,8 +654,8 @@ export const SemesterScreen: React.FC = () => {
                   </div>
                   <span className="text-[10px] font-bold text-blue-200 block">
                     {gpaSummary.semesterLetterGrade
-                      ? `Grade: ${gpaSummary.semesterLetterGrade}${gpaSummary.hasFailedSubject ? ' (Referred/F)' : ''}`
-                      : `${gpaSummary.evaluatedSubjectCount}/${gpaSummary.totalCatalogSubjects} Subjects`}
+                      ? `${t('semester.gradeLabel')} ${gpaSummary.semesterLetterGrade}${gpaSummary.hasFailedSubject ? t('semester.referredSuffix') : ''}`
+                      : `${gpaSummary.evaluatedSubjectCount}/${gpaSummary.totalCatalogSubjects} ${t('semester.subjectsWord')}`}
                   </span>
                 </div>
               </div>
@@ -666,11 +665,11 @@ export const SemesterScreen: React.FC = () => {
             <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-blue-200">
                 <span>
-                  Evaluated: <strong>{gpaSummary.evaluatedSubjectCount}/{gpaSummary.totalCatalogSubjects}</strong> subjects
+                  {t('semester.evaluated')} <strong>{gpaSummary.evaluatedSubjectCount}/{gpaSummary.totalCatalogSubjects}</strong> {t('semester.subjectsLower')}
                 </span>
                 <span>·</span>
                 <span>
-                  Counted Credits: <strong>{gpaSummary.totalCreditsCounted} Cr</strong>
+                  {t('semester.countedCredits')} <strong>{gpaSummary.totalCreditsCounted} Cr</strong>
                 </span>
               </div>
 
@@ -682,7 +681,7 @@ export const SemesterScreen: React.FC = () => {
                     className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>Apply Standard BTEB Full Marks (Cr × 50)</span>
+                    <span>{t('semester.applyProvisional')}</span>
                   </button>
                 )}
                 <button
@@ -694,10 +693,10 @@ export const SemesterScreen: React.FC = () => {
                   <Save aria-hidden="true" className="w-3.5 h-3.5" />
                   <span>
                     {isSavingRecord
-                      ? 'Saving...'
+                      ? t('semester.saving')
                       : matchingSavedRecord
-                      ? `Update Semester ${selectedSemester} Result`
-                      : `Save Semester ${selectedSemester} Result`}
+                      ? `${t('semester.updatePrefix')} ${selectedSemester} ${t('semester.resultSuffixUpdate')}`
+                      : `${t('semester.savePrefix')} ${selectedSemester} ${t('semester.resultSuffixSave')}`}
                   </span>
                 </button>
               </div>
@@ -713,7 +712,7 @@ export const SemesterScreen: React.FC = () => {
                 <div className="space-y-1">
                   {subjectsMissingCatalogCredits.length > 0 && (
                     <p className="text-[11px] text-amber-900">
-                      • <strong>{subjectsMissingCatalogCredits.length}</strong> subject(s) do not have verified Credits in the catalog. Enter provisional credits in the table below to include them in an estimated GPA calculation.
+                      • <strong>{subjectsMissingCatalogCredits.length}</strong> {t('semester.missingCreditsBody')}
                     </p>
                   )}
                   {gpaSummary.limitations.map((lim, i) => (
@@ -732,13 +731,13 @@ export const SemesterScreen: React.FC = () => {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-2.5 px-2">Subject (Code & Name)</th>
-                    <th className="py-2.5 px-2 text-center w-24">Credits</th>
-                    <th className="py-2.5 px-2 text-center w-28">Full Marks</th>
-                    <th className="py-2.5 px-2 text-center w-32">Obtained Marks</th>
-                    <th className="py-2.5 px-2 text-center w-20">% Score</th>
-                    <th className="py-2.5 px-2 text-center w-20">Grade</th>
-                    <th className="py-2.5 px-2 text-right w-24">Grade Point</th>
+                    <th className="py-2.5 px-2">{t('semester.thSubject')}</th>
+                    <th className="py-2.5 px-2 text-center w-24">{t('semester.thCredits')}</th>
+                    <th className="py-2.5 px-2 text-center w-28">{t('semester.thFullMarks')}</th>
+                    <th className="py-2.5 px-2 text-center w-32">{t('semester.thObtained')}</th>
+                    <th className="py-2.5 px-2 text-center w-20">{t('semester.thPercent')}</th>
+                    <th className="py-2.5 px-2 text-center w-20">{t('semester.thGrade')}</th>
+                    <th className="py-2.5 px-2 text-right w-24">{t('semester.thGradePoint')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -765,11 +764,11 @@ export const SemesterScreen: React.FC = () => {
                             </span>
                             {entry.verificationStatus === 'verified' ? (
                               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-50 text-green-700">
-                                Verified
+                                {t('semester.verified')}
                               </span>
                             ) : (
                               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">
-                                Provisional
+                                {t('semester.provisional')}
                               </span>
                             )}
                           </div>
@@ -795,14 +794,14 @@ export const SemesterScreen: React.FC = () => {
                                 type="number"
                                 min={1}
                                 max={10}
-                                placeholder="Cr?"
+                                placeholder={t('semester.crPlaceholder')}
                                 value={entry.effectiveCredits ?? ''}
                                 onChange={(e) => handleCreditsChange(entry.subjectCode, e.target.value)}
                                 className="w-16 px-2 py-1 text-center font-mono font-bold rounded-lg border border-amber-300 bg-amber-50/60 text-amber-950 focus:outline-none focus:border-blue-600"
-                                title="Catalog credits missing — enter provisional credits"
+                                title={t('semester.creditsMissingTitle')}
                               />
                               <span className="block text-[9px] text-amber-700 font-semibold mt-0.5">
-                                Provisional Cr
+                                {t('semester.provisionalCr')}
                               </span>
                             </div>
                           )}
@@ -820,14 +819,14 @@ export const SemesterScreen: React.FC = () => {
                                 type="number"
                                 min={10}
                                 max={500}
-                                placeholder="e.g. 150"
+                                placeholder={t('semester.fullMarksPlaceholder')}
                                 value={entry.effectiveFullMarks ?? ''}
                                 onChange={(e) => handleFullMarksChange(entry.subjectCode, e.target.value)}
                                 className="w-20 px-2 py-1 text-center font-mono font-bold rounded-lg border border-amber-300 bg-amber-50/60 text-amber-950 focus:outline-none focus:border-blue-600"
-                                title="Catalog full marks not specified — enter full marks"
+                                title={t('semester.fullMarksMissingTitle')}
                               />
                               <span className="block text-[9px] text-amber-700 font-semibold mt-0.5">
-                                {entry.effectiveFullMarks ? 'Provisional Max' : 'Set Max Marks'}
+                                {entry.effectiveFullMarks ? t('semester.provisionalMax') : t('semester.setMaxMarks')}
                               </span>
                             </div>
                           )}
@@ -843,7 +842,7 @@ export const SemesterScreen: React.FC = () => {
                             placeholder={
                               entry.effectiveFullMarks
                                 ? `0 - ${entry.effectiveFullMarks}`
-                                : 'Set Full Marks'
+                                : t('semester.setFullMarksPlaceholder')
                             }
                             value={entry.obtainedMarks ?? ''}
                             onChange={(e) => handleObtainedMarksChange(entry.subjectCode, e.target.value)}
@@ -915,10 +914,10 @@ export const SemesterScreen: React.FC = () => {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-sm sm:text-base font-bold text-text-primary">
-                  Overall Diploma CGPA Calculator (Semesters 1 – 8)
+                  {t('semester.cgpaTitle')}
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                  Estimate · Provisional Reference Weightages
+                  {t('semester.cgpaEstimateBadge')}
                 </span>
               </div>
             </div>
@@ -937,7 +936,7 @@ export const SemesterScreen: React.FC = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Probidhan {reg} Weights
+                {t('semester.probidhan')} {reg} {t('semester.weights')}
               </button>
             ))}
           </div>
@@ -972,7 +971,7 @@ export const SemesterScreen: React.FC = () => {
                       onClick={() => setSelectedSemester(item.semester)}
                       className="text-xs font-extrabold text-text-primary hover:text-blue-600 underline cursor-pointer"
                     >
-                      Sem {item.semester}
+                      {t('semester.semShort')} {item.semester}
                     </button>
                     <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface border border-slate-200 text-blue-900">
                       {item.weightPercent}%
@@ -1003,7 +1002,7 @@ export const SemesterScreen: React.FC = () => {
                 </div>
 
                 <div className="mt-2 pt-1.5 border-t border-slate-200/70 flex items-center justify-between text-[10px]">
-                  <span className="text-slate-500">Weighted:</span>
+                  <span className="text-slate-500">{t('semester.weighted')}</span>
                   <span className="font-mono font-bold text-slate-800">
                     {item.weightedContribution !== null
                       ? item.weightedContribution.toFixed(3)
@@ -1013,13 +1012,13 @@ export const SemesterScreen: React.FC = () => {
 
                 {savedForSem && (
                   <div className="mt-1 flex items-center justify-between text-[9px] text-green-700 font-semibold">
-                    <span>Saved</span>
+                    <span>{t('semester.saved')}</span>
                     <button
                       type="button"
                       onClick={() => handleDeleteSavedRecord(savedForSem)}
                       className="text-rose-500 hover:text-rose-700"
                       aria-label="Delete saved semester record"
-                      title="Delete saved semester record"
+                      title={t('semester.deleteRecordTitle')}
                     >
                       <Trash2 aria-hidden="true" className="w-3 h-3" />
                     </button>
@@ -1036,8 +1035,8 @@ export const SemesterScreen: React.FC = () => {
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-teal-300 block">
                 {cgpaCalculation.completedSemestersCount === 8
-                  ? `Estimated 8-Sem Weighted CGPA (${cgpaWeightRegulation})`
-                  : `Partial Weighted CGPA (${cgpaCalculation.completedSemestersCount}/8 Semesters)`}
+                  ? `${t('semester.estimatedCgpa')} (${cgpaWeightRegulation})`
+                  : `${t('semester.partialCgpa')} (${cgpaCalculation.completedSemestersCount}${t('semester.of8Semesters')})`}
               </span>
               <div className="text-2xl font-black font-mono mt-0.5">
                 {cgpaCalculation.weightedCgpa !== null
@@ -1046,7 +1045,7 @@ export const SemesterScreen: React.FC = () => {
                 <span className="text-xs font-normal text-blue-300"> / 4.00</span>
               </div>
               <span className="text-[10px] text-blue-200 block mt-0.5">
-                Weight Covered: {cgpaCalculation.totalWeightCovered}% of 100%
+                {t('semester.weightCovered')} {cgpaCalculation.totalWeightCovered}{t('semester.weightCoveredSuffix')}
               </span>
             </div>
             <Award aria-hidden="true" className="w-8 h-8 text-teal-400 shrink-0" />
@@ -1054,7 +1053,7 @@ export const SemesterScreen: React.FC = () => {
 
           <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-center">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-              Simple Arithmetic Mean (For Comparison Only)
+              {t('semester.simpleMean')}
             </span>
             <div className="text-xl font-bold font-mono text-slate-800 mt-0.5">
               {cgpaCalculation.arithmeticMeanGpa !== null
@@ -1066,7 +1065,7 @@ export const SemesterScreen: React.FC = () => {
 
           <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-center">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-              Provisional Weightage Table (Reg {cgpaWeightRegulation})
+              {t('semester.provWeightTable')} ({t('semester.regAbbr')} {cgpaWeightRegulation})
             </span>
             <div className="text-[11px] font-mono font-bold text-slate-800 mt-1 leading-relaxed">
               {([1, 2, 3, 4, 5, 6, 7, 8] as SemesterNumber[])
@@ -1089,10 +1088,10 @@ export const SemesterScreen: React.FC = () => {
           >
             <Share2 aria-hidden="true" className="w-3.5 h-3.5" />
             {cgpaShareState === 'shared'
-              ? 'Shared'
+              ? t('semester.shared')
               : cgpaShareState === 'copied'
-              ? 'Copied to clipboard'
-              : 'Share CGPA'}
+              ? t('semester.copied')
+              : t('semester.shareCgpa')}
           </button>
         </div>
       </div>
@@ -1105,7 +1104,7 @@ export const SemesterScreen: React.FC = () => {
           </div>
           <div>
             <h2 className="text-sm font-bold text-text-primary">
-              Official BTEB Board Examination Results (1st – 8th Semester)
+              {t('semester.btebBannerTitle')}
             </h2>
           </div>
         </div>
@@ -1114,7 +1113,7 @@ export const SemesterScreen: React.FC = () => {
           onClick={() => setActiveScreen('bteb_results')}
           className="px-4 py-2.5 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer"
         >
-          Open BTEB Results →
+          {t('semester.openResults')}
         </button>
       </div>
 
@@ -1122,7 +1121,7 @@ export const SemesterScreen: React.FC = () => {
       <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs text-xs space-y-2.5">
         <h4 className="font-bold text-text-primary flex items-center gap-1.5">
           <Award aria-hidden="true" className="w-4 h-4 text-amber-500" />
-          <span>Official BTEB 4.00 Grading Scale Reference</span>
+          <span>{t('semester.gradeScaleRef')}</span>
         </h4>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           {OFFICIAL_BTEB_GRADE_SCALE.map((row) => (
@@ -1145,31 +1144,32 @@ export const SemesterScreen: React.FC = () => {
       {/* How GPA is Calculated */}
       <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs text-xs space-y-2.5">
         <div>
-          <h4 className="font-bold text-text-primary text-sm">How GPA is Calculated</h4>
+          <h4 className="font-bold text-text-primary text-sm">{t('semester.howGpaTitle')}</h4>
           <p className="text-slate-500 mt-0.5">
-            The semester GPA is a credit-weighted average of grade points across all subjects.
+            {t('semester.howGpaBody')}
           </p>
         </div>
         <div className="rounded-xl bg-slate-50 border border-slate-200 py-3 px-2 text-center font-mono font-extrabold text-sm text-text-primary">
           GPA = Σ(C × GP) / ΣC
         </div>
         <p className="text-slate-500">
-          Where <span className="font-bold text-text-primary">C</span> is the credit of each subject
-          and <span className="font-bold text-text-primary">GP</span> is the grade point obtained in
-          that subject.
+          {t('semester.where')}{' '}
+          <span className="font-bold text-text-primary">C</span> {t('semester.whereCredit')}{' '}
+          {t('semester.whereAnd')}{' '}
+          <span className="font-bold text-text-primary">GP</span> {t('semester.whereGp')}
         </p>
         <div className="border-t border-slate-200/80 pt-2.5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Worked Example — 1st Semester
+            {t('semester.workedExample')}
           </span>
           <div className="overflow-x-auto mt-2">
             <table className="w-full text-left">
               <thead>
                 <tr className="text-[10px] uppercase tracking-wider text-slate-500">
-                  <th className="py-1.5 pr-2 font-bold">Subject</th>
+                  <th className="py-1.5 pr-2 font-bold">{t('semester.exSubject')}</th>
                   <th className="py-1.5 px-2 font-bold text-center">C</th>
-                  <th className="py-1.5 px-2 font-bold text-center">Marks %</th>
-                  <th className="py-1.5 px-2 font-bold text-center">Grade</th>
+                  <th className="py-1.5 px-2 font-bold text-center">{t('semester.exMarks')}</th>
+                  <th className="py-1.5 px-2 font-bold text-center">{t('semester.thGrade')}</th>
                   <th className="py-1.5 px-2 font-bold text-center">GP</th>
                   <th className="py-1.5 pl-2 font-bold text-right">C×GP</th>
                 </tr>
@@ -1200,7 +1200,7 @@ export const SemesterScreen: React.FC = () => {
                   </tr>
                 ))}
                 <tr className="border-t border-slate-200 font-bold">
-                  <td className="py-2 pr-2 text-text-primary">Total</td>
+                  <td className="py-2 pr-2 text-text-primary">{t('semester.total')}</td>
                   <td className="py-2 px-2 text-center font-mono">10</td>
                   <td className="py-2 px-2" />
                   <td className="py-2 px-2" />
@@ -1219,20 +1219,19 @@ export const SemesterScreen: React.FC = () => {
       {/* BTEB Grade Scale */}
       <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs text-xs space-y-2.5">
         <div>
-          <h4 className="font-bold text-text-primary text-sm">BTEB Grade Scale</h4>
+          <h4 className="font-bold text-text-primary text-sm">{t('semester.gradeScaleTitle')}</h4>
           <p className="text-slate-500 mt-0.5">
-            Grade and grade point are determined by the percentage of total marks obtained (theory +
-            practical combined).
+            {t('semester.gradeScaleBody')}
           </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
               <tr className="text-[10px] uppercase tracking-wider text-slate-500">
-                <th className="py-1.5 pr-2 font-bold">Marks (%)</th>
-                <th className="py-1.5 px-2 font-bold text-center">Grade</th>
-                <th className="py-1.5 px-2 font-bold text-center">Point (GP)</th>
-                <th className="py-1.5 pl-2 font-bold text-right">Status</th>
+                <th className="py-1.5 pr-2 font-bold">{t('semester.marksPercent')}</th>
+                <th className="py-1.5 px-2 font-bold text-center">{t('semester.thGrade')}</th>
+                <th className="py-1.5 px-2 font-bold text-center">{t('semester.pointGp')}</th>
+                <th className="py-1.5 pl-2 font-bold text-right">{t('semester.statusCol')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1261,7 +1260,7 @@ export const SemesterScreen: React.FC = () => {
                             : 'inline-block px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold'
                         }
                       >
-                        {passed ? 'Pass' : 'Fail'}
+                        {passed ? t('semester.pass') : t('semester.fail')}
                       </span>
                     </td>
                   </tr>
@@ -1273,9 +1272,7 @@ export const SemesterScreen: React.FC = () => {
         <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 flex items-start gap-2">
           <Info aria-hidden="true" className="w-4 h-4 text-brand-blue shrink-0 mt-0.5" />
           <p className="text-slate-600">
-            <span className="font-bold text-text-primary block">Minimum Passing Grade</span>A student
-            must obtain at least 40% marks in a subject to pass, earning a D grade with a grade
-            point of 2.00.
+            <span className="font-bold text-text-primary block">{t('semester.minPassTitle')}</span>{t('semester.minPassBody')}
           </p>
         </div>
       </div>
@@ -1283,13 +1280,13 @@ export const SemesterScreen: React.FC = () => {
       {/* Semester Wise GPA Priorities */}
       <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs text-xs space-y-2.5">
         <h4 className="font-bold text-text-primary text-sm">
-          Semester Wise GPA Priorities for Regulations
+          {t('semester.prioritiesTitle')}
         </h4>
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
               <tr className="text-[10px] uppercase tracking-wider text-slate-500">
-                <th className="py-1.5 pr-2 font-bold">Semester</th>
+                <th className="py-1.5 pr-2 font-bold">{t('semester.semesterWord')}</th>
                 {(['2010', '2016', '2022'] as CalculatorRegulation[]).map((reg) => (
                   <th key={reg} className="py-1.5 px-2 font-bold text-center">
                     {reg}
@@ -1301,7 +1298,7 @@ export const SemesterScreen: React.FC = () => {
               {([1, 2, 3, 4, 5, 6, 7, 8] as SemesterNumber[]).map((s) => (
                 <tr key={s} className="border-t border-slate-200/80">
                   <td className="py-2 pr-2 font-semibold text-text-primary">
-                    {s === 1 ? '1st' : s === 2 ? '2nd' : s === 3 ? '3rd' : `${s}th`}
+                    {s === 1 ? t('semester.ordinal1st') : s === 2 ? t('semester.ordinal2nd') : s === 3 ? t('semester.ordinal3rd') : `${s}${t('semester.ordinalTh')}`}
                   </td>
                   {(['2010', '2016', '2022'] as CalculatorRegulation[]).map((reg) => (
                     <td key={reg} className="py-2 px-2 text-center font-mono">
@@ -1311,7 +1308,7 @@ export const SemesterScreen: React.FC = () => {
                 </tr>
               ))}
               <tr className="border-t border-slate-200 font-bold">
-                <td className="py-2 pr-2 text-text-primary">Total</td>
+                <td className="py-2 pr-2 text-text-primary">{t('semester.total')}</td>
                 {(['2010', '2016', '2022'] as CalculatorRegulation[]).map((reg) => (
                   <td key={reg} className="py-2 px-2 text-center font-mono">
                     {([1, 2, 3, 4, 5, 6, 7, 8] as SemesterNumber[]).reduce(
@@ -1329,33 +1326,30 @@ export const SemesterScreen: React.FC = () => {
 
       {/* How to Use CGPA Calculator */}
       <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs text-xs space-y-2.5">
-        <h4 className="font-bold text-text-primary text-sm">How to Use CGPA Calculator</h4>
+        <h4 className="font-bold text-text-primary text-sm">{t('semester.howToUseTitle')}</h4>
         <p className="text-slate-500">
-          Our BTEB CGPA calculator is designed for diploma/polytechnic students to easily track
-          academic progress. Whether you have completed all semesters or are planning future
-          targets, this tool helps you calculate accurate CGPA.
+          {t('semester.howToUseBody')}
         </p>
         <ol className="list-decimal list-inside space-y-1.5 text-slate-600">
-          <li>Choose your regulation year (2010, 2016, or 2022) with the Probidhan switcher above.</li>
-          <li>Enter semester-wise GPA scores (0.00 to 4.00 scale) in the semester grid.</li>
-          <li>See your automatically calculated CGPA in the summary cards.</li>
-          <li>Clear the semester GPA inputs to start fresh calculations.</li>
+          <li>{t('semester.howStep1')}</li>
+          <li>{t('semester.howStep2')}</li>
+          <li>{t('semester.howStep3')}</li>
+          <li>{t('semester.howStep4')}</li>
         </ol>
         <p className="text-slate-500">
-          <span className="font-bold text-text-primary">Tip:</span> You can estimate future
-          semester requirements by entering target GPAs for incomplete semesters.
+          <span className="font-bold text-text-primary">{t('semester.tipLabel')}</span> {t('semester.tipBody')}
         </p>
       </div>
 
       {/* Benefits of Tracking Your CGPA */}
       <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs text-xs space-y-2.5">
-        <h4 className="font-bold text-text-primary text-sm">Benefits of Tracking Your CGPA</h4>
+        <h4 className="font-bold text-text-primary text-sm">{t('semester.benefitsTitle')}</h4>
         <ul className="space-y-1.5 text-slate-600">
           {[
-            'Monitor academic progress throughout your diploma program',
-            'Plan target GPAs for upcoming semesters',
-            'Understand how each semester impacts your overall performance',
-            'Prepare for higher education and career opportunities'
+            t('semester.benefit1'),
+            t('semester.benefit2'),
+            t('semester.benefit3'),
+            t('semester.benefit4')
           ].map((item) => (
             <li key={item} className="flex items-start gap-2">
               <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 text-brand-blue shrink-0 mt-0.5" />

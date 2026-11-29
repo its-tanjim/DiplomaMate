@@ -56,3 +56,14 @@ export function useLanguage(): { lang: Language; setLanguage: (l: Language) => v
   }
   return ctx;
 }
+
+// Safe variant for components shared with the admin app, which
+// intentionally has no LanguageProvider: outside a provider it falls back
+// to English instead of throwing, so the admin bundle keeps working.
+export function useOptionalLanguage(): { lang: Language; t: (key: string) => string } {
+  const ctx = useContext(LanguageContext);
+  if (!ctx) {
+    return { lang: 'en', t: (key: string): string => strings.en[key] ?? key };
+  }
+  return { lang: ctx.lang, t: ctx.t };
+}

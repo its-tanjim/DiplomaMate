@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../services/apiClient';
+import { useLanguage } from '../../context/LanguageContext';
 import { SearchableCollegeSelect } from '../common/SearchableCollegeSelect';
 import { SearchableDepartmentSelect } from '../common/SearchableDepartmentSelect';
 import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
@@ -32,6 +33,13 @@ export const TeacherProfileSetupScreen: React.FC = () => {
     setActiveScreen,
     showToast
   } = useApp();
+
+  const { t, lang } = useLanguage();
+
+  // Display names for shifts and semester ordinals in the current
+  // language; the stored values stay English (they are data).
+  const shiftName = (s: Shift): string => (s === 'Morning' ? t('routine.shiftMorning') : t('routine.shiftDay'));
+  const semOrdinal = (s: number): string => t(`teacher.ord${s}`);
 
   const [name, setName] = useState(currentTeacherProfile?.name || '');
   const [phone, setPhone] = useState(currentTeacherProfile?.phone || '');
@@ -104,22 +112,22 @@ export const TeacherProfileSetupScreen: React.FC = () => {
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
 
-    if (!name.trim()) newErrors.name = 'Full name is required.';
+    if (!name.trim()) newErrors.name = t('teacherSetup.errName');
     
     // Validate BD phone format: 01XXXXXXXXX or +8801XXXXXXXXX
     const bdPhoneRegex = /^(?:\+?8801|01)[3-9]\d{8}$/;
     const cleanPhone = phone.replace(/[\s-]/g, '');
     if (!cleanPhone) {
-      newErrors.phone = 'Phone number is required.';
+      newErrors.phone = t('teacherSetup.errPhoneRequired');
     } else if (!bdPhoneRegex.test(cleanPhone)) {
-      newErrors.phone = 'Enter a valid Bangladesh mobile number (e.g. 01712345678 or +8801819334455).';
+      newErrors.phone = t('teacherSetup.errPhoneInvalid');
     }
 
-    if (!college) newErrors.college = 'College selection is required.';
-    if (!department) newErrors.department = 'Department selection is required.';
-    if (semestersTaught.length === 0) newErrors.semesters = 'Select at least one semester you teach.';
-    if (sectionsTaught.length === 0) newErrors.sections = 'Select at least one section you teach.';
-    if (selectedSubjects.length === 0) newErrors.subjects = 'Select or enter at least one teaching subject.';
+    if (!college) newErrors.college = t('teacherSetup.errCollege');
+    if (!department) newErrors.department = t('teacherSetup.errDepartment');
+    if (semestersTaught.length === 0) newErrors.semesters = t('teacherSetup.errSemesters');
+    if (sectionsTaught.length === 0) newErrors.sections = t('teacherSetup.errSections');
+    if (selectedSubjects.length === 0) newErrors.subjects = t('teacherSetup.errSubjects');
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -128,7 +136,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) {
-      showToast('⚠️ Please fix the highlighted errors.');
+      showToast(t('teacherSetup.toastFixErrors'));
       return;
     }
 
@@ -152,7 +160,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
         });
         const data = await res.json().catch(() => ({} as { error?: string }));
         if (!res.ok) {
-          showToast(data?.error || 'Could not save your email. Please try again.');
+          showToast(data?.error || t('teacherSetup.toastEmailFailed'));
           return;
         }
       } catch {
@@ -194,13 +202,13 @@ export const TeacherProfileSetupScreen: React.FC = () => {
       }
 
       if (emailSyncFailed) {
-        showToast('Profile saved on this device. Email could not be saved to the server — check your connection and try again.');
+        showToast(t('teacherSetup.toastProfileSavedEmailFailed'));
       } else {
-        showToast('Profile setup complete! Welcome to your Teacher Dashboard.');
+        showToast(t('teacherSetup.toastProfileComplete'));
       }
       setActiveScreen('home');
     } catch (err: any) {
-      showToast('Error updating profile: ' + (err.message || 'Server error'));
+      showToast(t('teacherSetup.toastUpdateError') + ' ' + (err.message || 'Server error'));
     } finally {
       setIsSaving(false);
     }
@@ -219,7 +227,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
             </div>
             <div>
               <h1 className="text-base sm:text-lg font-bold text-text-primary">
-                Teacher Profile Setup
+                {t('teacherSetup.title')}
               </h1>
             </div>
           </div>
@@ -228,12 +236,12 @@ export const TeacherProfileSetupScreen: React.FC = () => {
           {isVerified ? (
             <span className="bg-green-50 text-green-700 border border-green-200 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
               <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 text-green-600" />
-              <span>Verified Faculty</span>
+              <span>{t('teacher.verifiedFaculty')}</span>
             </span>
           ) : (
             <span className="bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
               <AlertTriangle aria-hidden="true" className="w-3.5 h-3.5 text-amber-600" />
-              <span>Pending Admin Review</span>
+              <span>{t('teacherSetup.pendingReview')}</span>
             </span>
           )}
         </div>
@@ -242,7 +250,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
           <div className="mt-3 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 text-xs text-amber-900 flex items-start gap-2">
             <Info aria-hidden="true" className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
-              Your profile is registered with <strong>Pending</strong> status. An Academic Administrator will verify your credentials before Class Captain verification privileges activate.
+              {t('teacherSetup.pendingNoteA')} <strong>{t('teacherSetup.pendingStatus')}</strong> {t('teacherSetup.pendingNoteB')}
             </span>
           </div>
         )}
@@ -254,18 +262,18 @@ export const TeacherProfileSetupScreen: React.FC = () => {
         <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
           <h2 className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-1.5 pb-2 border-b border-slate-100">
             <UserCheck aria-hidden="true" className="w-4 h-4 text-blue-600" />
-            <span>Personal & Contact Credentials</span>
+            <span>{t('teacherSetup.sectionPersonal')}</span>
           </h2>
 
           <div>
             <label className="block text-xs font-semibold text-text-primary mb-1">
-              Full Name <span className="text-rose-500">*</span>
+              {t('teacherSetup.fullName')} <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Engr. Md. Rafiqul Islam"
+              placeholder={t('teacherSetup.fullNamePlaceholder')}
               className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
             {errors.name && <p className="text-[11px] text-rose-500 mt-1">{errors.name}</p>}
@@ -274,7 +282,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-text-primary mb-1">
-                Official Phone Number <span className="text-rose-500">*</span>
+                {t('teacherSetup.phone')} <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <Phone aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
@@ -282,7 +290,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
                   type="text"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="01712345678 or +8801819334455"
+                  placeholder={t('teacherSetup.phonePlaceholder')}
                   className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
               </div>
@@ -291,7 +299,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-text-primary mb-1">
-                Official Email (Optional)
+                {t('teacherSetup.email')}
               </label>
               <div className="relative">
                 <Mail aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
@@ -308,21 +316,21 @@ export const TeacherProfileSetupScreen: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-text-primary mb-1">
-              Faculty Designation <span className="text-rose-500">*</span>
+              {t('teacherSetup.designation')} <span className="text-rose-500">*</span>
             </label>
             <select
               value={designation}
               onChange={(e) => setDesignation(e.target.value)}
               className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-teal-500"
             >
-              <option value="Chief Instructor & Head of Dept">Chief Instructor & Head of Dept</option>
-              <option value="Senior Instructor & Guide Teacher">Senior Instructor & Guide Teacher</option>
-              <option value="Senior Instructor">Senior Instructor</option>
-              <option value="Instructor (Tech)">Instructor (Tech)</option>
-              <option value="Junior Instructor">Junior Instructor</option>
-              <option value="Workshop Superintendent">Workshop Superintendent</option>
-              <option value="Craft Instructor">Craft Instructor</option>
-              <option value="Guest Lecturer">Guest Lecturer</option>
+              <option value="Chief Instructor & Head of Dept">{t('teacherSetup.desigChief')}</option>
+              <option value="Senior Instructor & Guide Teacher">{t('teacherSetup.desigSeniorGuide')}</option>
+              <option value="Senior Instructor">{t('teacherSetup.desigSenior')}</option>
+              <option value="Instructor (Tech)">{t('teacherSetup.desigInstructor')}</option>
+              <option value="Junior Instructor">{t('teacherSetup.desigJunior')}</option>
+              <option value="Workshop Superintendent">{t('teacherSetup.desigWorkshop')}</option>
+              <option value="Craft Instructor">{t('teacherSetup.desigCraft')}</option>
+              <option value="Guest Lecturer">{t('teacherSetup.desigGuest')}</option>
             </select>
           </div>
         </div>
@@ -331,7 +339,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
         <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
           <h2 className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-1.5 pb-2 border-b border-slate-100">
             <Building2 aria-hidden="true" className="w-4 h-4 text-blue-600" />
-            <span>Institutional Assignment</span>
+            <span>{t('teacherSetup.sectionInstitution')}</span>
           </h2>
 
           {/* Searchable College Autocomplete */}
@@ -357,7 +365,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-text-primary mb-1">
-                Teaching Shift <span className="text-rose-500">*</span>
+                {t('teacherSetup.shift')} <span className="text-rose-500">*</span>
               </label>
               <div className="flex gap-2">
                 {(['Morning', 'Day', 'Both'] as const).map(s => (
@@ -371,7 +379,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
                         : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    {s}
+                    {s === 'Both' ? t('teacherSetup.shiftBoth') : shiftName(s)}
                   </button>
                 ))}
               </div>
@@ -379,7 +387,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-text-primary mb-1">
-                Room / Faculty Lab
+                {t('teacherSetup.room')}
               </label>
               <div className="relative">
                 <MapPin aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
@@ -387,7 +395,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
                   type="text"
                   value={room}
                   onChange={(e) => setRoom(e.target.value)}
-                  placeholder="Academic Bldg 2, Room 304"
+                  placeholder={t('teacherSetup.roomPlaceholder')}
                   className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
               </div>
@@ -396,7 +404,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-text-primary mb-1">
-              Consulting & Counseling Hours
+              {t('teacherSetup.consulting')}
             </label>
             <div className="relative">
               <Clock aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
@@ -404,7 +412,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
                 type="text"
                 value={consultingHours}
                 onChange={(e) => setConsultingHours(e.target.value)}
-                placeholder="e.g. Mon & Wed: 11:00 AM - 01:00 PM"
+                placeholder={t('teacherSetup.consultingPlaceholder')}
                 className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
             </div>
@@ -415,12 +423,12 @@ export const TeacherProfileSetupScreen: React.FC = () => {
         <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
           <h2 className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-1.5 pb-2 border-b border-slate-100">
             <BookOpen aria-hidden="true" className="w-4 h-4 text-teal-600" />
-            <span>Semesters & Teaching Subjects</span>
+            <span>{t('teacherSetup.sectionSemesters')}</span>
           </h2>
 
           <div>
             <label className="block text-xs font-semibold text-text-primary mb-1.5">
-              Semesters Taught (1st – 8th) <span className="text-rose-500">*</span>
+              {t('teacherSetup.semestersTaught')} <span className="text-rose-500">*</span>
             </label>
             <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
               {([1, 2, 3, 4, 5, 6, 7, 8] as SemesterNumber[]).map(sem => {
@@ -436,7 +444,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
                         : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    Sem {sem}
+                    {t('teacherSetup.semLabel')} {sem}
                   </button>
                 );
               })}
@@ -446,8 +454,8 @@ export const TeacherProfileSetupScreen: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-text-primary mb-1.5">
-              Sections You Teach <span className="text-rose-500">*</span>
-              <span className="font-normal text-slate-500"> — {shift === 'Both' ? 'all 4 sections' : `${shift} shift: ${sectionsForShift(shift).join(' & ')}`}</span>
+              {t('teacherSetup.sectionsTaught')} <span className="text-rose-500">*</span>
+              <span className="font-normal text-slate-500"> — {shift === 'Both' ? t('teacherSetup.sectionsHintAll') : `${shiftName(shift)} ${t('teacherSetup.shiftWordLower')}: ${sectionsForShift(shift).join(lang === 'bn' ? ' ও ' : ' & ')}`}</span>
             </label>
             <div className="flex flex-wrap gap-1.5">
               {sectionsForShift(shift).map(sec => {
@@ -463,12 +471,12 @@ export const TeacherProfileSetupScreen: React.FC = () => {
                         : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    Section {sec}
+                    {t('teacher.sectionWord')} {sec}
                   </button>
                 );
               })}
             </div>
-            <p className="text-[11px] text-slate-500 mt-1">Pick one section or both — you can view and take attendance for either or both together.</p>
+            <p className="text-[11px] text-slate-500 mt-1">{t('teacherSetup.sectionsPickHint')}</p>
             {errors.sections && <p className="text-[11px] text-rose-500 mt-1">{errors.sections}</p>}
           </div>
 
@@ -481,7 +489,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
               isMulti={true}
               selectedSubjects={selectedSubjects}
               onMultiSelect={(nextSubjects) => setSelectedSubjects(nextSubjects)}
-              label="Teaching Subjects (Auto-Suggested from BTEB Central Catalog)"
+              label={t('teacherSetup.subjectsLabel')}
               required
             />
             {errors.subjects && <p className="text-[11px] text-rose-500 mt-1">{errors.subjects}</p>}
@@ -494,7 +502,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
             <div className="flex items-center gap-2">
               <ShieldCheck aria-hidden="true" className="w-4 h-4 text-green-600" />
               <h2 className="text-xs font-bold text-text-primary uppercase tracking-wider">
-                Guide Teacher Authorization
+                {t('teacherSetup.sectionGuide')}
               </h2>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
@@ -513,7 +521,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[11px] font-semibold text-text-primary mb-1">
-                    Cohort Semester
+                    {t('teacherSetup.guideSemester')}
                   </label>
                   <select
                     value={guideSemester}
@@ -521,30 +529,30 @@ export const TeacherProfileSetupScreen: React.FC = () => {
                     className="w-full px-2 py-1.5 text-xs bg-surface border border-slate-200 rounded-lg text-text-primary"
                   >
                     {[1, 2, 3, 4, 5, 6, 7, 8].map(sem => (
-                      <option key={sem} value={sem}>{sem}th Semester</option>
+                      <option key={sem} value={sem}>{semOrdinal(sem)} {t('teacher.semesterWord')}</option>
                     ))}
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-text-primary mb-1">
-                    Cohort Shift
+                    {t('teacherSetup.guideShift')}
                   </label>
                   <select
                     value={guideShift}
                     onChange={(e) => setGuideShift(e.target.value as Shift)}
                     className="w-full px-2 py-1.5 text-xs bg-surface border border-slate-200 rounded-lg text-text-primary"
                   >
-                    <option value="Morning">Morning</option>
-                    <option value="Day">Day</option>
+                    <option value="Morning">{t('routine.shiftMorning')}</option>
+                    <option value="Day">{t('routine.shiftDay')}</option>
                   </select>
                 </div>
               </div>
-              <p className="text-[11px] text-green-800">As guide teacher of this semester + shift you cover both its sections — captain applications from both sections come to you.</p>
+              <p className="text-[11px] text-green-800">{t('teacherSetup.guideNote')}</p>
             </div>
           ) : (
             <p className="text-xs text-slate-500">
-              Enable this if you are assigned as the primary Guide Teacher for a specific semester and shift (both its sections).
+              {t('teacherSetup.guideOffNote')}
             </p>
           )}
         </div>
@@ -556,7 +564,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
             onClick={() => setActiveScreen('home')}
             className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-surface hover:bg-slate-50 transition-colors"
           >
-            Skip for Now
+            {t('teacherSetup.skip')}
           </button>
           <button
             type="submit"
@@ -564,10 +572,10 @@ export const TeacherProfileSetupScreen: React.FC = () => {
             className="flex-2 py-2.5 rounded-xl bg-brand-teal hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-teal-700/20 transition-all cursor-pointer disabled:opacity-50"
           >
             {isSaving ? (
-              <span>Saving Profile...</span>
+              <span>{t('teacherSetup.saving')}</span>
             ) : (
               <>
-                <span>Complete Profile & Open Dashboard</span>
+                <span>{t('teacherSetup.complete')}</span>
                 <ArrowRight aria-hidden="true" className="w-4 h-4" />
               </>
             )}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { 
   Bell, 
   Plus, 
@@ -27,8 +28,25 @@ export const RemindersScreen: React.FC = () => {
     updateNotifications
   } = useApp();
 
+  const { t } = useLanguage();
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [showAddModal, setShowAddModal] = useState(false);
+
+  // Category / priority values are stored data; the screen maps each
+  // value to its translated label instead of rendering the raw value.
+  const categoryLabels: Record<string, string> = {
+    All: 'reminders.catAll',
+    Exam: 'reminders.catExam',
+    Assignment: 'reminders.catAssignment',
+    'Lab Report': 'reminders.catLabReport',
+    'BTEB Notice': 'reminders.catBtebNotice',
+    Personal: 'reminders.catPersonal'
+  };
+  const priorityLabels: Record<string, string> = {
+    High: 'reminders.priorityHigh',
+    Medium: 'reminders.priorityMedium',
+    Normal: 'reminders.priorityNormal'
+  };
 
   // Form state
   const [newReminder, setNewReminder] = useState<Omit<ReminderItem, 'id' | 'isCompleted'>>({
@@ -78,7 +96,7 @@ export const RemindersScreen: React.FC = () => {
                 <Bell aria-hidden="true" className="w-4 h-4" />
               </div>
               <h1 className="ios-large-title text-lg font-bold text-text-primary">
-                Academic Reminders
+                {t('reminders.title')}
               </h1>
             </div>
           </div>
@@ -88,7 +106,7 @@ export const RemindersScreen: React.FC = () => {
             className="bg-brand-blue hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors self-start sm:self-auto cursor-pointer"
           >
             <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>New Reminder</span>
+            <span>{t('reminders.newReminder')}</span>
           </button>
         </div>
 
@@ -104,7 +122,7 @@ export const RemindersScreen: React.FC = () => {
                   : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200/60'
               }`}
             >
-              {cat}
+              {t(categoryLabels[cat])}
             </button>
           ))}
         </div>
@@ -114,18 +132,18 @@ export const RemindersScreen: React.FC = () => {
       <ReminderLeadTimeSlider
         value={notifications.routineLeadMinutes}
         onChange={(mins) => updateNotifications({ routineLeadMinutes: mins })}
-        label="Notification Alert Lead Time"
+        label={t('reminders.leadTimeLabel')}
         helperText=""
       />
 
       {/* Stats Summary Strip */}
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="bg-surface rounded-xl border border-slate-200 p-3 shadow-xs flex items-center justify-between">
-          <span className="text-slate-600 font-medium">Pending Tasks</span>
+          <span className="text-slate-600 font-medium">{t('reminders.pendingTasks')}</span>
           <span className="font-bold text-amber-600 font-mono text-sm">{activeCount}</span>
         </div>
         <div className="bg-surface rounded-xl border border-slate-200 p-3 shadow-xs flex items-center justify-between">
-          <span className="text-slate-600 font-medium">Completed</span>
+          <span className="text-slate-600 font-medium">{t('reminders.completed')}</span>
           <span className="font-bold text-green-600 font-mono text-sm">{completedCount}</span>
         </div>
       </div>
@@ -135,8 +153,8 @@ export const RemindersScreen: React.FC = () => {
         {filteredReminders.length === 0 ? (
           <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
             <BookmarkCheck aria-hidden="true" className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-            <h3 className="text-sm font-bold text-text-primary">No reminders yet</h3>
-            <p className="text-xs text-slate-500 mt-1">Add a new reminder to stay on track with your diploma studies.</p>
+            <h3 className="text-sm font-bold text-text-primary">{t('reminders.noReminders')}</h3>
+            <p className="text-xs text-slate-500 mt-1">{t('reminders.noRemindersHint')}</p>
           </div>
         ) : (
           filteredReminders.map((rem) => {
@@ -157,7 +175,7 @@ export const RemindersScreen: React.FC = () => {
                   <button
                     onClick={() => void toggleReminder(rem.id)}
                     className="mt-0.5 text-slate-400 hover:text-green-600 transition-colors p-0.5 cursor-pointer"
-                    title={isCompleted ? 'Mark Pending' : 'Mark Completed'}
+                    title={isCompleted ? t('reminders.markPending') : t('reminders.markCompleted')}
                   >
                     {isCompleted ? (
                       <CheckCircle2 aria-hidden="true" className="w-5 h-5 text-green-600" />
@@ -169,7 +187,7 @@ export const RemindersScreen: React.FC = () => {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-0.5">
                       <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-                        {rem.category}
+                        {categoryLabels[rem.category] ? t(categoryLabels[rem.category]) : rem.category}
                       </span>
                       <span className="text-slate-300">·</span>
                       <span className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${
@@ -179,7 +197,7 @@ export const RemindersScreen: React.FC = () => {
                             ? 'bg-amber-50 text-amber-700' 
                             : 'bg-slate-100 text-slate-600'
                       }`}>
-                        {rem.priority} Priority
+                        {priorityLabels[rem.priority] ? t(priorityLabels[rem.priority]) : rem.priority} {t('reminders.priorityWord')}
                       </span>
                     </div>
 
@@ -237,7 +255,7 @@ export const RemindersScreen: React.FC = () => {
                 <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
                   <Bell aria-hidden="true" className="w-4 h-4" />
                 </div>
-                <h3 id="reminders-add-title" className="font-bold text-text-primary text-base">Schedule Reminder</h3>
+                <h3 id="reminders-add-title" className="font-bold text-text-primary text-base">{t('reminders.scheduleReminder')}</h3>
               </div>
               <button 
                 onClick={() => setShowAddModal(false)}
@@ -250,12 +268,12 @@ export const RemindersScreen: React.FC = () => {
             <form onSubmit={handleAddSubmit} className="space-y-3 mt-3">
               <div>
                 <label className="block text-xs font-semibold text-text-primary mb-1">
-                  Reminder Title
+                  {t('reminders.reminderTitle')}
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Microprocessor Midterm Exam"
+                  placeholder={t('reminders.titlePlaceholder')}
                   value={newReminder.title}
                   onChange={(e) => setNewReminder({ ...newReminder, title: e.target.value })}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
@@ -264,36 +282,36 @@ export const RemindersScreen: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">Category</label>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">{t('reminders.category')}</label>
                   <select
                     value={newReminder.category}
                     onChange={(e) => setNewReminder({ ...newReminder, category: e.target.value as any })}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   >
-                    <option value="Exam">Exam / Class Test</option>
-                    <option value="Assignment">Assignment Submission</option>
-                    <option value="Lab Report">Lab Report & Jobs</option>
-                    <option value="BTEB Notice">BTEB Notice / Form</option>
-                    <option value="Personal">Personal Study</option>
+                    <option value="Exam">{t('reminders.optExam')}</option>
+                    <option value="Assignment">{t('reminders.optAssignment')}</option>
+                    <option value="Lab Report">{t('reminders.optLabReport')}</option>
+                    <option value="BTEB Notice">{t('reminders.optBtebNotice')}</option>
+                    <option value="Personal">{t('reminders.optPersonal')}</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">Priority</label>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">{t('reminders.priority')}</label>
                   <select
                     value={newReminder.priority}
                     onChange={(e) => setNewReminder({ ...newReminder, priority: e.target.value as any })}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
                   >
-                    <option value="High">High (Red Alert)</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Normal">Normal</option>
+                    <option value="High">{t('reminders.optHigh')}</option>
+                    <option value="Medium">{t('reminders.optMedium')}</option>
+                    <option value="Normal">{t('reminders.optNormal')}</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">Target Due Date</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('reminders.targetDueDate')}</label>
                 <input
                   type="date"
                   required
@@ -305,7 +323,7 @@ export const RemindersScreen: React.FC = () => {
 
               <div>
                 <TimePicker
-                  label="Reminder Due Time"
+                  label={t('reminders.dueTime')}
                   value={newReminder.dueTime}
                   onChange={(t) => setNewReminder({ ...newReminder, dueTime: t })}
                   required
@@ -313,10 +331,10 @@ export const RemindersScreen: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">Additional Notes</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('reminders.additionalNotes')}</label>
                 <textarea
                   rows={2}
-                  placeholder="Note (optional)"
+                  placeholder={t('reminders.notePlaceholder')}
                   value={newReminder.note || ''}
                   onChange={(e) => setNewReminder({ ...newReminder, note: e.target.value })}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
@@ -329,13 +347,13 @@ export const RemindersScreen: React.FC = () => {
                   onClick={() => setShowAddModal(false)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-brand-blue text-white text-xs font-semibold hover:bg-blue-700 shadow-xs"
                 >
-                  Save Reminder
+                  {t('reminders.saveReminder')}
                 </button>
               </div>
             </form>

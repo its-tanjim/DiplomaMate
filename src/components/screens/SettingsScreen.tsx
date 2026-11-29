@@ -48,7 +48,7 @@ export const SettingsScreen: React.FC = () => {
     setActiveScreen
   } = useApp();
   const { theme, setTheme } = useTheme();
-  const { lang } = useLanguage();
+  const { lang, t } = useLanguage();
 
   const platformInfo = nativeService.getPlatformInfo();
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -107,13 +107,13 @@ export const SettingsScreen: React.FC = () => {
   const handleShiftChange = async (shift: Shift) => {
     if (shift === userProfile.shift) return;
     const res = await updateStudentProfileFields({ shift });
-    showToast(res.success ? `Shift updated to ${shift}` : res.message);
+    showToast(res.success ? `${t('settings.shiftUpdated')} ${shift === 'Morning' ? t('settings.shiftMorning') : t('settings.shiftDay')}` : res.message);
   };
 
   const handleSectionChange = async (section: Section) => {
     if (section === userProfile.section) return;
     const res = await updateStudentProfileFields({ section });
-    showToast(res.success ? `Section updated to Section ${section}` : res.message);
+    showToast(res.success ? `${t('settings.sectionUpdated')} ${section}` : res.message);
   };
 
   // Manual update check (Android app only — the web version updates itself
@@ -127,13 +127,13 @@ export const SettingsScreen: React.FC = () => {
     try {
       const info = await fetchLatestRelease();
       if (!info) {
-        showToast('Could not check for updates. Please try again later.');
+        showToast(t('settings.updateCheckFailed'));
       } else if (!info.available) {
-        showToast(`You are on the latest version (${currentVersionLabel()}).`);
+        showToast(`${t('settings.latestVersion')} (${currentVersionLabel()}).`);
       } else if (info.downloadUrl) {
         requestUpdateModal(info);
       } else {
-        showToast(`Update ${info.tag} is available.`);
+        showToast(lang === 'bn' ? `${info.tag} আপডেটটি উপলব্ধ।` : `Update ${info.tag} is available.`);
       }
     } finally {
       setCheckingUpdate(false);
@@ -149,7 +149,7 @@ export const SettingsScreen: React.FC = () => {
             <SettingsIcon className="w-4 h-4" />
           </div>
           <div>
-            <h1 className="ios-large-title text-lg font-bold text-text-primary">Settings & Preferences</h1>
+            <h1 className="ios-large-title text-lg font-bold text-text-primary">{t('settings.header')}</h1>
           </div>
         </div>
       </div>
@@ -158,15 +158,15 @@ export const SettingsScreen: React.FC = () => {
       <div className="relative overflow-hidden bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
         <div aria-hidden="true" className="pointer-events-none absolute -top-10 -right-10 h-28 w-28 rounded-full bg-blue-400/10 blur-xl" />
         <div className="relative pb-2 border-b border-slate-100">
-          <h2 className="text-sm font-bold text-text-primary">Appearance</h2>
-          <p className="text-[11px] text-slate-500">Choose how the app looks</p>
+          <h2 className="text-sm font-bold text-text-primary">{t('settings.appearance')}</h2>
+          <p className="text-[11px] text-slate-500">{t('settings.appearanceDesc')}</p>
         </div>
 
         <div className="relative flex flex-wrap gap-2">
           {([
-            { value: 'light', label: 'Light', Icon: Sun },
-            { value: 'dark', label: 'Dark', Icon: Moon },
-            { value: 'system', label: 'System', Icon: Monitor },
+            { value: 'light', label: t('settings.themeLight'), Icon: Sun },
+            { value: 'dark', label: t('settings.themeDark'), Icon: Moon },
+            { value: 'system', label: t('settings.themeSystem'), Icon: Monitor },
           ] as const).map(({ value, label, Icon }) => (
             <button
               key={value}
@@ -192,7 +192,7 @@ export const SettingsScreen: React.FC = () => {
         <div aria-hidden="true" className="pointer-events-none absolute -top-10 -right-10 h-28 w-28 rounded-full bg-blue-400/10 blur-xl" />
         <div className="relative pb-2 border-b border-slate-100">
           <h2 className="text-sm font-bold text-text-primary">Language / ভাষা</h2>
-          <p className="text-[11px] text-slate-500">Choose your language</p>
+          <p className="text-[11px] text-slate-500">{t('settings.languageDesc')}</p>
         </div>
 
         <LanguageSwitcher />
@@ -203,13 +203,13 @@ export const SettingsScreen: React.FC = () => {
         <div aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-brand-blue" />
         <div className="flex flex-wrap items-center gap-3 p-4 pl-5">
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-bold text-text-primary">Account Role</h2>
-            <p className="text-[11px] text-slate-500">Manage your account permissions and role</p>
+            <h2 className="text-sm font-bold text-text-primary">{t('settings.accountRole')}</h2>
+            <p className="text-[11px] text-slate-500">{t('settings.accountRoleDesc')}</p>
           </div>
           <div aria-hidden="true" className="hidden sm:block w-px self-stretch bg-slate-200" />
           <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-blue-50 border border-blue-100 text-xs font-bold text-blue-700">
             <Crown className="w-4 h-4 text-amber-500" aria-hidden="true" />
-            <span>{accountType === 'teacher' ? 'Faculty Member' : accountType === 'class_captain' ? 'Class Captain (CR)' : 'General Student'}</span>
+            <span>{accountType === 'teacher' ? t('settings.roleFaculty') : accountType === 'class_captain' ? t('settings.roleCaptain') : t('settings.roleStudent')}</span>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
           </span>
         </div>
@@ -220,14 +220,14 @@ export const SettingsScreen: React.FC = () => {
         <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
           <Bell className="w-4 h-4 text-brand-blue" />
           <div>
-            <h2 className="text-sm font-bold text-text-primary">Notification Preferences</h2>
+            <h2 className="text-sm font-bold text-text-primary">{t('settings.notificationPrefs')}</h2>
           </div>
         </div>
 
         {/* Routine Alerts Toggle */}
         <div className="flex items-center justify-between gap-3">
           <div>
-            <span className="text-xs font-bold text-text-primary block">Class Routine Reminder</span>
+            <span className="text-xs font-bold text-text-primary block">{accountType === 'teacher' ? t('settings.classReminder') : t('settings.classRoutineReminder')}</span>
           </div>
           <button
             type="button"
@@ -247,7 +247,7 @@ export const SettingsScreen: React.FC = () => {
           <ReminderLeadTimeSlider
             value={notifications.routineLeadMinutes}
             onChange={(mins) => updateNotifications({ routineLeadMinutes: mins })}
-            label="Alert Lead Time Before Period"
+            label={t('settings.sliderLeadTime')}
             helperText=""
           />
         )}
@@ -255,8 +255,8 @@ export const SettingsScreen: React.FC = () => {
         {/* Assignment Alerts Toggle */}
         <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
           <div>
-            <span className="text-xs font-bold text-text-primary block">Assignment Due Warnings</span>
-            <span className="text-[11px] text-slate-500">Notify 24 hours before assignment deadline</span>
+            <span className="text-xs font-bold text-text-primary block">{accountType === 'teacher' ? t('settings.assignmentReceive') : t('settings.assignmentDueWarnings')}</span>
+            <span className="text-[11px] text-slate-500">{accountType === 'teacher' ? t('settings.assignmentReceiveDesc') : t('settings.assignmentDueWarningsDesc')}</span>
           </div>
           <button
             type="button"
@@ -274,8 +274,8 @@ export const SettingsScreen: React.FC = () => {
         {/* CR Announcements Alert */}
         <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
           <div>
-            <span className="text-xs font-bold text-text-primary block">Class Captain Announcements</span>
-            <span className="text-[11px] text-slate-500">High priority notice broadcasts for Section {userProfile.section}</span>
+            <span className="text-xs font-bold text-text-primary block">{t('settings.captainAnnouncements')}</span>
+            <span className="text-[11px] text-slate-500">{t('settings.captainAnnouncementsDesc')} {userProfile.section}</span>
           </div>
           <button
             type="button"
@@ -293,8 +293,8 @@ export const SettingsScreen: React.FC = () => {
         {/* BTEB Board Notices */}
         <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
           <div>
-            <span className="text-xs font-bold text-text-primary block">BTEB Board Examination Notices</span>
-            <span className="text-[11px] text-slate-500">Form fill-up, admit cards & board final schedules</span>
+            <span className="text-xs font-bold text-text-primary block">{t('settings.btebNotices')}</span>
+            <span className="text-[11px] text-slate-500">{t('settings.btebNoticesDesc')}</span>
           </div>
           <button
             type="button"
@@ -314,7 +314,7 @@ export const SettingsScreen: React.FC = () => {
           <div className="flex items-center gap-2">
             <Volume2 className="w-4 h-4 text-slate-400" />
             <div>
-              <span className="text-xs font-bold text-text-primary block">Sound & Vibration</span>
+              <span className="text-xs font-bold text-text-primary block">{t('settings.soundVibration')}</span>
             </div>
           </div>
           <button
@@ -334,33 +334,33 @@ export const SettingsScreen: React.FC = () => {
       {/* Academic Shift & Section Selector */}
       <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
         <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider">
-          Class Shift & Section Setup
+          {t('settings.shiftSectionSetup')}
         </h3>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Active Shift</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">{t('settings.activeShift')}</label>
             <select
               value={userProfile.shift}
               onChange={(e) => void handleShiftChange(e.target.value as Shift)}
               className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-text-primary font-medium"
             >
-              <option value="Morning">Morning (১ম শিফট: 8am - 1pm)</option>
-              <option value="Day">Day (২য় শিফট: 1:30pm - 6:45pm)</option>
+              <option value="Morning">{t('settings.shiftMorningOption')}</option>
+              <option value="Day">{t('settings.shiftDayOption')}</option>
             </select>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Class Section</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">{t('settings.classSection')}</label>
             <select
               value={userProfile.section}
               onChange={(e) => void handleSectionChange(e.target.value as Section)}
               className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-text-primary font-medium"
             >
-              <option value="A1">Section A1</option>
-              <option value="B1">Section B1</option>
-              <option value="A2">Section A2</option>
-              <option value="B2">Section B2</option>
+              <option value="A1">{t('settings.sectionOptionPrefix')} A1</option>
+              <option value="B1">{t('settings.sectionOptionPrefix')} B1</option>
+              <option value="A2">{t('settings.sectionOptionPrefix')} A2</option>
+              <option value="B2">{t('settings.sectionOptionPrefix')} B2</option>
             </select>
           </div>
         </div>
@@ -370,7 +370,7 @@ export const SettingsScreen: React.FC = () => {
       {platformInfo.isNative && (
         <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs flex items-center justify-between">
           <div>
-            <h3 className="text-xs font-bold text-text-primary">App Update</h3>
+            <h3 className="text-xs font-bold text-text-primary">{t('settings.appUpdate')}</h3>
           </div>
           <button
             onClick={() => void handleManualUpdateCheck()}
@@ -378,7 +378,7 @@ export const SettingsScreen: React.FC = () => {
             className="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>{checkingUpdate ? 'Checking…' : 'Check'}</span>
+            <span>{checkingUpdate ? t('settings.checking') : t('settings.check')}</span>
           </button>
         </div>
       )}

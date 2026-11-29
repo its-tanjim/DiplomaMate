@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Bell, Megaphone, RefreshCw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import {
   fetchBroadcastNotifications,
   markBroadcastNotificationsSeen,
@@ -13,6 +14,7 @@ import {
 // inbox marks everything listed as seen, which clears the bell dot.
 export const NotificationsScreen: React.FC = () => {
   const { setActiveScreen } = useApp();
+  const { t } = useLanguage();
   const [items, setItems] = useState<BroadcastNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -58,7 +60,7 @@ export const NotificationsScreen: React.FC = () => {
             onClick={() => setActiveScreen('home')}
             className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
             aria-label="Back to home"
-            title="Back"
+            title={t('common.back')}
           >
             <ArrowLeft aria-hidden="true" className="w-4 h-4" />
           </button>
@@ -66,8 +68,8 @@ export const NotificationsScreen: React.FC = () => {
             <Bell aria-hidden="true" className="w-4 h-4" />
           </div>
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg font-bold text-text-primary">Notifications</h1>
-            <p className="text-[11px] text-slate-500">Announcements for you</p>
+            <h1 className="text-lg font-bold text-text-primary">{t('notifications.title')}</h1>
+            <p className="text-[11px] text-slate-500">{t('notifications.subtitle')}</p>
           </div>
           <button
             type="button"
@@ -75,7 +77,7 @@ export const NotificationsScreen: React.FC = () => {
             disabled={loading}
             className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
             aria-label="Refresh notifications"
-            title="Refresh"
+            title={t('notifications.refresh')}
           >
             <RefreshCw aria-hidden="true" className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -85,26 +87,26 @@ export const NotificationsScreen: React.FC = () => {
       {loading ? (
         <div className="bg-surface rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
           <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin text-teal-600" />
-          <span>Loading notifications…</span>
+          <span>{t('notifications.loading')}</span>
         </div>
       ) : failed ? (
         <div className="bg-surface rounded-2xl border border-rose-200 p-6 text-center shadow-xs">
-          <h3 className="text-xs sm:text-sm font-bold text-text-primary">Could not load notifications</h3>
-          <p className="text-[11px] text-slate-500 mt-1">Please check your connection and try again.</p>
+          <h3 className="text-xs sm:text-sm font-bold text-text-primary">{t('notifications.loadFailed')}</h3>
+          <p className="text-[11px] text-slate-500 mt-1">{t('notifications.loadFailedHint')}</p>
           <button
             type="button"
             onClick={() => void load()}
             className="mt-3 px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
           >
-            Try again
+            {t('notifications.tryAgain')}
           </button>
         </div>
       ) : items.length === 0 ? (
         <div className="bg-surface rounded-2xl border border-slate-200 p-6 text-center shadow-xs">
           <Megaphone aria-hidden="true" className="w-8 h-8 text-slate-300 mx-auto mb-1.5" />
-          <h3 className="text-xs sm:text-sm font-bold text-text-primary">No notifications yet</h3>
+          <h3 className="text-xs sm:text-sm font-bold text-text-primary">{t('notifications.empty')}</h3>
           <p className="text-[11px] text-slate-500 mt-1">
-            Announcements from your college and teachers will show up here.
+            {t('notifications.emptyHint')}
           </p>
         </div>
       ) : (

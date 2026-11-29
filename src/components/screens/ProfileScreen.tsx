@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { apiFetch } from '../../services/apiClient';
 import { 
   POLYTECHNIC_COLLEGES, 
@@ -65,6 +66,7 @@ export const ProfileScreen: React.FC = () => {
     showToast,
     updateStudentProfileFields
   } = useApp();
+  const { t } = useLanguage();
 
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<StudentProfile>(userProfile);
@@ -96,7 +98,7 @@ export const ProfileScreen: React.FC = () => {
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok || !data.success || !Array.isArray(data.records)) {
-          setAttendanceError(data?.error || 'Could not load your attendance.');
+          setAttendanceError(data?.error || t('profile.attendanceLoadFailed'));
           return;
         }
         const records = [...data.records].sort((a, b) =>
@@ -105,7 +107,7 @@ export const ProfileScreen: React.FC = () => {
         setMyAttendance(records);
       })
       .catch(() => {
-        if (!cancelled) setAttendanceError('Could not load your attendance — check your connection.');
+        if (!cancelled) setAttendanceError(t('profile.attendanceLoadFailedConnection'));
       })
       .finally(() => {
         if (!cancelled) setAttendanceLoading(false);
@@ -127,7 +129,7 @@ export const ProfileScreen: React.FC = () => {
 
     // Client-side format check before hitting the server.
     if (emailChanged && newEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
-      showToast('Please enter a valid email address.');
+      showToast(t('profile.invalidEmail'));
       return;
     }
 
@@ -144,7 +146,7 @@ export const ProfileScreen: React.FC = () => {
       if (!authToken) {
         setUserProfile(profileToSave);
         setIsEditing(false);
-        showToast('Profile saved on this device. Email could not be saved to the server — please sign in again.');
+        showToast(t('profile.savedDeviceEmailSignIn'));
         return;
       }
       setIsSavingEmail(true);
@@ -162,7 +164,7 @@ export const ProfileScreen: React.FC = () => {
           // Server rejected the email (invalid / already used by another
           // account): keep the old email and leave the form open so the
           // user can fix it.
-          showToast(data?.error || 'Could not save your email. Please try again.');
+          showToast(data?.error || t('profile.emailSaveFailed'));
           return;
         }
         profileToSave.email = data.email || newEmail;
@@ -171,7 +173,7 @@ export const ProfileScreen: React.FC = () => {
         // server save did not happen.
         setUserProfile(profileToSave);
         setIsEditing(false);
-        showToast('Profile saved on this device. Email could not be saved to the server — check your connection and try again.');
+        showToast(t('profile.savedDeviceEmailConnection'));
         return;
       } finally {
         setIsSavingEmail(false);
@@ -207,7 +209,7 @@ export const ProfileScreen: React.FC = () => {
       if (!authToken) {
         setUserProfile(profileToSave);
         setIsEditing(false);
-        showToast('Profile saved on this device. These changes could not be saved to the server — please sign in again.');
+        showToast(t('profile.savedDeviceChangesSignIn'));
         return;
       }
       const res = await updateStudentProfileFields(profilePatch);
@@ -221,7 +223,7 @@ export const ProfileScreen: React.FC = () => {
 
     setUserProfile(profileToSave);
     setIsEditing(false);
-    showToast('Profile updated successfully!');
+    showToast(t('profile.updatedSuccessfully'));
   };
 
   const openEditProfile = () => {
@@ -244,11 +246,11 @@ export const ProfileScreen: React.FC = () => {
             className="flex items-center gap-1.5 text-brand-blue font-semibold hover:underline cursor-pointer shrink-0"
           >
             <Home aria-hidden="true" className="w-4 h-4" />
-            <span>Dashboard</span>
+            <span>{t('profile.dashboard')}</span>
           </button>
           <ChevronRight aria-hidden="true" className="w-4 h-4 text-slate-400 shrink-0" />
           <span className="font-semibold text-text-primary truncate">
-            {accountType === 'teacher' ? 'Faculty Profile' : 'Student Profile'}
+            {accountType === 'teacher' ? t('profile.facultyProfile') : t('profile.studentProfile')}
           </span>
         </nav>
 
@@ -258,12 +260,16 @@ export const ProfileScreen: React.FC = () => {
             className="shrink-0 px-3 py-1.5 rounded-lg bg-brand-blue text-white text-xs font-semibold hover:bg-blue-700 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
           >
             <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>{accountType === 'teacher' ? 'Setup Faculty Profile' : 'Edit Profile'}</span>
+            <span>{accountType === 'teacher' ? t('profile.setupFacultyProfile') : t('profile.editProfile')}</span>
           </button>
         )}
       </div>
 
-      {/* Class Captain Accreditation & Verification Card */}
+      {/* Class Captain Accreditation & Verification Card — students and
+          captains only. Teachers never apply for captain, so the card is
+          hidden for teacher accounts (their captain-approval queue lives
+          on the Teacher Dashboard and is untouched). */}
+      {accountType !== 'teacher' && (
       <div className="bg-surface rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -271,7 +277,7 @@ export const ProfileScreen: React.FC = () => {
               <ShieldCheck aria-hidden="true" className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-bold text-sm text-text-primary">Class Captain Verification</h3>
+              <h3 className="font-bold text-sm text-text-primary">{t('profile.captainVerification')}</h3>
             </div>
           </div>
 
@@ -294,7 +300,7 @@ export const ProfileScreen: React.FC = () => {
             className="flex-1 py-2 px-3 rounded-xl bg-brand-teal hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
           >
             <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>{userProfile.captainVerificationStatus === 'Approved' ? 'View Captain Accreditation' : 'Apply / Check Captain Status'}</span>
+            <span>{userProfile.captainVerificationStatus === 'Approved' ? t('profile.viewCaptainAccreditation') : t('profile.applyCheckCaptainStatus')}</span>
           </button>
 
           {accountType === 'system_admin' && isServerVerifiedAdmin && (
@@ -302,21 +308,22 @@ export const ProfileScreen: React.FC = () => {
               onClick={() => window.location.replace('https://admin.diplomamate.online/')}
               className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
             >
-              <span>Admin Review Portal</span>
+              <span>{t('profile.adminReviewPortal')}</span>
             </button>
           )}
         </div>
       </div>
+      )}
 
       {isEditing ? (
         /* Edit Profile Form */
         <form onSubmit={handleSave} className="bg-surface rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
           <h2 className="text-sm font-bold text-text-primary border-b border-slate-100 pb-2">
-            Edit Student Information
+            {t('profile.editStudentInfo')}
           </h2>
 
           <div>
-            <label className="block text-xs font-semibold text-text-primary mb-1">Full Student Name</label>
+            <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.fullStudentName')}</label>
             <input
               type="text"
               required
@@ -329,20 +336,20 @@ export const ProfileScreen: React.FC = () => {
           <SearchableCollegeSelect
             value={formData.college}
             onChange={(name) => setFormData({ ...formData, college: name })}
-            label="College / Polytechnic Institute"
+            label={t('profile.college')}
             required
           />
 
           <SearchableDepartmentSelect
             value={formData.department}
             onChange={(name) => setFormData({ ...formData, department: name })}
-            label="Department / Technology"
+            label={t('profile.department')}
             required
           />
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-text-primary mb-1">BTEB Board Roll</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.btebBoardRoll')}</label>
               <input
                 type="text"
                 readOnly
@@ -352,7 +359,7 @@ export const ProfileScreen: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-primary mb-1">Registration No</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.registrationNo')}</label>
               <input
                 type="text"
                 readOnly
@@ -362,22 +369,22 @@ export const ProfileScreen: React.FC = () => {
               />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500">Board roll and registration number cannot be changed — one board roll has one account. Contact the admin if yours is wrong.</p>
+          <p className="text-[11px] text-slate-500">{t('profile.rollRegNote')}</p>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div>
-              <label className="block text-xs font-semibold text-text-primary mb-1">Regulation</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.regulation')}</label>
               <select
                 value={formData.regulation || '2022'}
                 onChange={(e) => setFormData({ ...formData, regulation: e.target.value as '2016' | '2022' })}
                 className="w-full px-2 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary font-semibold"
               >
-                <option value="2022">2022 Reg</option>
-                <option value="2016">2016 Reg</option>
+                <option value="2022">{t('profile.reg2022')}</option>
+                <option value="2016">{t('profile.reg2016')}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-primary mb-1">Semester (1-8)</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.semester18')}</label>
               <select
                 value={formData.semester}
                 onChange={(e) => setFormData({ ...formData, semester: Number(e.target.value) as SemesterNumber })}
@@ -387,7 +394,7 @@ export const ProfileScreen: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-primary mb-1">Section</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.section')}</label>
               <select
                 value={formData.section}
                 onChange={(e) => setFormData({ ...formData, section: e.target.value as Section })}
@@ -397,14 +404,14 @@ export const ProfileScreen: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-primary mb-1">Shift</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.shift')}</label>
               <select
                 value={formData.shift}
                 onChange={(e) => setFormData({ ...formData, shift: e.target.value as Shift })}
                 className="w-full px-2 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
               >
-                <option value="Morning">Morning</option>
-                <option value="Day">Day</option>
+                <option value="Morning">{t('profile.morning')}</option>
+                <option value="Day">{t('profile.day')}</option>
               </select>
             </div>
           </div>
@@ -417,7 +424,7 @@ export const ProfileScreen: React.FC = () => {
               onRegulationChange={(reg) => setFormData({ ...formData, regulation: reg })}
               semester={formData.semester}
               isMulti={true}
-              label="Enrolled Semester Subjects (Auto-Suggested from Catalog)"
+              label={t('profile.enrolledSubjects')}
               selectedSubjects={
                 (formData.enrolledSubjects || []).map(s => `${s.name} (${s.code})`)
               }
@@ -433,7 +440,7 @@ export const ProfileScreen: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-text-primary mb-1">Academic Session</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.academicSession')}</label>
               <select
                 value={formData.session}
                 onChange={(e) => setFormData({ ...formData, session: e.target.value })}
@@ -443,7 +450,7 @@ export const ProfileScreen: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-primary mb-1">Contact Phone</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.contactPhone')}</label>
               <input
                 type="text"
                 value={formData.phone || ''}
@@ -454,7 +461,7 @@ export const ProfileScreen: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-text-primary mb-1">Email Address</label>
+            <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.emailAddress')}</label>
             <input
               type="email"
               value={formData.email || ''}
@@ -462,7 +469,7 @@ export const ProfileScreen: React.FC = () => {
               placeholder="you@gmail.com"
               className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
             />
-            <p className="text-[11px] text-slate-500 mt-1">Add your Gmail to sign in with Google later. One email can belong to only one account.</p>
+            <p className="text-[11px] text-slate-500 mt-1">{t('profile.emailHint')}</p>
           </div>
 
           <div className="flex gap-2 pt-2 border-t border-slate-100">
@@ -471,14 +478,14 @@ export const ProfileScreen: React.FC = () => {
               onClick={() => setIsEditing(false)}
               className="flex-1 py-2 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={isSavingEmail}
               className="flex-1 py-2 px-3 rounded-xl bg-brand-blue text-white text-xs font-semibold hover:bg-blue-700 shadow-xs disabled:opacity-60"
             >
-              {isSavingEmail ? 'Saving…' : 'Save Profile Changes'}
+              {isSavingEmail ? t('profile.saving') : t('profile.saveProfileChanges')}
             </button>
           </div>
         </form>
@@ -497,18 +504,18 @@ export const ProfileScreen: React.FC = () => {
                 </h2>
                 <p className="text-xs text-blue-50 mt-0.5 flex items-center gap-1">
                   <Mail aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{userProfile.email || 'No email added — tap Edit to add your Gmail.'}</span>
+                  <span className="truncate">{userProfile.email || t('profile.noEmail')}</span>
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white bg-white/20 px-2 py-0.5 rounded-md">
                     <Calendar aria-hidden="true" className="w-3 h-3" />
-                    {userProfile.shift} Shift
+                    {userProfile.shift === 'Morning' ? t('profile.morning') : t('profile.day')} {t('profile.shiftWord')}
                   </span>
                   <span className="text-[11px] font-semibold text-white bg-white/20 px-2 py-0.5 rounded-md">
-                    Section {userProfile.section}
+                    {t('profile.sectionWord')} {userProfile.section}
                   </span>
                   <span className="text-[11px] font-semibold text-white bg-white/20 px-2 py-0.5 rounded-md">
-                    Reg {userProfile.regulation || '2022'}
+                    {t('profile.regShort')} {userProfile.regulation || '2022'}
                   </span>
                 </div>
               </div>
@@ -517,39 +524,39 @@ export const ProfileScreen: React.FC = () => {
 
           {/* Grid of Profile Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <DetailCell label="Polytechnic Institute" value={userProfile.college} Icon={Building2} />
-            <DetailCell label="Department / Technology" value={userProfile.department} Icon={Layers} />
+            <DetailCell label={t('profile.polytechnicInstitute')} value={userProfile.college} Icon={Building2} />
+            <DetailCell label={t('profile.department')} value={userProfile.department} Icon={Layers} />
             <DetailCell
-              label="BTEB Board Roll"
+              label={t('profile.btebBoardRoll')}
               value={<span className="font-mono text-base">{userProfile.boardRoll}</span>}
               Icon={IdCard}
             />
             <DetailCell
-              label="Registration Number"
+              label={t('profile.registrationNumber')}
               value={<span className="font-mono text-base">{userProfile.regNumber}</span>}
               Icon={Hash}
             />
             <DetailCell
-              label="Current Semester & Regulation"
-              value={`Semester ${userProfile.semester} · Regulation ${userProfile.regulation || '2022'}`}
+              label={t('profile.currentSemesterRegulation')}
+              value={`${t('profile.semesterWord')} ${userProfile.semester} · ${t('profile.regulationWord')} ${userProfile.regulation || '2022'}`}
               Icon={Calendar}
             />
             <DetailCell
-              label="Section & Shift"
-              value={`Section ${userProfile.section} · ${userProfile.shift} Shift`}
+              label={t('profile.sectionShift')}
+              value={`${t('profile.sectionWord')} ${userProfile.section} · ${userProfile.shift === 'Morning' ? t('profile.morning') : t('profile.day')} ${t('profile.shiftWord')}`}
               Icon={LayoutGrid}
             />
-            <DetailCell label="Academic Session" value={userProfile.session} Icon={BookOpen} />
+            <DetailCell label={t('profile.academicSession')} value={userProfile.session} Icon={BookOpen} />
             <DetailCell
-              label="Contact Phone"
+              label={t('profile.contactPhone')}
               value={<span className="font-mono">{userProfile.phone || '+880 1712-345678'}</span>}
               Icon={Phone}
             />
             <DetailCell
-              label="Email Address"
+              label={t('profile.emailAddress')}
               value={
                 <span className="break-all">
-                  {userProfile.email || 'No email added — tap Edit to add your Gmail.'}
+                  {userProfile.email || t('profile.noEmail')}
                 </span>
               }
               Icon={Mail}
@@ -561,14 +568,14 @@ export const ProfileScreen: React.FC = () => {
             <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-100 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-blue-900 uppercase tracking-wider">
-                  Selected Semester Subjects ({userProfile.enrolledSubjects.length})
+                  {t('profile.selectedSemesterSubjects')} ({userProfile.enrolledSubjects.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveScreen('book_list')}
                   className="text-[11px] font-bold text-blue-600 hover:underline"
                 >
-                  Open Full Book List
+                  {t('profile.openFullBookList')}
                 </button>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -587,11 +594,11 @@ export const ProfileScreen: React.FC = () => {
             <div className="p-3 bg-blue-50 rounded-xl border border-blue-100 flex items-start gap-2">
               <Info aria-hidden="true" className="w-4 h-4 text-blue-700 shrink-0 mt-px" />
               <span className="text-xs text-slate-600">
-                No semester subjects selected yet — tap{' '}
+                {t('profile.noSubjectsPrefix')}{' '}
                 <button type="button" onClick={openEditProfile} className="font-bold text-blue-700 hover:underline cursor-pointer">
-                  Edit Profile
+                  {t('profile.editProfile')}
                 </button>{' '}
-                to choose your subjects.
+                {t('profile.noSubjectsSuffix')}
               </span>
             </div>
           )}
@@ -604,15 +611,15 @@ export const ProfileScreen: React.FC = () => {
                   <BarChart3 aria-hidden="true" className="w-4 h-4" />
                 </div>
                 <span className="text-sm font-bold text-slate-700">
-                  My Attendance
+                  {t('profile.myAttendance')}
                 </span>
               </div>
               {attendanceLoading ? (
-                <span className="text-xs text-slate-500">Loading your attendance…</span>
+                <span className="text-xs text-slate-500">{t('profile.loadingAttendance')}</span>
               ) : attendanceError ? (
                 <span className="text-xs text-rose-600">{attendanceError}</span>
               ) : myAttendance.length === 0 ? (
-                <span className="text-xs text-slate-500">No attendance recorded for you yet.</span>
+                <span className="text-xs text-slate-500">{t('profile.noAttendance')}</span>
               ) : (
                 <div className="space-y-1.5">
                   {myAttendance.slice(0, 10).map((rec, idx) => (
@@ -634,12 +641,12 @@ export const ProfileScreen: React.FC = () => {
                             ? 'bg-rose-100 text-rose-700'
                             : 'bg-slate-100 text-slate-600'
                       }`}>
-                        {rec.status === 'present' ? 'Present' : rec.status === 'absent' ? 'Absent' : 'Not marked'}
+                        {rec.status === 'present' ? t('profile.present') : rec.status === 'absent' ? t('profile.absent') : t('profile.notMarked')}
                       </span>
                     </div>
                   ))}
                   {myAttendance.length > 10 && (
-                    <span className="text-[11px] text-slate-500">Showing the 10 most recent records.</span>
+                    <span className="text-[11px] text-slate-500">{t('profile.showingRecent10')}</span>
                   )}
                 </div>
               )}
@@ -656,7 +663,7 @@ export const ProfileScreen: React.FC = () => {
           className="w-full py-2.5 px-4 rounded-xl border border-rose-200 text-rose-600 bg-surface hover:bg-rose-50 text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer"
         >
           <LogOut aria-hidden="true" className="w-4 h-4" />
-          <span>Sign Out of DiplomaMate</span>
+          <span>{t('profile.signOut')}</span>
         </button>
       </div>
     </div>

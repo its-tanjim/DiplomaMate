@@ -36,6 +36,7 @@ import { NotificationsScreen } from './components/student/NotificationsScreen';
 import { SupportScreen } from './components/student/SupportScreen';
 import { getAppConfig, type AppConfig } from './services/appConfigService';
 import { SplashScreen } from './components/SplashScreen';
+import { useLanguage } from './context/LanguageContext';
 
 /**
  * Catches render errors anywhere below and shows a reload screen instead of
@@ -80,6 +81,7 @@ class AppErrorBoundary extends React.Component<
 
 const AppContent: React.FC = () => {
   const { isLoggedIn, activeScreen, setActiveScreen, toastMessage, accountType, isServerVerifiedAdmin, openNotesSection } = useApp();
+  const { t } = useLanguage();
   const [showSplash, setShowSplash] = React.useState(true);
   const [appConfig, setAppConfig] = React.useState<AppConfig | null>(null);
 
@@ -192,7 +194,7 @@ const AppContent: React.FC = () => {
           href="#main-content"
           className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[100] focus:bg-white focus:text-slate-900 focus:px-3 focus:py-2 focus:rounded-lg focus:text-sm focus:font-semibold"
         >
-          Skip to main content
+          {t('common.skipToContent')}
         </a>
         <main id="main-content">
           {activeScreen === 'privacy_policy' && <PrivacyPolicyScreen />}
@@ -233,7 +235,7 @@ const AppContent: React.FC = () => {
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[100] focus:bg-white focus:text-slate-900 focus:px-3 focus:py-2 focus:rounded-lg focus:text-sm focus:font-semibold"
       >
-        Skip to main content
+        {t('common.skipToContent')}
       </a>
 
       {/* Top Mobile Bar */}

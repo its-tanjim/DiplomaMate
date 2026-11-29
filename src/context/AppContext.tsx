@@ -13,6 +13,7 @@ import {
   AccountType,
   Shift,
   Section,
+  SemesterNumber,
   WeekDay,
   ClassAnnouncement,
   NotificationPreferences,
@@ -230,6 +231,11 @@ interface AppContextType {
   setSelectedShift: (shift: Shift) => void;
   selectedSection: Section;
   setSelectedSection: (section: Section) => void;
+  // Teacher routine view: the semester the routine screen is showing.
+  // Students/captains always see their own semester; teachers pick from
+  // the semesters they teach (defaults to their first taught semester).
+  selectedRoutineSemester: SemesterNumber;
+  setSelectedRoutineSemester: (sem: SemesterNumber) => void;
   
   // Configurable Period & Shift Schedule Management
   shiftSchedules: Record<Shift, ShiftScheduleConfig>;
@@ -442,6 +448,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [selectedShift, setSelectedShift] = useState<Shift>(userProfile.shift || 'Morning');
   const [selectedSection, setSelectedSection] = useState<Section>(userProfile.section || 'A1');
+  const [selectedRoutineSemester, setSelectedRoutineSemester] = useState<SemesterNumber>(userProfile.semester);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [shiftSchedules, setShiftSchedules] = useState<Record<Shift, ShiftScheduleConfig>>(() => {
@@ -742,7 +749,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const routineQuery = new URLSearchParams({
         shift: selectedShift || userProfile.shift || 'Morning',
         section: selectedSection || userProfile.section || 'A1',
-        includeDrafts: includeDrafts ? 'true' : 'false'
+        includeDrafts: includeDrafts ? 'true' : 'false',
+        // Teachers view the semester picked in the routine screen; the
+        // server authorizes it against the semesters they teach. Students
+        // and captains always get their own semester (server-enforced).
+        ...(userProfile.accountType === 'teacher'
+          ? { semester: String(selectedRoutineSemester) }
+          : {})
       });
 
       const [notesRes, asgRes, routinesRes, notifRes] = await Promise.all([
@@ -799,7 +812,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     userProfile.shift,
     userProfile.section,
     selectedShift,
-    selectedSection
+    selectedSection,
+    selectedRoutineSemester
   ]);
 
 
@@ -2030,8 +2044,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Strict academic-group filter: Students and Captains only see routines matching their exact
   // college_id, department_id, and semester (never falling back to a global unfiltered routine list).
+  // Teachers see the semester picked in the routine screen (their own
+  // first taught semester by default); the server already authorized that
+  // semester against the semesters they teach.
+  const routineSemesterFilter =
+    userProfile.accountType === 'teacher' ? Number(selectedRoutineSemester) : activeUserSemester;
   const routine: RoutinePeriod[] = allStoredRoutines.filter((r) => {
-    if (!activeUserCollegeObj || !activeUserDeptObj || !Number.isFinite(activeUserSemester)) {
+    if (!activeUserCollegeObj || !activeUserDeptObj || !Number.isFinite(routineSemesterFilter)) {
       return false;
     }
     if (r.publication_status === 'needs_admin_review' || r.publication_status === 'archived') {
@@ -2058,7 +2077,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return (
       rColId === activeUserCollegeObj.id &&
       rDeptId === activeUserDeptObj.id &&
-      rSem === activeUserSemester
+      rSem === routineSemesterFilter
     );
   });
 
@@ -3457,6 +3476,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedShift,
         selectedSection,
         setSelectedSection,
+        selectedRoutineSemester,
+        setSelectedRoutineSemester,
         shiftSchedules,
         getShiftSchedule,
         saveShiftSchedule,
