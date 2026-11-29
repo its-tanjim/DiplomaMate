@@ -1047,6 +1047,29 @@ function requireSystemAdmin(req: Request, res: Response, next: NextFunction) {
   return next();
 }
 
+/**
+ * Schedule-config writer gate (user-ordered 2026-11-29, relaxes audit R2
+ * for THIS endpoint only): allows authenticated `system_admin` sessions
+ * AND verified `teacher` sessions to save/reset the shared shift
+ * schedule. The config is GLOBAL (scopeKey 'default') — a teacher's save
+ * changes it for every college/department. Students and captains get 403.
+ * Teacher login already requires a Verified faculty account, so a
+ * `teacher` session is verified by construction. Sets
+ * (req as any).adminSession like requireSystemAdmin does, so the
+ * handlers' updatedBy derivation is unchanged.
+ */
+function requireScheduleConfigWriter(req: Request, res: Response, next: NextFunction) {
+  const session = getAuthenticatedSession(req);
+  if (!session || (session.role !== 'system_admin' && session.role !== 'teacher')) {
+    return res.status(403).json({
+      success: false,
+      error: 'Forbidden: Only an authenticated System Administrator or a verified Teacher can change the shared shift schedule.'
+    });
+  }
+  (req as any).adminSession = session;
+  return next();
+}
+
 // Admin-panel sub-admin roles. The founder is the existing
 // `system_admin` account (data/system-admins.json) and is always allowed by
 // requireAdminRole; these roles live in academicStore.adminAccounts.
@@ -13705,10 +13728,11 @@ app.get('/api/schedule-config', async (req: Request, res: Response) => {
 // (requireSystemAdmin). Any verified teacher could previously rewrite
 // the timetable for every college; sub-admins are excluded too — the
 // founder is the only role that manages the shared schedule.
-app.put('/api/schedule-config', requireSystemAdmin, (req: Request, res: Response) => {
+app.put('/api/schedule-config', requireScheduleConfigWriter, (req: Request, res: Response) => {
   try {
-    // requireSystemAdmin sets adminSession (not session) — the founder
-    // session is the only one that reaches this handler (R2).
+    // requireScheduleConfigWriter sets adminSession (not session) —
+    // only founder and verified-teacher sessions reach this handler
+    // (R2 relaxed for this endpoint by user order 2026-11-29).
     const session = (req as unknown as { adminSession: ServerSession }).adminSession;
     const body = req.body || {};
     const shift: Shift = body.shift === 'Day' ? 'Day' : 'Morning';
@@ -13807,7 +13831,7 @@ app.put('/api/schedule-config', requireSystemAdmin, (req: Request, res: Response
   }
 });
 
-app.post('/api/schedule-config/reset', requireSystemAdmin, (req: Request, res: Response) => {
+app.post('/api/schedule-config/reset', requireScheduleConfigWriter, (req: Request, res: Response) => {
   try {
     const body = req.body || {};
     const shift: Shift = body.shift === 'Day' ? 'Day' : 'Morning';
