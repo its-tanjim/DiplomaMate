@@ -608,6 +608,32 @@ export const HomeScreen: React.FC = () => {
               </div>
             </div>
           </button>
+
+          {/* Card 8: AI Study Assistant */}
+          <button
+            onClick={() => setActiveScreen('ai_study')}
+            className="group bg-surface rounded-2xl border border-slate-200/90 p-4 text-left shadow-xs hover:border-violet-600 hover:shadow-md transition-all relative overflow-hidden cursor-pointer sm:col-span-2"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center group-hover:bg-violet-600 group-hover:text-white transition-colors">
+                <Sparkles aria-hidden="true" className="w-5 h-5" />
+              </div>
+              <span className="text-xs font-semibold text-violet-600 group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
+                Ask AI <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <div className="mt-3">
+              <h3 className="font-bold text-base text-text-primary">AI Study Assistant</h3>
+              <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
+                Ask anything about your subjects — answers in Bangla or English
+              </p>
+              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-600">
+                <span className="font-semibold text-violet-600">Chat with AI</span>
+                <span className="text-slate-300">·</span>
+                <span>Concepts, problems &amp; syllabus help</span>
+              </div>
+            </div>
+          </button>
         </div>
       </div>
 

@@ -113,6 +113,8 @@ import {
 } from './src/services/serverDocumentIntelligence';
 import {
   callGeminiJson,
+  callGeminiText,
+  AI_CHAT_NOT_CONFIGURED_MESSAGE,
   formatValidationErrors,
   GEMINI_NOT_CONFIGURED_MESSAGE,
   isGeminiConfigured,
@@ -5940,6 +5942,73 @@ app.post('/api/documents/scan', requireAuth, aiRateLimiter, async (req: Request,
       errorCode: 'EXTRACTION_FAILED',
       error: err?.message || 'Internal error while scanning document.'
     });
+  }
+});
+
+/**
+ * ============================================================================
+ * 8B. AI STUDY ASSISTANT CHAT (`POST /api/ai/chat`)
+ * ============================================================================
+ * - Same Gemini client/model/key as the document scan (gemini-3.8-flash via
+ *   callGeminiText in src/services/geminiClient.ts), same requireAuth +
+ *   aiRateLimiter as the scan endpoints — no new key, no new client.
+ * - The model answers study questions for BTEB Diploma in Engineering
+ *   students, in the language the student asked in. It must never invent
+ *   subject codes, exam dates, results, or routine times.
+ * - No key in the sandbox / on Render → 503 with the chat key message
+ *   (mirrors the scan endpoint's wording style); invalid key → 503 with
+ *   "Gemini rejected the API key (API_KEY_INVALID)".
+ */
+const AI_STUDY_SYSTEM_INSTRUCTION =
+  'You are an AI Study Assistant for Bangladeshi BTEB Diploma in Engineering students. ' +
+  'Answer in the SAME language the student asked in (Bangla or English). Be concise and clear. ' +
+  'Explain concepts simply, solve problems step by step, and help with syllabus subjects ' +
+  '(Computer, Electrical, Civil, Mechanical, Electronics, and other diploma technologies). ' +
+  'Do NOT invent subject codes, exam dates, results, or routine times — if you do not know something, say so plainly. ' +
+  'If a question is not about studying, redirect it briefly to study help in one short line.';
+
+app.post('/api/ai/chat', requireAuth, aiRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const { message, history } = req.body || {};
+    const text = typeof message === 'string' ? message.trim() : '';
+    if (!text) {
+      return res.status(400).json({ success: false, error: 'Please type a question first.' });
+    }
+    if (text.length > 2000) {
+      return res.status(400).json({ success: false, error: 'Your message is too long — please keep it under 2000 characters.' });
+    }
+    const turns = (Array.isArray(history) ? history : [])
+      .slice(-10)
+      .filter((h: any) => h && typeof h.text === 'string' && (h.role === 'user' || h.role === 'assistant'))
+      .map((h: any) => ({
+        role: (h.role === 'assistant' ? 'model' : 'user') as 'model' | 'user',
+        parts: [{ text: String(h.text).slice(0, 2000) }]
+      }));
+
+    if (!isGeminiConfigured()) {
+      return res.status(503).json({
+        success: false,
+        errorCode: 'AI_SERVICE_UNAVAILABLE',
+        error: AI_CHAT_NOT_CONFIGURED_MESSAGE
+      });
+    }
+
+    const result = await callGeminiText({
+      systemInstruction: AI_STUDY_SYSTEM_INSTRUCTION,
+      contents: [...turns, { role: 'user', parts: [{ text }] }],
+      maxOutputTokens: 1024
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({
+        success: false,
+        errorCode: result.errorCode,
+        error: result.error
+      });
+    }
+    return res.status(200).json({ success: true, reply: result.reply });
+  } catch (err: any) {
+    console.error('[POST /api/ai/chat] Error:', err);
+    return res.status(500).json({ success: false, error: 'Something went wrong while answering. Please try again.' });
   }
 });
 

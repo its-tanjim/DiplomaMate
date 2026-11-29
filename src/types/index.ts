@@ -888,6 +888,7 @@ export type ScreenType =
   | 'teacher_setup'
   | 'bteb_results'
   | 'community'
+  | 'ai_study'
   | 'privacy_policy'
   | 'terms'
   | 'delete_account';
