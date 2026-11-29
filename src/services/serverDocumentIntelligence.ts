@@ -1344,7 +1344,11 @@ async function runGeminiMultimodalExtraction(params: {
       prompt: routineScanPrompt(),
       inlineData: { data: params.base64Data, mimeType: params.mimeType },
       additionalInlineData,
-      responseSchema: ROUTINE_JSON_SCHEMA
+      responseSchema: ROUTINE_JSON_SCHEMA,
+      // The routine-scan client waits 90 s (AppContext passes timeoutMs
+      // 90000), so the server budget matches: two attempts (41.5 s each) +
+      // 2 s backoff = 85 s worst case, inside the client's wait.
+      timeoutMs: 90_000
     });
     if (!res.ok) {
       return {
