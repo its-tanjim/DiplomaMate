@@ -29,9 +29,9 @@ import { apiFetch } from '../../services/apiClient';
 import { nativeService } from '../../services/nativeService';
 import { ReminderLeadTimeSlider } from '../common/ReminderLeadTimeSlider';
 import {
-  clearDismissedTag,
   currentVersionLabel,
-  fetchLatestRelease
+  fetchLatestRelease,
+  requestUpdateModal
 } from '../../services/appUpdateService';
 
 export const SettingsScreen: React.FC = () => {
@@ -117,7 +117,10 @@ export const SettingsScreen: React.FC = () => {
   };
 
   // Manual update check (Android app only — the web version updates itself
-  // through the Render deploy). Opens the new APK download when one exists.
+  // through the Render deploy). When an update is available the popup
+  // modal opens immediately (bypassing the daily check throttle and any
+  // snooze); when already on the latest it says so, so the user can see
+  // the checker works.
   const handleManualUpdateCheck = async () => {
     if (checkingUpdate) return;
     setCheckingUpdate(true);
@@ -128,13 +131,7 @@ export const SettingsScreen: React.FC = () => {
       } else if (!info.available) {
         showToast(`You are on the latest version (${currentVersionLabel()}).`);
       } else if (info.downloadUrl) {
-        clearDismissedTag();
-        showToast(`Update ${info.tag} available — opening download…`);
-        try {
-          await nativeService.openExternalUrl(info.downloadUrl);
-        } catch {
-          window.open(info.downloadUrl, '_blank', 'noopener,noreferrer');
-        }
+        requestUpdateModal(info);
       } else {
         showToast(`Update ${info.tag} is available.`);
       }

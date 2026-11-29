@@ -29,7 +29,7 @@ import { DeleteAccountScreen } from './components/screens/DeleteAccountScreen';
 import { CheckCircle2 } from 'lucide-react';
 import { nativeService } from './services/nativeService';
 import { closeTopmostModal } from './components/common/Modal';
-import { AppUpdateBanner } from './components/AppUpdateBanner';
+import { AppUpdateModal } from './components/AppUpdateModal';
 import { MaintenanceBanner } from './components/student/MaintenanceBanner';
 import { ForceUpdatePrompt } from './components/student/ForceUpdatePrompt';
 import { NotificationsScreen } from './components/student/NotificationsScreen';
@@ -245,8 +245,8 @@ const AppContent: React.FC = () => {
       {/* Mandatory update — full-screen, blocks the app when forced */}
       <ForceUpdatePrompt versionControl={appConfig?.appVersionControl ?? null} />
 
-      {/* New APK available — the app checks GitHub Releases itself */}
-      <AppUpdateBanner />
+      {/* New APK available — popup modal, not the old easy-to-miss banner */}
+      <AppUpdateModal />
 
       {/* Main Content Viewport */}
       <main id="main-content" className={`dm-app-content flex-1 ${isWideScreen ? 'max-w-6xl' : 'max-w-4xl'} mx-auto w-full px-4 sm:px-6 lg:px-8 pt-5`}>
