@@ -60,7 +60,10 @@ export interface TeacherProfile {
   // account signs in with a password (false = migration account that
   // still needs the forced setup). needsSetup / profileIncomplete drive
   // the setup gate (App.tsx).
+  // v1.0.53: emailVerified — sanitizeTeacher returns it, and the gate
+  // reads userProfile.emailVerified for teachers too.
   hasPassword?: boolean;
+  emailVerified?: boolean;
   needsSetup?: boolean;
   profileIncomplete?: boolean;
   pinLockoutUntil?: string | null;

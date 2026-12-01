@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useLanguage } from '../context/LanguageContext';
 import { apiFetch } from '../services/apiClient';
@@ -43,6 +43,7 @@ export const ProfileSetupGate: React.FC = () => {
     setPassword,
     updateStudentProfileFields,
     refreshSessionFlags,
+    markEmailVerified,
     showToast
   } = useApp();
   const { t } = useLanguage();
@@ -76,6 +77,18 @@ export const ProfileSetupGate: React.FC = () => {
   const [session, setSession] = useState(userProfile.session || '2023-2024');
   const [profileError, setProfileError] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  // v1.0.53: the step logic reads userProfile.emailVerified, which can
+  // be stale (saved to localStorage before a verify). Re-fetch the
+  // session flags on mount so an already-verified email advances past
+  // step 1 at once instead of waiting for another verify action.
+  const didMountRefresh = useRef(false);
+  useEffect(() => {
+    if (didMountRefresh.current) return;
+    didMountRefresh.current = true;
+    void refreshSessionFlags();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!needsEmail && !needsPassword && !needsProfile) {
     return null;
@@ -120,6 +133,10 @@ export const ProfileSetupGate: React.FC = () => {
         return;
       }
       setEmailVerifiedLocal(true);
+      // v1.0.53: the endpoint persisted the flag and returned it —
+      // apply it to the session profile at once so the gate advances
+      // to the password step even if the session refresh below hiccups.
+      if (data.emailVerified === true) markEmailVerified();
       showToast(t('gate.emailApplied'));
       // The email endpoint does not return the gate flags — re-fetch
       // the session so needsSetup clears at once.

@@ -256,7 +256,15 @@ interface AppContextType {
   // flags (needsSetup / profileIncomplete) to the local profiles. The
   // gate calls this after the email step, whose endpoint does not
   // return the flags itself.
+  // v1.0.53: the refresh also carries emailVerified / hasPassword —
+  // the gate's step logic reads them, and the old two-flag merge left
+  // a verified email stuck on step 1 forever.
   refreshSessionFlags: () => Promise<boolean>;
+  // v1.0.53: apply a server-confirmed email verification to local
+  // state (PATCH /api/me/email just persisted it and returned
+  // emailVerified:true). Used by the setup gate so it advances at
+  // once even if the session refresh below hiccups.
+  markEmailVerified: () => void;
   
   // Settings
   notifications: NotificationPreferences;
@@ -635,13 +643,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setAuthToken(data.sessionToken);
           // v1.0.52: a refreshed session carries the setup flags — apply
           // them so the Profile Edit gate renders on app start too.
-          if (data.needsSetup !== undefined || data.profileIncomplete !== undefined) {
-            setUserProfile(prev => ({
-              ...prev,
-              needsSetup: data.needsSetup === true,
-              profileIncomplete: data.profileIncomplete === true
-            }));
-          }
+          // v1.0.53: all four flags, including emailVerified — the old
+          // two-flag merge left a verified email stuck on gate step 1
+          // after an app restart (the saved local profile still said
+          // unverified).
+          applyGateFlags(data);
           return;
         }
         // Genuine auth failure: the server rejected this account/session.
@@ -717,6 +723,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           data.session?.role === 'teacher' &&
           data.session.userId === currentTeacherProfile?.id
         ) {
+          // v1.0.53: /api/auth/me now returns the gate flags for the
+          // live teacher record — merge them so a verification done
+          // earlier (or on another device) is reflected at once instead
+          // of leaving the gate on step 1 with a stale local profile.
+          applyGateFlags(data);
           return;
         }
         if (res.status === 401 || res.status === 403) {
@@ -1206,16 +1217,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // v1.0.53: merge whichever setup-gate flags a server response
+  // carries (needsSetup / profileIncomplete / emailVerified /
+  // hasPassword) into both local profiles. Fields the response does
+  // not carry are left untouched — a partial response must never wipe
+  // a flag the server did not speak about. Only the setters are used,
+  // so this is safe to call from any effect.
+  const applyGateFlags = (data: any) => {
+    const flags: {
+      needsSetup?: boolean;
+      profileIncomplete?: boolean;
+      emailVerified?: boolean;
+      hasPassword?: boolean;
+    } = {};
+    if (data.needsSetup !== undefined) flags.needsSetup = data.needsSetup === true;
+    if (data.profileIncomplete !== undefined) flags.profileIncomplete = data.profileIncomplete === true;
+    if (data.emailVerified !== undefined) flags.emailVerified = data.emailVerified === true;
+    if (data.hasPassword !== undefined) flags.hasPassword = data.hasPassword === true;
+    if (Object.keys(flags).length === 0) return;
+    setUserProfile(prev => ({ ...prev, ...flags }));
+    setCurrentTeacherProfile(prev => (prev ? { ...prev, ...flags } : prev));
+  };
+
+  // v1.0.53: apply a server-confirmed email verification to local
+  // state. The setup gate calls this right after PATCH /api/me/email
+  // returns emailVerified:true — the endpoint persisted the flag and
+  // returned it, so this is server truth, not local optimism. It makes
+  // the gate advance at once even if the session refresh below fails.
+  const markEmailVerified = () => {
+    setUserProfile(prev => ({ ...prev, emailVerified: true }));
+    setCurrentTeacherProfile(prev => (prev ? { ...prev, emailVerified: true } : prev));
+  };
+
   // v1.0.52: re-run the session refresh and apply the setup flags.
   // The refresh path re-mints from the live account record, so the
   // flags reflect the latest emailVerified / profile state. Used by
   // the Profile Edit gate after the email step (PATCH /api/me/email
   // returns emailVerified but not the flags). Rotates the token, like
   // the app-start refresh in the session effect.
+  // v1.0.53: the old version merged only needsSetup/profileIncomplete
+  // and the refresh response never carried emailVerified — so the
+  // gate's step-1 condition (needsSetup && !emailVerified) stayed true
+  // forever after a verify. The refresh now carries all four flags.
+  // Teachers have no /api/auth/session refresh (that endpoint only
+  // mints student sessions), so their flags come from GET /api/auth/me.
   const refreshSessionFlags = async (): Promise<boolean> => {
     const tokenToUse = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
     if (!tokenToUse || !isLoggedIn) return false;
     try {
+      if (userProfile.accountType === 'teacher') {
+        const meRes = await apiFetch('/api/auth/me', {
+          headers: { Authorization: `Bearer ${tokenToUse}` }
+        });
+        const meData = await meRes.json().catch(() => ({}));
+        if (!meRes.ok || !meData.success || !meData.authenticated) return false;
+        applyGateFlags(meData);
+        return true;
+      }
       const res = await apiFetch('/api/auth/session', {
         method: 'POST',
         headers: {
@@ -1240,14 +1298,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success || !data.sessionToken) return false;
       setAuthToken(data.sessionToken);
-      if (data.needsSetup !== undefined || data.profileIncomplete !== undefined) {
-        const flags = {
-          needsSetup: data.needsSetup === true,
-          profileIncomplete: data.profileIncomplete === true
-        };
-        setUserProfile(prev => ({ ...prev, ...flags }));
-        setCurrentTeacherProfile(prev => (prev ? { ...prev, ...flags } : prev));
-      }
+      applyGateFlags(data);
       return true;
     } catch {
       return false;
@@ -1513,6 +1564,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: teacher.id,
       name: teacher.name,
       email: teacher.email,
+      // v1.0.53: the gate's step-1 condition reads userProfile
+      // .emailVerified — the old view never copied it, so a teacher
+      // could never get past "Verify your email", even on a fresh
+      // login with an already-verified address.
+      emailVerified: teacher.emailVerified === true,
       college: teacher.college,
       department: teacher.department,
       boardRoll: 'FACULTY',
@@ -3743,6 +3799,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPassword,
         changePassword,
         refreshSessionFlags,
+        markEmailVerified,
         requestPasswordReset,
         resetPassword,
         applyStudentSession,
