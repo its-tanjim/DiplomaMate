@@ -194,6 +194,10 @@ export interface EnrolledStudent {
   // Persisted on the server (PATCH /api/me/profile); the client merges
   // them in applyStudentSession so a fresh login never wipes a selection.
   enrolledSubjects?: { code: string; name: string }[];
+  // v1.0.49 — identity-edit budget: registration number, board roll,
+  // section and shift share 3 edits in total. The server counts and
+  // locks at 3; existing users start at 0 (undefined = 0).
+  identityEditCount?: number;
 }
 
 // No seeded students (compliance audit 2026-11-26, §6 item 1).

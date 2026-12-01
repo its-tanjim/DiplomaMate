@@ -8425,18 +8425,28 @@ function ensureStudentAccountForSession(body: Record<string, unknown>): { error?
   const userId = String(body.userId || '').trim();
   const boardRoll = String(body.boardRoll || '').trim();
   const regNumber = String(body.regNumber || '').trim();
-  if (!userId || !boardRoll || !regNumber) {
-    return { error: 'Registered account ID, Board Roll, and Registration Number are required.', status: 400 };
+  // v1.0.49: the registration number is optional at signup, so a
+  // reg-less account must survive session refresh — only the account
+  // ID and the board roll are required here.
+  if (!userId || !boardRoll) {
+    return { error: 'Registered account ID and Board Roll are required.', status: 400 };
   }
   if (deletedAccountIds.has(userId)) return { error: 'This account has been deactivated.', status: 403 };
 
   const byId = academicStore.students.find(student => student.id === userId);
-  if (byId && (byId.boardRoll !== boardRoll || byId.regNumber !== regNumber)) {
+  // A registration-number mismatch only counts when BOTH sides have
+  // one — a stored empty reg (or an empty supplied reg) never fails
+  // the match, so reg-less accounts refresh cleanly.
+  if (byId && (byId.boardRoll !== boardRoll || (byId.regNumber && regNumber && byId.regNumber !== regNumber))) {
     return { error: 'The account ID does not match the supplied roll and registration number.' };
   }
   const byRoll = academicStore.students.find(student => student.boardRoll === boardRoll);
-  const byRegistration = academicStore.students.find(student => student.regNumber === regNumber);
-  if ((byRoll || byRegistration) && (!byRoll || byRoll !== byRegistration)) {
+  // The roll/reg cross-check only runs when a reg was supplied — with
+  // an empty reg there is nothing to cross-check against.
+  const byRegistration = regNumber
+    ? academicStore.students.find(student => student.regNumber === regNumber)
+    : undefined;
+  if (regNumber && (byRoll || byRegistration) && (!byRoll || byRoll !== byRegistration)) {
     return { error: 'The supplied roll and registration number do not identify the same account.' };
   }
   const existing = byId || byRoll;
@@ -8476,8 +8486,11 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
   const college = resolveStrictCollege(String(body.college || ''));
   const department = resolveStrictTechnology(String(body.department || ''));
 
-  if (!name || !boardRoll || !regNumber || !body.college || !body.department) {
-    return res.status(400).json({ success: false, error: 'Name, roll, registration number, college, and department are required.' });
+  // v1.0.49: the registration number is optional at signup — it can
+  // be added later from Profile Edit. Only name, roll, college and
+  // department are required here.
+  if (!name || !boardRoll || !body.college || !body.department) {
+    return res.status(400).json({ success: false, error: 'Name, roll, college, and department are required.' });
   }
   if (!isValidStudentPin(pin)) {
     return res.status(400).json({ success: false, error: 'Please choose a 4–6 digit PIN for your account. You will sign in with Board Roll + PIN.' });
@@ -8498,17 +8511,24 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
   }
 
   const existingByRoll = academicStore.students.find(student => student.boardRoll === boardRoll);
-  const existingByReg = academicStore.students.find(student => student.regNumber === regNumber);
-  if (existingByRoll || existingByReg) {
-    // One board roll = one account: a registered account for this roll
-    // blocks ANY second registration for the roll, whatever registration
-    // number the attempt carries.
-    if (existingByRoll?.isRegisteredAccount) {
-      return res.status(409).json({ success: false, error: DUPLICATE_BOARD_ROLL_MESSAGE });
-    }
-    if (!existingByRoll || existingByRoll !== existingByReg) {
-      return res.status(409).json({ success: false, error: 'This roll or registration number is already associated with a different record.' });
-    }
+  // v1.0.49: an empty registration number never collides — the
+  // duplicate-reg check is skipped when no reg was supplied, so two
+  // reg-less accounts can never 409 each other.
+  const existingByReg = regNumber
+    ? academicStore.students.find(student => student.regNumber === regNumber)
+    : undefined;
+  // One board roll = one account: a registered account for this roll
+  // blocks ANY second registration for the roll, whatever registration
+  // number the attempt carries.
+  if (existingByRoll?.isRegisteredAccount) {
+    return res.status(409).json({ success: false, error: DUPLICATE_BOARD_ROLL_MESSAGE });
+  }
+  // A registration number that belongs to a different roll blocks the
+  // attempt — but only when a reg was actually supplied.
+  if (existingByReg && (!existingByRoll || existingByRoll !== existingByReg)) {
+    return res.status(409).json({ success: false, error: 'This roll or registration number is already associated with a different record.' });
+  }
+  if (existingByRoll) {
     if (deletedAccountIds.has(existingByRoll.id)) {
       return res.status(403).json({ success: false, error: 'This account has been deactivated.' });
     }
@@ -9256,7 +9276,7 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
       return res.status(403).json({ success: false, error: 'Forbidden: Only students can update their profile.' });
     }
     const body = (req.body || {}) as Record<string, unknown>;
-    const knownFields = ['enrolledSubjects', 'name', 'phone', 'session', 'regulation', 'semester', 'shift', 'section', 'notifications'];
+    const knownFields = ['enrolledSubjects', 'name', 'phone', 'session', 'regulation', 'semester', 'shift', 'section', 'notifications', 'boardRoll', 'regNumber'];
     const provided = knownFields.filter(f => body[f] !== undefined);
     if (provided.length === 0) {
       return res.status(400).json({ success: false, error: 'Nothing to update: send at least one profile field.' });
@@ -9340,6 +9360,23 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
       }
       newSection = body.section as Section;
     }
+    // --- Validate the v1.0.49 identity fields (board roll + reg number) ---
+    // Format only here; the clear-check, uniqueness and the 3-edit
+    // budget live below, after the student record is loaded.
+    let newBoardRoll: string | undefined;
+    if (body.boardRoll !== undefined) {
+      newBoardRoll = String(body.boardRoll || '').trim();
+      if (!/^\d{4,8}$/.test(newBoardRoll)) {
+        return res.status(400).json({ success: false, error: 'Board roll must be 4–8 digits.' });
+      }
+    }
+    let newRegNumber: string | undefined;
+    if (body.regNumber !== undefined) {
+      newRegNumber = String(body.regNumber || '').trim();
+      if (newRegNumber && !/^\d{6,12}$/.test(newRegNumber)) {
+        return res.status(400).json({ success: false, error: 'Registration number must be 6–12 digits.' });
+      }
+    }
     let newNotifications: NotificationPreferences | undefined;
     if (body.notifications !== undefined) {
       const parsed = parseNotificationPreferencesInput(body.notifications);
@@ -9404,6 +9441,42 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
       }
     }
 
+    // --- v1.0.49 identity-edit budget: registration number, board
+    // roll, section and shift share ONE budget of 3 edits. Each save
+    // that changes ANY of them consumes 1 edit; after 3 the four
+    // fields lock (409). Semester is NOT in the four — it never
+    // consumes an edit. The captain 409 above still wins for
+    // section/shift/semester on Approved/Pending captains.
+    const boardRollChanged = newBoardRoll !== undefined && newBoardRoll !== student.boardRoll;
+    const regChanged = newRegNumber !== undefined && newRegNumber !== student.regNumber;
+    // A registration number can be added but never removed once set.
+    if (regChanged && !newRegNumber && student.regNumber) {
+      return res.status(400).json({ success: false, error: 'Registration number cannot be removed once set.' });
+    }
+    const identityChanged = boardRollChanged || regChanged || shiftChanged || sectionChanged;
+    if (identityChanged) {
+      const used = student.identityEditCount ?? 0;
+      if (used >= 3) {
+        return res.status(409).json({ success: false, error: 'You have used all 3 identity edits. Registration number, board roll, section and shift are now locked — contact the admin to change them.' });
+      }
+      if (boardRollChanged) {
+        const clash = academicStore.students.find(s => s.id !== student.id && s.boardRoll === newBoardRoll);
+        if (clash) {
+          return res.status(409).json({ success: false, error: 'This board roll belongs to another account.' });
+        }
+        // One board roll = one account, on the Postgres path too.
+        if (await findSupabaseRegisteredStudentByRoll(newBoardRoll!, student.id)) {
+          return res.status(409).json({ success: false, error: 'This board roll belongs to another account.' });
+        }
+      }
+      if (regChanged && newRegNumber) {
+        const clash = academicStore.students.find(s => s.id !== student.id && s.regNumber === newRegNumber);
+        if (clash) {
+          return res.status(409).json({ success: false, error: 'This registration number belongs to another account.' });
+        }
+      }
+    }
+
     // --- Apply ---
     const changed: string[] = [];
     if (enrolledSubjects !== undefined) {
@@ -9453,11 +9526,35 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
         session.userId
       );
     }
+    // --- v1.0.49: apply the identity change and consume 1 edit from
+    // the shared budget. A section/shift change is already audited by
+    // the cohort audit above, so the identity audit only fires for
+    // roll/reg-only saves.
+    if (identityChanged) {
+      const identityFields: string[] = [];
+      if (boardRollChanged) {
+        student.boardRoll = newBoardRoll!;
+        session.boardRoll = newBoardRoll!;
+        identityFields.push('board roll');
+      }
+      if (regChanged) {
+        student.regNumber = newRegNumber!;
+        session.regNumber = newRegNumber!;
+        identityFields.push('registration number');
+      }
+      if (shiftChanged) identityFields.push('shift');
+      if (sectionChanged) identityFields.push('section');
+      student.identityEditCount = (student.identityEditCount ?? 0) + 1;
+      changed.push('identity');
+      if (!shiftChanged && !sectionChanged) {
+        appendSystemAudit('profile_identity_updated', student.id, student.name, `Identity updated (${identityFields.join(', ')}; ${student.identityEditCount}/3 edits used)`, session.userId);
+      }
+    }
     if (newNotifications !== undefined) {
       ext.notifications = { ...(ext.notifications || {}), ...newNotifications } as NotificationPreferences;
       changed.push('notifications');
     }
-    if (changed.length > 0 && !changed.includes('name') && !changed.includes('cohort') && !changed.includes('enrolledSubjects')) {
+    if (changed.length > 0 && !changed.includes('name') && !changed.includes('cohort') && !changed.includes('enrolledSubjects') && !changed.includes('identity')) {
       appendSystemAudit('profile_updated', student.id, student.name, `Profile updated (${changed.join(', ')})`, session.userId);
     }
 
@@ -9476,6 +9573,12 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
     if (newNotifications !== undefined) supabasePatch.notification_preferences = ext.notifications;
     if (newSemester !== undefined) supabasePatch.semester = newSemester;
     if (enrolledSubjects !== undefined) supabasePatch.enrolled_subjects = enrolledSubjects;
+    // v1.0.49 identity dual-write (board roll / reg number / the edit
+    // counter). updateStudentById retries without identity_edit_count
+    // when the v1.0.49 SQL has not been run yet.
+    if (boardRollChanged) supabasePatch.board_roll = newBoardRoll!;
+    if (regChanged) supabasePatch.reg_number = newRegNumber!;
+    if (identityChanged) supabasePatch.identity_edit_count = student.identityEditCount ?? 1;
     if (Object.keys(supabasePatch).length > 0) {
       await persistStudentProfileToSupabase(student.id, supabasePatch, 'ProfileUpdate');
     }

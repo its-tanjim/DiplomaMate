@@ -444,8 +444,15 @@ export const WelcomeScreen: React.FC = () => {
       } else {
         const cleanRoll = normalizeDigits(signUpData.boardRoll || '');
         const cleanReg = normalizeDigits(signUpData.regNumber || '');
-        if (!signUpData.name?.trim() || !cleanRoll || !cleanReg) {
+        // v1.0.49: the registration number is optional at signup — it
+        // can be added later from Profile Edit. Only name + roll are
+        // required here; a supplied reg must still be 6–12 digits.
+        if (!signUpData.name?.trim() || !cleanRoll) {
           setSignInError(t('welcome.errStudentFields'));
+          return;
+        }
+        if (cleanReg && !/^\d{6,12}$/.test(cleanReg)) {
+          setSignInError(t('profile.invalidRegNumber'));
           return;
         }
         if (!/^\d{4,8}$/.test(cleanRoll)) {
@@ -1206,12 +1213,12 @@ export const WelcomeScreen: React.FC = () => {
                       <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.registrationNo')}</label>
                       <input
                         type="text"
-                        required
                         placeholder={t('welcome.registrationPlaceholder')}
                         value={signUpData.regNumber}
                         onChange={(e) => setSignUpData({ ...signUpData, regNumber: e.target.value })}
                         className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-mono"
                       />
+                      <p className="text-[11px] text-slate-500 mt-1">{t('welcome.registrationOptionalHint')}</p>
                     </div>
                   </div>
 
