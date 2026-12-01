@@ -34,9 +34,9 @@ export const CaptainVerificationScreen: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
 
-  // Teacher Endorsement form state
+  // Teacher Endorsement form state (v1.0.52: session-based — the
+  // teacher's signed-in session proves who they are, no PIN any more)
   const [teacherSelectedAppId, setTeacherSelectedAppId] = useState<string>('');
-  const [teacherPin, setTeacherPin] = useState('');
   const [teacherComments, setTeacherComments] = useState('');
   const [isEndorsing, setIsEndorsing] = useState(false);
   const [teacherError, setTeacherError] = useState<string | null>(null);
@@ -103,24 +103,17 @@ export const CaptainVerificationScreen: React.FC = () => {
       setTeacherError(t('captain.selectAppError'));
       return;
     }
-    if (!teacherPin.trim()) {
-      setTeacherError(t('captain.enterPinError'));
-      return;
-    }
-
     setIsEndorsing(true);
     setTeacherError(null);
     try {
       const result = await teacherEndorseApplication(
         teacherSelectedAppId,
-        teacherPin.trim(),
         teacherComments.trim()
       );
 
       if (!result.success) {
         setTeacherError(result.message);
       } else {
-        setTeacherPin('');
         setTeacherComments('');
         setActiveTab('status');
       }
@@ -314,7 +307,7 @@ export const CaptainVerificationScreen: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: DIGITAL TEACHER ENDORSEMENT PIN PORTAL */}
+      {/* TAB 2: DIGITAL TEACHER ENDORSEMENT */}
       {activeTab === 'teacher_endorse' && (
         <div className="bg-surface rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
           <div className="flex items-start gap-3 border-b border-slate-100 pb-3">
@@ -356,20 +349,6 @@ export const CaptainVerificationScreen: React.FC = () => {
                   {t('captain.noPending')}
                 </p>
               )}
-            </div>
-
-            <div>
-              <label className="block font-semibold text-text-primary mb-1">
-                {t('captain.teacherPinLabel')}
-              </label>
-              <input
-                type="password"
-                required
-                placeholder={t('captain.teacherPinPlaceholder')}
-                value={teacherPin}
-                onChange={(e) => setTeacherPin(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-text-primary font-mono"
-              />
             </div>
 
             <div>

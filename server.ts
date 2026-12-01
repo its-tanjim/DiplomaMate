@@ -555,9 +555,40 @@ function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!session) {
     return res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
   }
+  // v1.0.52 — forced-setup / profile gate (server-side). A session
+  // flagged needsSetup or profileIncomplete may only reach the setup
+  // routes below; every other authenticated call is rejected with the
+  // flags, so the client stays in the setup gate instead of reaching
+  // the rest of the app. GETs keep their per-handler checks (academic
+  // GETs are cohort-scoped and return nothing for an account with no
+  // cohort); all mutations run through requireAuth, so this is where
+  // the gate is enforced server-side.
+  if (session.needsSetup === true || session.profileIncomplete === true) {
+    const key = `${req.method} ${req.path}`;
+    if (!SETUP_SAFE_ROUTES.has(key)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Please complete your account setup first.',
+        needsSetup: session.needsSetup === true,
+        profileIncomplete: session.profileIncomplete === true
+      });
+    }
+  }
   (req as unknown as { session: ServerSession }).session = session;
   return next();
 }
+
+// v1.0.52 — routes a setup-flagged session may still call (see
+// requireAuth above). Everything else is rejected until the account
+// has a password, a verified email, and a complete profile.
+const SETUP_SAFE_ROUTES = new Set([
+  'POST /api/auth/password/set',
+  'POST /api/auth/password/change',
+  'PATCH /api/me/email',
+  'PATCH /api/me/profile',
+  'PUT /api/teachers/profile',
+  'POST /api/me/deletion-request' // a gated user may still ask for deletion
+]);
 
 // System administrators and verified teachers only. Retained for
 // admin/teacher writes other than the schedule config (which is now
@@ -585,6 +616,8 @@ const PUBLIC_MUTATING_ROUTES = new Set([
   'POST /api/students/sms/resend', // login step, challenge-authenticated internally
   'POST /api/auth/email/send-code', // v1.0.50: email verification, rate-limited + code-checked internally
   'POST /api/auth/email/verify-code', // v1.0.50: email verification, rate-limited + code-checked internally
+  'POST /api/auth/password/forgot', // v1.0.52: forgot password, rate-limited + generic 200 internally
+  'POST /api/auth/password/reset', // v1.0.52: password reset, rate-limited + code-checked internally
   'POST /api/auth/google', // Google ID-token verification, server-side
   'POST /api/auth/facebook', // Facebook token verification, server-side
   'POST /api/auth/session',
@@ -661,6 +694,16 @@ export interface ServerSession {
   semester?: SemesterNumber;
   shift?: Shift;
   section?: Section;
+  // v1.0.52 — forced-setup / profile gate flags. authMethod records
+  // HOW this session was minted: 'password' (email + password),
+  // 'google' (Google sign-in — no password required), or 'migration'
+  // (legacy roll + PIN, password-less accounts only). needsSetup means
+  // the account must still set a password and/or verify its email
+  // before the app works; profileIncomplete means the mandatory
+  // profile completion is still pending. requireAuth enforces both.
+  authMethod?: 'password' | 'google' | 'migration';
+  needsSetup?: boolean;
+  profileIncomplete?: boolean;
   createdAt: number;
   lastSeenAt: number;
   expiresAt: number;
@@ -942,6 +985,9 @@ function createServerSession(params: {
   semester?: SemesterNumber;
   shift?: Shift;
   section?: Section;
+  authMethod?: 'password' | 'google' | 'migration';
+  needsSetup?: boolean;
+  profileIncomplete?: boolean;
 }): ServerSession {
   const token = crypto.randomBytes(32).toString('hex');
   const now = Date.now();
@@ -960,6 +1006,9 @@ function createServerSession(params: {
     semester: params.semester,
     shift: params.shift,
     section: params.section,
+    authMethod: params.authMethod,
+    needsSetup: params.needsSetup,
+    profileIncomplete: params.profileIncomplete,
     createdAt: now,
     lastSeenAt: now,
     expiresAt: now + SESSION_TTL_MS
@@ -1296,6 +1345,18 @@ interface EmailVerificationRecord {
   verifiedUntil: number | null;
 }
 
+// v1.0.52 — forgot-password reset code. Deliberately a different
+// record type and a different store map from EmailVerificationRecord:
+// the two codes must never be interchangeable. Same shape (SHA-256
+// hash only, 10-minute expiry, 5-attempt cap) and the same JSON-store
+// transience.
+interface PasswordResetRecord {
+  email: string;
+  codeHash: string;
+  expiresAt: number;
+  attempts: number;
+}
+
 function hashEmailCode(code: string): string {
   return crypto.createHash('sha256').update(code).digest('hex');
 }
@@ -1333,8 +1394,25 @@ function isResendConfigured(): boolean {
 }
 
 async function sendVerificationEmail(email: string, code: string): Promise<boolean> {
+  return sendCodeEmail(email, code, 'verify');
+}
+
+// v1.0.52 — one Resend sender for both code purposes, with a distinct
+// subject/body per purpose so a reset code is never mistaken for a
+// signup verification code (and vice versa).
+async function sendCodeEmail(email: string, code: string, purpose: 'verify' | 'reset'): Promise<boolean> {
   const apiKey = (process.env.RESEND_API_KEY || '').trim();
   if (!apiKey) return false;
+  const subject =
+    purpose === 'reset' ? 'Your DiplomaMate password reset code' : 'Your DiplomaMate verification code';
+  const text =
+    purpose === 'reset'
+      ? `Your DiplomaMate password reset code is ${code}. It expires in 10 minutes. Do not share it with anyone. If you did not ask to reset your password, ignore this email.`
+      : `Your DiplomaMate verification code is ${code}. It expires in 10 minutes. Do not share it with anyone.`;
+  const html =
+    purpose === 'reset'
+      ? `<p>Your DiplomaMate password reset code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. Do not share it with anyone. If you did not ask to reset your password, ignore this email.</p>`
+      : `<p>Your DiplomaMate verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. Do not share it with anyone.</p>`;
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -1345,9 +1423,9 @@ async function sendVerificationEmail(email: string, code: string): Promise<boole
       body: JSON.stringify({
         from: 'DiplomaMate <verify@diplomamate.online>',
         to: [email],
-        subject: 'Your DiplomaMate verification code',
-        text: `Your DiplomaMate verification code is ${code}. It expires in 10 minutes. Do not share it with anyone.`,
-        html: `<p>Your DiplomaMate verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. Do not share it with anyone.</p>`
+        subject,
+        text,
+        html
       }),
       signal: AbortSignal.timeout(10000)
     });
@@ -1389,13 +1467,24 @@ export interface ServerTeacher {
   shift: 'Morning' | 'Day' | 'Both';
   sectionsTaught?: string[];
   verificationStatus: 'Pending' | 'Verified' | 'Rejected';
-  pinHash: string;
-  pinSalt: string;
+  // v1.0.52: optional — a password-having teacher has no PIN hash any
+  // more (deleted when the password was set); new accounts never get
+  // one. Migration-only teachers still carry one.
+  pinHash?: string;
+  pinSalt?: string;
   // Hash scheme version: undefined/1 = PBKDF2-SHA256 1,000 iterations
   // (legacy), 2 = PBKDF2-SHA256 100,000 iterations. Verification stays
   // compatible with stored legacy hashes; a successful legacy login
   // transparently upgrades the hash to v2 (see verifyTeacherPin).
+  // v1.0.52: the PIN is migration-only. New accounts never get one;
+  // once an account sets a password, the PIN hash is deleted.
   pinHashVersion?: number;
+  // v1.0.52 — account password (PBKDF2-SHA256, 600,000 iterations =
+  // v2, same strength class as the admin password). Email + password
+  // is the login for students and teachers. Never sent to the client.
+  passwordHash?: string;
+  passwordSalt?: string;
+  passwordHashVersion?: number;
   failedPinAttempts: number;
   lockoutUntil: number | null;
   // v1.0.50 — email verification (same meaning as EnrolledStudent).
@@ -1449,52 +1538,30 @@ function constantTimeHexEqual(a: string, b: string): boolean {
 // Verify a teacher PIN against the hash scheme the stored record uses.
 function verifyTeacherPin(
   pin: string,
-  teacher: { pinHash: string; pinSalt: string; pinHashVersion?: number }
+  teacher: { pinHash?: string; pinSalt?: string; pinHashVersion?: number }
 ): boolean {
+  // v1.0.52: a password-having teacher has no PIN hash any more — a
+  // missing hash is a definite non-match (never throw on undefined).
+  if (!teacher.pinHash || !teacher.pinSalt) return false;
   const iterations = teacher.pinHashVersion === 2 ? TEACHER_PIN_ITERATIONS_V2 : 1000;
   return constantTimeHexEqual(hashPinWithSalt(pin, teacher.pinSalt, iterations), teacher.pinHash);
 }
 
-// Transparently upgrade a legacy PIN hash to v2 after a successful login.
-// The caller must persist the record (saveAcademicStore) for the upgrade
-// to stick; if it is not persisted the old hash still verifies next time.
-function upgradeTeacherPinHash(teacher: ServerTeacher, pin: string): void {
-  if (teacher.pinHashVersion === 2) return;
-  const salt = generateSalt();
-  teacher.pinSalt = salt;
-  teacher.pinHash = hashPinWithSalt(pin, salt, TEACHER_PIN_ITERATIONS_V2);
-  teacher.pinHashVersion = 2;
-}
+// v1.0.52: upgradeTeacherPinHash was deleted — PINs are migration-only
+// and are deleted, never upgraded, once a password exists.
 
 // ---------------------------------------------------------------------------
-// Student login PINs (login rework, 2026-11-23).
-// Same PBKDF2-SHA256 scheme as teacher PINs: new hashes use 100,000
-// iterations (v2). A student PIN is 4–6 digits. PIN hashes must NEVER be
-// sent to the client — use sanitizeStudent() for every response that
-// includes a student record (login, register, roster, admin details).
+// Student login PINs — MIGRATION ONLY since v1.0.52. A PIN is 4–6 digits
+// (PBKDF2-SHA256, 100,000 iterations, v2). PIN hashes must NEVER be sent
+// to the client — use sanitizeStudent() for every response that includes
+// a student record (login, register, roster, admin details). New
+// accounts never get a PIN; once an account sets a password, the PIN
+// hash is deleted (see setAccountPassword). The setters/validators
+// (setStudentPin, isValidStudentPin, isValidTeacherPin,
+// upgradeTeacherPinHash) were deleted in v1.0.52 — nothing creates or
+// changes a PIN any more.
 // ---------------------------------------------------------------------------
 const STUDENT_PIN_ITERATIONS_V2 = 100000;
-const STUDENT_PIN_REGEX = /^\d{4,6}$/;
-
-function isValidStudentPin(pin: string): boolean {
-  return STUDENT_PIN_REGEX.test(String(pin || '').trim());
-}
-
-// Teacher PINs follow the same rule as student PINs: 4–6 digits, required
-// at registration. Verification never enforces the format, so teachers who
-// registered earlier with a longer PIN can still sign in; only new
-// registrations and PIN changes must use 4–6 digits.
-const TEACHER_PIN_REGEX = /^\d{4,6}$/;
-
-function isValidTeacherPin(pin: string): boolean {
-  return TEACHER_PIN_REGEX.test(String(pin || '').trim());
-}
-
-// One board roll = one account, ever. Returned (409) whenever a second
-// registration is attempted for a roll that already has a registered
-// account, on either the JSON store or the Postgres store.
-const DUPLICATE_BOARD_ROLL_MESSAGE =
-  'An account with this board roll already exists. Ei roll diye already account khola hoyeche.';
 
 function hashStudentPin(pin: string, salt: string): string {
   return hashPinWithSalt(pin, salt, STUDENT_PIN_ITERATIONS_V2);
@@ -1508,18 +1575,120 @@ function verifyStudentPin(
   return constantTimeHexEqual(hashPinWithSalt(pin, student.pinSalt, STUDENT_PIN_ITERATIONS_V2), student.pinHash);
 }
 
-function setStudentPin(student: EnrolledStudent, pin: string): void {
+// ---------------------------------------------------------------------------
+// ACCOUNT PASSWORDS (v1.0.52) — email + password login for students and
+// teachers. Same strength class as the admin password: PBKDF2-SHA256,
+// 600,000 iterations (v2). Minimum 8 characters, enforced server-side.
+// A password REPLACES the PIN: setAccountPassword() clears any stored
+// PIN hash/salt, so a password-having account can never sign in with a
+// PIN again. The PIN verification helpers above remain ONLY for the
+// migration path (accounts that have not set a password yet); once an
+// account has a password, the migration branch refuses PINs.
+// ---------------------------------------------------------------------------
+const ACCOUNT_PASSWORD_ITERATIONS_V2 = 600000;
+const ACCOUNT_PASSWORD_MIN_LENGTH = 8;
+const ACCOUNT_PASSWORD_MAX_LENGTH = 128;
+
+function isValidAccountPassword(password: string): boolean {
+  const len = String(password || '').length;
+  return len >= ACCOUNT_PASSWORD_MIN_LENGTH && len <= ACCOUNT_PASSWORD_MAX_LENGTH;
+}
+
+function hashAccountPassword(password: string, salt: string, iterations = ACCOUNT_PASSWORD_ITERATIONS_V2): string {
+  return crypto.pbkdf2Sync(password, salt, iterations, 32, 'sha256').toString('hex');
+}
+
+function verifyAccountPassword(
+  password: string,
+  record: { passwordHash?: string; passwordSalt?: string; passwordHashVersion?: number }
+): boolean {
+  if (!record.passwordHash || !record.passwordSalt) return false;
+  const iterations = record.passwordHashVersion === 2 ? ACCOUNT_PASSWORD_ITERATIONS_V2 : 10000;
+  return constantTimeHexEqual(hashAccountPassword(password, record.passwordSalt, iterations), record.passwordHash);
+}
+
+// Sets a v2 (600k-iteration) password on a student or teacher record and
+// deletes the PIN at the same time: the password replaces the PIN, so a
+// password-having account can never sign in with a PIN again. The caller
+// must persist the record (and dual-write password_hash + the cleared
+// pin_hash to Postgres) for the change to stick.
+function setAccountPassword(
+  record: {
+    passwordHash?: string;
+    passwordSalt?: string;
+    passwordHashVersion?: number;
+    pinHash?: string | null;
+    pinSalt?: string | null;
+    pinHashVersion?: number | null;
+  },
+  password: string
+): void {
   const salt = generateSalt();
-  student.pinSalt = salt;
-  student.pinHash = hashStudentPin(pin, salt);
-  student.pinHashVersion = 2;
+  record.passwordSalt = salt;
+  record.passwordHash = hashAccountPassword(password, salt, ACCOUNT_PASSWORD_ITERATIONS_V2);
+  record.passwordHashVersion = 2;
+  record.pinHash = undefined;
+  record.pinSalt = undefined;
+  record.pinHashVersion = undefined;
+}
+
+// ---------------------------------------------------------------------------
+// PROFILE COMPLETENESS (v1.0.52) — the mandatory profile gate.
+// A student profile is complete when the academic identity is filled:
+// board roll + college + department + semester 1–8 + shift + section.
+// Registration number, phone, session and enrolled subjects are NOT gate
+// blockers (the Profile/Home banners keep nagging about those). A teacher
+// profile is complete when phone + college + department + designation +
+// at least one teaching subject + at least one semester + shift are set.
+// ---------------------------------------------------------------------------
+function isStudentProfileComplete(student: EnrolledStudent): boolean {
+  return Boolean(
+    (student.boardRoll || '').trim() &&
+      (student.college || '').trim() &&
+      (student.department || '').trim() &&
+      Number.isInteger(student.semester) &&
+      student.semester >= 1 &&
+      student.semester <= 8 &&
+      (student.shift === 'Morning' || student.shift === 'Day') &&
+      ['A1', 'B1', 'A2', 'B2'].includes(student.section as string)
+  );
+}
+
+function isTeacherProfileComplete(teacher: ServerTeacher): boolean {
+  return Boolean(
+    (teacher.phone || '').trim() &&
+      (teacher.college || '').trim() &&
+      (teacher.department || '').trim() &&
+      (teacher.designation || '').trim() &&
+      Array.isArray(teacher.teachingSubjects) &&
+      teacher.teachingSubjects.length > 0 &&
+      Array.isArray(teacher.semestersTaught) &&
+      teacher.semestersTaught.length > 0 &&
+      (teacher.shift === 'Morning' || teacher.shift === 'Day' || teacher.shift === 'Both')
+  );
+}
+
+// Forced-setup flag for a student session: a password is required unless
+// the account signs in with Google (authMethod 'google' proves the email
+// and IS the login method); the email must be verified either way. A
+// migration (PIN) login always needs setup.
+function studentNeedsSetup(student: EnrolledStudent, authMethod: 'password' | 'google' | 'migration'): boolean {
+  if (authMethod === 'google') return false;
+  if (authMethod === 'migration') return true;
+  return student.emailVerified !== true;
+}
+
+function teacherNeedsSetup(teacher: ServerTeacher, authMethod: 'password' | 'google' | 'migration'): boolean {
+  if (authMethod === 'migration') return true;
+  return teacher.emailVerified !== true;
 }
 
 function sanitizeStudent(student: EnrolledStudent) {
-  const { pinHash, pinSalt, ...safeStudent } = student;
+  const { pinHash, pinSalt, passwordHash, passwordSalt, ...safeStudent } = student;
   return {
     ...safeStudent,
-    hasPin: Boolean(student.pinHash)
+    hasPin: Boolean(student.pinHash),
+    hasPassword: Boolean(student.passwordHash)
   };
 }
 
@@ -1658,10 +1827,11 @@ const legacyUnregisteredTeachers: Map<string, ServerTeacher> = new Map();
 
 // Helper to strip sensitive secrets before sending teacher object to client
 function sanitizeTeacher(teacher: ServerTeacher) {
-  const { pinHash, pinSalt, ...safeTeacher } = teacher;
+  const { pinHash, pinSalt, passwordHash, passwordSalt, ...safeTeacher } = teacher;
   return {
     ...safeTeacher,
-    hasPin: true,
+    hasPin: Boolean(teacher.pinHash),
+    hasPassword: Boolean(teacher.passwordHash),
     isLockedOut: Boolean(teacher.lockoutUntil && Date.now() < teacher.lockoutUntil),
     lockoutRemainingSeconds: teacher.lockoutUntil && Date.now() < teacher.lockoutUntil 
       ? Math.ceil((teacher.lockoutUntil - Date.now()) / 1000) 
@@ -1749,79 +1919,102 @@ app.post('/api/teachers/register', authRateLimiter, authIpRateLimiter, async (re
     if (!turnstile.ok) {
       return res.status(403).json({ success: false, error: turnstile.error });
     }
-    const { 
-      name, 
-      email, 
-      phone, 
-      college, 
-      department, 
-      designation, 
-      teachingSubjects, 
-      semestersTaught, 
-      shift, 
-      pin,
+    // v1.0.52 — SIMPLE SIGNUP (same as students): name + Gmail +
+    // password + confirm password only. No phone, college, department,
+    // designation, subjects, semesters, shift, or PIN — the profile
+    // fields are filled in the mandatory Profile Edit gate in the
+    // signup session (the account is born profileIncomplete). The
+    // admin-verification gate still applies at LOGIN: a Pending teacher
+    // cannot sign in until an admin verifies them.
+    const {
+      name,
+      email,
+      password,
+      confirmPassword,
       consentAccepted,
       consentVersion
     } = req.body;
 
-    if (!name || !phone || !college || !department || !pin) {
+    if (!name || !String(name).trim()) {
       return res.status(400).json({
         success: false,
-        error: 'Name, phone number, college, department, and PIN are required.'
+        error: 'Name is required.'
       });
     }
-
-    // A PIN is mandatory at creation and must be 4–6 digits: the PIN is
-    // the teacher's login credential, so an account without one could
-    // never sign in.
-    const cleanPin = String(pin).trim();
-    if (!isValidTeacherPin(cleanPin)) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!isValidEmailFormat(cleanEmail)) {
       return res.status(400).json({
         success: false,
-        error: 'Teacher Security PIN must be 4–6 digits. Ei PIN diye login korte hobe — mone rakho.'
+        error: 'A valid email address is required. Verify your email before creating an account.'
       });
     }
+    if (!getFreshEmailVerification(cleanEmail)) {
+      return res.status(400).json({ success: false, error: 'Please verify your email first. Request a verification code and enter it to continue.' });
+    }
+    const cleanPassword = String(password || '');
+    if (!isValidAccountPassword(cleanPassword)) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 8 characters.' });
+    }
+    if (cleanPassword !== String(confirmPassword || '')) {
+      return res.status(400).json({ success: false, error: 'Passwords do not match.' });
+    }
 
-    // Check duplicate phone or email
+    // Check duplicate email (students + teachers + Postgres).
+    if (academicStore.students.some(s => (s.email || '').trim().toLowerCase() === cleanEmail)) {
+      return res.status(409).json({
+        success: false,
+        error: 'This email is already linked to another account.'
+      });
+    }
     for (const t of serverTeachers.values()) {
-      if (t.phone === phone.trim() || (email && t.email === email.trim())) {
+      if ((t.email || '').trim().toLowerCase() === cleanEmail) {
         return res.status(409).json({
           success: false,
-          error: 'A teacher account with this phone number or email is already registered.'
+          error: 'This email is already linked to another account.'
         });
+      }
+    }
+    if (isSupabaseConfigured()) {
+      try {
+        const pgStudent = await getStudentByEmail(cleanEmail);
+        const pgTeacher = await getTeacherByEmail(cleanEmail);
+        if (pgStudent !== null || pgTeacher !== null) {
+          return res.status(409).json({
+            success: false,
+            error: 'This email is already linked to another account.'
+          });
+        }
+      } catch (err) {
+        console.warn('[TeacherRegister] Supabase email uniqueness check failed, using JSON store only:', err);
       }
     }
 
     const teacherId = `tch_${Date.now()}`;
-    const salt = generateSalt();
-    const pinHash = hashPinWithSalt(cleanPin, salt, TEACHER_PIN_ITERATIONS_V2);
-
     const newTeacher: ServerTeacher = {
       id: teacherId,
-      name: name.trim(),
-      // No email supplied = null. Never fabricate an address from the
-      // phone number (compliance audit §5).
-      email: email && String(email).trim() ? String(email).trim() : null,
-      phone: phone.trim(),
-      college: college.trim(),
-      department: department.trim(),
-      designation: designation ? designation.trim() : 'Instructor',
-      teachingSubjects: Array.isArray(teachingSubjects) && teachingSubjects.length > 0 ? teachingSubjects : ['General Department Subject'],
-      semestersTaught: Array.isArray(semestersTaught) && semestersTaught.length > 0 ? semestersTaught.map(Number) : [1],
-      shift: shift || 'Morning',
-      verificationStatus: 'Pending', // Strictly requires administrator approval before teacher can verify captains
-      pinHash,
-      pinSalt: salt,
-      pinHashVersion: 2,
+      name: String(name).trim(),
+      email: cleanEmail,
+      emailVerified: true,
+      // v1.0.52: profile fields start empty — the Profile Edit gate
+      // fills them in the signup session. The placeholders below are
+      // type-valid defaults that never pass isTeacherProfileComplete().
+      phone: '',
+      college: '',
+      department: '',
+      designation: '',
+      teachingSubjects: [],
+      semestersTaught: [],
+      shift: 'Morning',
+      verificationStatus: 'Pending', // Strictly requires administrator approval before teacher can sign in
       failedPinAttempts: 0,
       lockoutUntil: null,
       createdAt: new Date().toISOString(),
       isRegisteredAccount: true,
       ...parseConsentFields({ consentAccepted, consentVersion })
     };
+    setAccountPassword(newTeacher, cleanPassword);
 
     serverTeachers.set(teacherId, newTeacher);
-    saveAcademicStore(academicStore);
 
     // D7 (security audit 2026-11-27): dual-write the new teacher to
     // Postgres, including the signup consent (insertTeacher). Teacher
@@ -1836,10 +2029,35 @@ app.post('/api/teachers/register', authRateLimiter, authIpRateLimiter, async (re
       }
     }
 
+    // v1.0.50: the verification record is one-time — consume it so the
+    // same code cannot mint a second account.
+    delete academicStore.emailVerifications[cleanEmail];
+    saveAcademicStore(academicStore);
+
+    // v1.0.52: mint the session so signup lands straight in the
+    // Profile Edit gate (profileIncomplete). The teacher completes
+    // their profile in this session; the admin-verification gate
+    // applies when they next sign in.
+    const session = createServerSession({
+      userId: teacherId,
+      role: 'teacher',
+      name: newTeacher.name,
+      email: newTeacher.email ?? '',
+      college: newTeacher.college,
+      department: newTeacher.department,
+      authMethod: 'password',
+      needsSetup: false,
+      profileIncomplete: true
+    });
+
     return res.status(201).json({
       success: true,
-      message: 'Teacher registration submitted. Your account is pending departmental administrator approval.',
-      teacher: sanitizeTeacher(newTeacher)
+      message: 'Teacher registration submitted. Please complete your profile. Your account is pending departmental administrator approval.',
+      teacher: sanitizeTeacher(newTeacher),
+      sessionToken: session.token,
+      session: { userId: session.userId, role: session.role },
+      needsSetup: false,
+      profileIncomplete: true
     });
   } catch (error) {
     console.error('Teacher registration error:', error);
@@ -1910,7 +2128,7 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
     // is still rejected with 403 above.
     const safeRole: AccountType = role === 'class_captain' || canUseCaptainRole ? 'class_captain' : 'student';
 
-    const mintSession = () =>
+    const mintSession = (authMethod: 'password' | 'google' | 'migration') =>
       createServerSession({
         userId: sessionUserId,
         role: safeRole,
@@ -1923,7 +2141,10 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
         regNumber: persistedStudent!.regNumber,
         semester: Number(persistedStudent!.semester) as SemesterNumber,
         shift: persistedStudent!.shift,
-        section: persistedStudent!.section
+        section: persistedStudent!.section,
+        authMethod,
+        needsSetup: studentNeedsSetup(persistedStudent!, authMethod),
+        profileIncomplete: !isStudentProfileComplete(persistedStudent!)
       });
     const sessionResponse = (session: ServerSession) =>
       res.status(200).json({
@@ -1940,30 +2161,35 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
           semester: session.semester,
           shift: session.shift,
           section: session.section
-        }
+        },
+        needsSetup: session.needsSetup === true,
+        profileIncomplete: session.profileIncomplete === true
       });
 
     // AU1 — refresh path: a valid existing token for THIS account proves
-    // a prior PIN login, so it refreshes (rotates) the session without
-    // asking for the PIN again. This is the app-start / reopen path: the
-    // client sends `Authorization: Bearer <stored token>` (see the
-    // session effect in src/context/AppContext.tsx).
+    // a prior login, so it refreshes (rotates) the session without
+    // asking for credentials again. This is the app-start / reopen path:
+    // the client sends `Authorization: Bearer <stored token>` (see the
+    // session effect in src/context/AppContext.tsx). The authMethod is
+    // carried over, so a migration session stays flagged needsSetup.
     const existingSession = getAuthenticatedSession(req);
     if (
       existingSession &&
       existingSession.userId === sessionUserId &&
       (existingSession.role === 'student' || existingSession.role === 'class_captain')
     ) {
-      const session = mintSession();
+      const session = mintSession(existingSession.authMethod ?? (persistedStudent!.passwordHash ? 'password' : 'migration'));
       serverSessions.delete(existingSession.token); // rotate: the old token dies
       return sessionResponse(session);
     }
 
-    // AU1 — fresh path: no valid token was presented, so a PIN is
-    // required. Board roll + registration number alone no longer mint a
-    // session (that was the AU1 bypass). Failures count toward the
-    // student lockout (AU7-persisted) and use the same generic message
-    // as /api/students/login (AU3).
+    // AU1 — fresh path: no valid token was presented, so credentials
+    // are required. v1.0.52: email + password, or Board Roll + PIN for
+    // a password-less (migration) account. Board roll + registration
+    // number alone no longer mint a session (that was the AU1 bypass).
+    // Failures count toward the student lockout (AU7-persisted) and use
+    // the same generic message as /api/students/login (AU3).
+    const password = String((req.body as Record<string, unknown> | undefined)?.password || '');
     const pin = String((req.body as Record<string, unknown> | undefined)?.pin || '').trim();
     const lockoutKey = `student:${sessionUserId}`;
     const failure = studentLoginFailures.get(lockoutKey);
@@ -1974,14 +2200,22 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
         error: `Security Lockout: Too many failed login attempts. Try again in ${remainingMinutes} minute(s).`
       });
     }
-    if (!persistedStudent || !pin || !verifyStudentPin(pin, persistedStudent)) {
+    if (!persistedStudent) {
+      return res.status(401).json({ success: false, error: 'Invalid email or password.' });
+    }
+    const freshAuthMethod: 'password' | 'migration' = persistedStudent.passwordHash ? 'password' : 'migration';
+    const freshCredentialOk =
+      freshAuthMethod === 'password'
+        ? password !== '' && verifyAccountPassword(password, persistedStudent)
+        : pin !== '' && verifyStudentPin(pin, persistedStudent);
+    if (!freshCredentialOk) {
       if (recordStudentLoginFailure(lockoutKey)) {
         return res.status(429).json({ success: false, error: 'Maximum failed login attempts exceeded (5/5). Account locked for 15 minutes.' });
       }
-      return res.status(401).json({ success: false, error: 'Invalid Board Roll or PIN.' });
+      return res.status(401).json({ success: false, error: 'Invalid email or password.' });
     }
     clearStudentLoginFailure(lockoutKey);
-    return sessionResponse(mintSession());
+    return sessionResponse(mintSession(freshAuthMethod));
   } catch (error) {
     console.error('Auth session creation error:', error);
     return res.status(500).json({ success: false, error: 'Failed to create session.' });
@@ -1999,47 +2233,75 @@ app.post('/api/students/login', authRateLimiter, authIpRateLimiter, async (req: 
     return res.status(503).json({ success: false, error: 'Security check is unavailable. Please try again.' });
   }
 
+  // v1.0.52: login is email + password. A password-less account
+  // (created before v1.0.52) may still sign in with Board Roll + PIN
+  // — the migration path — and gets a needsSetup session that must set
+  // a password. Once an account has a password, PINs are refused.
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
   const boardRoll = String(req.body?.boardRoll || '').trim();
   const pin = String(req.body?.pin || '').trim();
   const requestedRole = req.body?.role === 'class_captain' ? 'class_captain' : 'student';
-  if (!boardRoll) {
-    return res.status(400).json({ success: false, error: 'Board Roll is required.' });
-  }
 
   // Phase 4 migration 4 (read half only): the student lookup reads
-  // Postgres first via getStudentByBoardRoll({ registeredOnly: true })
-  // — the same board-roll + isRegisteredAccount match the JSON .find()
-  // did — and falls back to the JSON store when Supabase is not
-  // configured or the query throws. PIN verify, lockout (in-memory
-  // studentLoginFailures Map) and session minting below run on whichever
-  // source answered.
-  // toStudent() preserves pinHash/pinSalt, so verifyStudentPin() works
-  // identically on a Postgres row.
-  let student: EnrolledStudent | null;
-  if (isSupabaseConfigured()) {
-    try {
-      student = await getStudentByBoardRoll(boardRoll, { registeredOnly: true });
-      // Auth cutover (Stage 1): seed the in-memory lockout Map from the
-      // Postgres row before the lockout check below — a lockout recorded
-      // in Postgres (durable copy) must hold even if the JSON mirror
-      // was reset.
-      if (student) await seedStudentLockoutFromPostgres(boardRoll, student.id);
-    } catch (err) {
-      console.warn('[StudentLogin] Supabase read failed, falling back to JSON store:', err);
+  // Postgres first — by email for password login, by board roll for
+  // the migration path — and falls back to the JSON store when
+  // Supabase is not configured or the query throws. toStudent()
+  // preserves passwordHash/passwordSalt/pinHash/pinSalt, so credential
+  // verification works identically on a Postgres row.
+  let student: EnrolledStudent | null = null;
+  let authMethod: 'password' | 'migration' = 'password';
+  if (email) {
+    if (isSupabaseConfigured()) {
+      try {
+        student = await getStudentByEmail(email);
+      } catch (err) {
+        console.warn('[StudentLogin] Supabase read failed, falling back to JSON store:', err);
+        student = null;
+      }
+    }
+    if (!student) {
+      student = academicStore.students.find(
+        account => (account.email || '').trim().toLowerCase() === email && account.isRegisteredAccount === true
+      ) ?? null;
+    }
+  } else if (boardRoll && pin) {
+    // Migration path only: Board Roll + PIN, for accounts that have
+    // not set a password yet.
+    authMethod = 'migration';
+    if (isSupabaseConfigured()) {
+      try {
+        student = await getStudentByBoardRoll(boardRoll, { registeredOnly: true });
+      } catch (err) {
+        console.warn('[StudentLogin] Supabase read failed, falling back to JSON store:', err);
+        student = academicStore.students.find(
+          account => account.boardRoll === boardRoll && account.isRegisteredAccount === true
+        ) ?? null;
+      }
+    } else {
       student = academicStore.students.find(
         account => account.boardRoll === boardRoll && account.isRegisteredAccount === true
       ) ?? null;
     }
   } else {
-    student = academicStore.students.find(
-      account => account.boardRoll === boardRoll && account.isRegisteredAccount === true
-    ) ?? null;
+    return res.status(400).json({ success: false, error: 'Email and password are required.' });
+  }
+  // Auth cutover (Stage 1): seed the in-memory lockout Map from the
+  // Postgres row before the lockout check below — a lockout recorded
+  // in Postgres (durable copy) must hold even if the JSON mirror
+  // was reset.
+  if (student && isSupabaseConfigured()) {
+    try {
+      await seedStudentLockoutFromPostgres(student.boardRoll, student.id);
+    } catch {
+      // Seeding is best-effort; a failure never blocks the login.
+    }
   }
   // AU11: the lockout key is the student id once the account is found.
-  // Unknown rolls are never lockout-recorded (no targeted login denial
-  // for a roll an attacker invents) — they get the same generic 401 as
-  // a wrong PIN (AU3).
-  const lockoutKey = student ? `student:${student.id}` : `roll:${boardRoll}`;
+  // Unknown identifiers are never lockout-recorded (no targeted login
+  // denial for an identifier an attacker invents) — they get the same
+  // generic 401 as a wrong password (AU3).
+  const lockoutKey = student ? `student:${student.id}` : `email:${email || boardRoll}`;
   const failure = studentLoginFailures.get(lockoutKey);
   if (failure?.lockoutUntil && Date.now() < failure.lockoutUntil) {
     const remainingMinutes = Math.ceil((failure.lockoutUntil - Date.now()) / 60000);
@@ -2050,7 +2312,7 @@ app.post('/api/students/login', authRateLimiter, authIpRateLimiter, async (req: 
   }
 
   if (!student) {
-    return res.status(401).json({ success: false, error: 'Invalid Board Roll or PIN.' });
+    return res.status(401).json({ success: false, error: 'Invalid email or password.' });
   }
   if (deletedAccountIds.has(student.id)) {
     return res.status(403).json({ success: false, error: 'This account has been deactivated.' });
@@ -2073,28 +2335,37 @@ app.post('/api/students/login', authRateLimiter, authIpRateLimiter, async (req: 
       ? 'class_captain'
       : 'student';
 
-  // Credential check. Login is Board Roll + PIN only — the registration
-  // number is never accepted as a credential. AU3: one identical generic
-  // message for unknown-identifier, wrong-PIN, missing-PIN and PIN-less
-  // accounts — no enumeration oracle, and no attempts-remaining is ever
-  // appended to an unauthenticated response. (A PIN-less account still
-  // cannot sign in; the owner must ask an administrator to set a PIN.)
-  if (!student.pinHash) {
-    return res.status(401).json({ success: false, error: 'Invalid Board Roll or PIN.' });
-  }
-  if (!pin || !verifyStudentPin(pin, student)) {
+  // Credential check. AU3: one identical generic message for
+  // unknown-identifier, wrong-password, missing-password and
+  // migration-PIN failures — no enumeration oracle, and no
+  // attempts-remaining is ever appended to an unauthenticated
+  // response. (A password-less account that cannot sign in must use
+  // "Forgot password" — an email code — to set a password.)
+  if (student.passwordHash) {
+    // Password-having accounts never accept a PIN, even when one is
+    // supplied: the PIN was deleted when the password was set.
+    if (authMethod === 'migration' || !password || !verifyAccountPassword(password, student)) {
+      if (recordStudentLoginFailure(lockoutKey)) {
+        return res.status(429).json({ success: false, error: 'Maximum failed login attempts exceeded (5/5). Account locked for 15 minutes.' });
+      }
+      return res.status(401).json({ success: false, error: 'Invalid email or password.' });
+    }
+  } else if (authMethod === 'migration' && pin && verifyStudentPin(pin, student)) {
+    // Migration path: a password-less account signs in with its old
+    // PIN and gets a needsSetup session (minted below).
+  } else {
     if (recordStudentLoginFailure(lockoutKey)) {
       return res.status(429).json({ success: false, error: 'Maximum failed login attempts exceeded (5/5). Account locked for 15 minutes.' });
     }
-    return res.status(401).json({ success: false, error: 'Invalid Board Roll or PIN.' });
+    return res.status(401).json({ success: false, error: 'Invalid email or password.' });
   }
 
   clearStudentLoginFailure(lockoutKey);
 
   // v1.0.51: heal a skewed emailVerified flag (JSON says verified,
   // Postgres row does not — the email_verified column was missing when
-  // the row was written). Runs after the PIN check so failed logins
-  // never trigger a Postgres write.
+  // the row was written). Runs after the credential check so failed
+  // logins never trigger a Postgres write.
   await healEmailVerifiedFromJson(student);
 
   // SMS code verification (only when the feature flag is on). When the
@@ -2134,34 +2405,35 @@ app.post('/api/students/login', authRateLimiter, authIpRateLimiter, async (req: 
   }
 
   const sessionRole: AccountType = derivedSessionRole;
-  const session = createServerSession({
-    userId: student.id,
-    role: sessionRole,
-    name: student.name,
-    email: student.email || '',
-    college: student.college,
-    department: student.department,
-    boardRoll: student.boardRoll,
-    classRoll: student.classRoll,
-    regNumber: student.regNumber,
-    semester: Number(student.semester) as SemesterNumber,
-    shift: student.shift,
-    section: student.section
-  });
+  const session = mintStudentSession(student, sessionRole);
+  // v1.0.52: the session records HOW the user signed in — a migration
+  // (PIN) login is flagged needsSetup until a password exists; a
+  // password login is flagged when the email is still unverified.
+  // profileIncomplete gates the rest of the app until the academic
+  // fields are filled in the Profile Edit gate.
+  session.authMethod = authMethod;
+  session.needsSetup = studentNeedsSetup(student, authMethod);
+  session.profileIncomplete = !isStudentProfileComplete(student);
 
   return res.status(200).json({
     success: true,
     account: sanitizeStudent(student),
     sessionToken: session.token,
-    session: { userId: session.userId, role: session.role }
+    session: { userId: session.userId, role: session.role },
+    needsSetup: session.needsSetup,
+    profileIncomplete: session.profileIncomplete
   });
 });
 
 /**
  * Helper: mint a student session from a verified student record.
- * Shared by SMS verification and social login.
+ * Shared by SMS verification and social login. Flags are derived from
+ * the record: a password-having account is a 'password' login, a
+ * PIN-only account is a 'migration' login (Google callers override
+ * authMethod to 'google' after minting).
  */
 function mintStudentSession(student: EnrolledStudent, role: AccountType): ServerSession {
+  const authMethod: 'password' | 'migration' = student.passwordHash ? 'password' : 'migration';
   return createServerSession({
     userId: student.id,
     role,
@@ -2174,7 +2446,10 @@ function mintStudentSession(student: EnrolledStudent, role: AccountType): Server
     regNumber: student.regNumber,
     semester: Number(student.semester) as SemesterNumber,
     shift: student.shift,
-    section: student.section
+    section: student.section,
+    authMethod,
+    needsSetup: studentNeedsSetup(student, authMethod),
+    profileIncomplete: !isStudentProfileComplete(student)
   });
 }
 
@@ -2193,7 +2468,7 @@ function mintStudentSession(student: EnrolledStudent, role: AccountType): Server
 app.post('/api/students/setup-pin', authRateLimiter, authIpRateLimiter, (_req: Request, res: Response) => {
   return res.status(410).json({
     success: false,
-    error: 'PIN setup has been removed. Sign in with Board Roll + PIN, or ask your administrator to set a PIN for this account.'
+    error: 'PINs are no longer used. Sign in with your email and password, or use "Forgot password" to set one.'
   });
 });
 
@@ -2379,6 +2654,297 @@ app.post('/api/auth/email/verify-code', authRateLimiter, authIpRateLimiter, (req
 });
 
 /**
+ * 2B3c. FORGOT PASSWORD (`POST /api/auth/password/forgot`)
+ * v1.0.52 — public, rate-limited like send-code. Sends a 6-digit
+ * reset code via Resend to the account's email. Always answers 200
+ * with the same message (no enumeration oracle: an unknown address,
+ * a missing Resend key, or a failed send all look identical). The
+ * reset code lives in its own store (passwordResetCodes) — a signup
+ * verification code can never reset a password.
+ */
+app.post('/api/auth/password/forgot', emailCodeSendEmailLimiter, emailCodeSendIpLimiter, async (req: Request, res: Response) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const generic = { success: true, message: 'If an account uses this email, a reset code was sent.' };
+  if (!isValidEmailFormat(email)) {
+    return res.status(200).json(generic);
+  }
+  const student = academicStore.students.find(s => (s.email || '').trim().toLowerCase() === email);
+  const teacher = !student
+    ? Array.from(serverTeachers.values()).find(t => (t.email || '').trim().toLowerCase() === email)
+    : undefined;
+  let pgFound = false;
+  if (!student && !teacher && isSupabaseConfigured()) {
+    try {
+      pgFound = (await getStudentByEmail(email)) !== null || (await getTeacherByEmail(email)) !== null;
+    } catch {
+      pgFound = false;
+    }
+  }
+  if ((student || teacher || pgFound) && isResendConfigured()) {
+    const code = String(crypto.randomInt(100000, 1000000)); // AU9: crypto RNG, not Math.random()
+    academicStore.passwordResetCodes[email] = {
+      email,
+      codeHash: hashEmailCode(code),
+      expiresAt: Date.now() + EMAIL_CODE_TTL_MS,
+      attempts: 0
+    };
+    saveAcademicStore(academicStore);
+    const sent = await sendCodeEmail(email, code, 'reset');
+    if (!sent) {
+      delete academicStore.passwordResetCodes[email];
+      saveAcademicStore(academicStore);
+    }
+  }
+  return res.status(200).json(generic);
+});
+
+/**
+ * 2B3d. RESET PASSWORD (`POST /api/auth/password/reset`)
+ * v1.0.52 — public, rate-limited by the auth limiters. Checks the
+ * reset code (hash + 10-minute expiry + 5-attempt cap) from the
+ * passwordResetCodes store — a signup verification code is a
+ * different record and never matches here. Wrong and expired codes
+ * answer with the SAME generic message; an exhausted code answers
+ * 429 and is invalidated. On success the new password replaces any
+ * PIN (the PIN hash is deleted), the code is consumed, every live
+ * session for the account is evicted, and the email counts as
+ * verified — the code itself proved ownership of the inbox.
+ */
+app.post('/api/auth/password/reset', authRateLimiter, authIpRateLimiter, async (req: Request, res: Response) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const code = String(req.body?.code || '').trim();
+  const password = String(req.body?.password || '');
+  const confirmPassword = String(req.body?.confirmPassword || '');
+  const genericError = 'The code is incorrect or has expired. Please request a new code.';
+  if (!isValidEmailFormat(email) || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ success: false, error: genericError });
+  }
+  const record = academicStore.passwordResetCodes[email];
+  if (!record) {
+    return res.status(400).json({ success: false, error: genericError });
+  }
+  if (Date.now() > record.expiresAt) {
+    delete academicStore.passwordResetCodes[email];
+    saveAcademicStore(academicStore);
+    return res.status(400).json({ success: false, error: genericError });
+  }
+  if (record.attempts >= EMAIL_CODE_MAX_ATTEMPTS) {
+    delete academicStore.passwordResetCodes[email];
+    saveAcademicStore(academicStore);
+    return res.status(429).json({ success: false, error: 'Too many wrong codes. Please request a new code.' });
+  }
+  let matches = false;
+  try {
+    matches = crypto.timingSafeEqual(Buffer.from(hashEmailCode(code), 'utf8'), Buffer.from(record.codeHash, 'utf8'));
+  } catch {
+    matches = false;
+  }
+  if (!matches) {
+    record.attempts += 1;
+    if (record.attempts >= EMAIL_CODE_MAX_ATTEMPTS) {
+      delete academicStore.passwordResetCodes[email];
+      saveAcademicStore(academicStore);
+      return res.status(429).json({ success: false, error: 'Too many wrong codes. Please request a new code.' });
+    }
+    saveAcademicStore(academicStore);
+    return res.status(400).json({ success: false, error: genericError });
+  }
+  // Code is right — now validate the new password (same rules as
+  // signup: at least 8 characters, and the confirmation must match).
+  if (!isValidAccountPassword(password)) {
+    return res.status(400).json({ success: false, error: 'Password must be at least 8 characters.' });
+  }
+  if (password !== confirmPassword) {
+    return res.status(400).json({ success: false, error: 'Passwords do not match.' });
+  }
+  const student = academicStore.students.find(s => (s.email || '').trim().toLowerCase() === email);
+  const teacher = !student
+    ? Array.from(serverTeachers.values()).find(t => (t.email || '').trim().toLowerCase() === email)
+    : undefined;
+  if (!student && !teacher) {
+    // The account vanished between forgot and reset (deleted, or a
+    // Postgres-only account the JSON store does not know): consume
+    // the code anyway so it cannot be replayed.
+    delete academicStore.passwordResetCodes[email];
+    saveAcademicStore(academicStore);
+    return res.status(400).json({ success: false, error: genericError });
+  }
+  delete academicStore.passwordResetCodes[email];
+  if (student) {
+    setAccountPassword(student, password);
+    student.emailVerified = true;
+    clearStudentLoginFailure(`student:${student.id}`);
+    clearStudentLoginFailure(`roll:${student.boardRoll}`);
+    revokeAllSessionsForUser(student.id);
+    await persistStudentUpdateToSupabase(student.id, {
+      password_hash: student.passwordHash ?? null,
+      password_salt: student.passwordSalt ?? null,
+      password_hash_version: student.passwordHashVersion ?? null,
+      pin_hash: null,
+      pin_salt: null,
+      pin_hash_version: null,
+      email_verified: true
+    }, 'PasswordReset');
+    saveAcademicStore(academicStore);
+    return res.status(200).json({ success: true, message: 'Password reset. Please sign in with your new password.' });
+  }
+  setAccountPassword(teacher!, password);
+  teacher!.emailVerified = true;
+  teacher!.failedPinAttempts = 0;
+  teacher!.lockoutUntil = null;
+  revokeAllSessionsForUser(teacher!.id);
+  await persistTeacherAccountPatchToSupabase(teacher!.id, {
+    password_hash: teacher!.passwordHash ?? null,
+    password_salt: teacher!.passwordSalt ?? null,
+    password_hash_version: teacher!.passwordHashVersion ?? null,
+    pin_hash: null,
+    pin_salt: null,
+    pin_hash_version: null
+  }, 'PasswordReset');
+  saveAcademicStore(academicStore);
+  return res.status(200).json({ success: true, message: 'Password reset. Please sign in with your new password.' });
+});
+
+/**
+ * 2B3e. SET PASSWORD (`POST /api/auth/password/set`)
+ * v1.0.52 — the forced-setup step: an authenticated account that has
+ * no password yet (migration account, or a setup-flagged session) sets
+ * its first password. Requires a session (requireAuth, and the route
+ * is in SETUP_SAFE_ROUTES so a gated session can reach it). The
+ * password replaces any PIN (the PIN hash is deleted) and the
+ * session's needsSetup flag clears when the email is verified. Other
+ * live sessions for the account are evicted; the current one survives
+ * so the setup flow continues.
+ */
+app.post('/api/auth/password/set', authRateLimiter, authIpRateLimiter, requireAuth, async (req: Request, res: Response) => {
+  try {
+    const session = (req as unknown as { session: ServerSession }).session;
+    const password = String(req.body?.password || '');
+    const confirmPassword = String(req.body?.confirmPassword || '');
+    if (!isValidAccountPassword(password)) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 8 characters.' });
+    }
+    if (password !== confirmPassword) {
+      return res.status(400).json({ success: false, error: 'Passwords do not match.' });
+    }
+    const isTeacher = session.role === 'teacher';
+    const account = isTeacher
+      ? serverTeachers.get(session.userId)
+      : academicStore.students.find(s => s.id === session.userId);
+    if (!account) {
+      return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+    if (account.passwordHash) {
+      return res.status(400).json({ success: false, error: 'This account already has a password. Use change password instead.' });
+    }
+    setAccountPassword(account, password);
+    if (!isTeacher) {
+      const student = account as EnrolledStudent;
+      clearStudentLoginFailure(`student:${student.id}`);
+      await persistStudentUpdateToSupabase(student.id, {
+        password_hash: student.passwordHash ?? null,
+        password_salt: student.passwordSalt ?? null,
+        password_hash_version: student.passwordHashVersion ?? null,
+        pin_hash: null,
+        pin_salt: null,
+        pin_hash_version: null
+      }, 'PasswordSet');
+    } else {
+      const teacher = account as ServerTeacher;
+      teacher.failedPinAttempts = 0;
+      teacher.lockoutUntil = null;
+      await persistTeacherAccountPatchToSupabase(teacher.id, {
+        password_hash: teacher.passwordHash ?? null,
+        password_salt: teacher.passwordSalt ?? null,
+        password_hash_version: teacher.passwordHashVersion ?? null,
+        pin_hash: null,
+        pin_salt: null,
+        pin_hash_version: null
+      }, 'PasswordSet');
+    }
+    // Keep the current session alive; evict every other one.
+    for (const [token, s] of serverSessions) {
+      if (s.userId === session.userId && token !== session.token) serverSessions.delete(token);
+    }
+    const needsSetup = isTeacher
+      ? teacherNeedsSetup(account as ServerTeacher, 'password')
+      : studentNeedsSetup(account as EnrolledStudent, 'password');
+    session.authMethod = 'password';
+    session.needsSetup = needsSetup;
+    saveAcademicStore(academicStore);
+    return res.status(200).json({
+      success: true,
+      message: 'Password set.',
+      needsSetup,
+      profileIncomplete: session.profileIncomplete === true
+    });
+  } catch (error) {
+    console.error('Set password error:', error);
+    return res.status(500).json({ success: false, error: 'Could not set your password. Please try again.' });
+  }
+});
+
+/**
+ * 2B3f. CHANGE PASSWORD (`POST /api/auth/password/change`)
+ * v1.0.52 — a signed-in account with a password changes it. The
+ * current password must verify first. Every live session for the
+ * account is evicted (AU4 pattern) — including the one used to make
+ * the change — so the user signs in again with the new password.
+ */
+app.post('/api/auth/password/change', authRateLimiter, authIpRateLimiter, requireAuth, async (req: Request, res: Response) => {
+  try {
+    const session = (req as unknown as { session: ServerSession }).session;
+    const currentPassword = String(req.body?.currentPassword || '');
+    const password = String(req.body?.password || '');
+    const confirmPassword = String(req.body?.confirmPassword || '');
+    if (!isValidAccountPassword(password)) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 8 characters.' });
+    }
+    if (password !== confirmPassword) {
+      return res.status(400).json({ success: false, error: 'Passwords do not match.' });
+    }
+    const isTeacher = session.role === 'teacher';
+    const account = isTeacher
+      ? serverTeachers.get(session.userId)
+      : academicStore.students.find(s => s.id === session.userId);
+    if (!account) {
+      return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+    if (!account.passwordHash || !verifyAccountPassword(currentPassword, account)) {
+      return res.status(401).json({ success: false, error: 'Your current password is incorrect.' });
+    }
+    setAccountPassword(account, password);
+    if (!isTeacher) {
+      const student = account as EnrolledStudent;
+      await persistStudentUpdateToSupabase(student.id, {
+        password_hash: student.passwordHash ?? null,
+        password_salt: student.passwordSalt ?? null,
+        password_hash_version: student.passwordHashVersion ?? null,
+        pin_hash: null,
+        pin_salt: null,
+        pin_hash_version: null
+      }, 'PasswordChange');
+    } else {
+      const teacher = account as ServerTeacher;
+      await persistTeacherAccountPatchToSupabase(teacher.id, {
+        password_hash: teacher.passwordHash ?? null,
+        password_salt: teacher.passwordSalt ?? null,
+        password_hash_version: teacher.passwordHashVersion ?? null,
+        pin_hash: null,
+        pin_salt: null,
+        pin_hash_version: null
+      }, 'PasswordChange');
+    }
+    revokeAllSessionsForUser(session.userId);
+    saveAcademicStore(academicStore);
+    return res.status(200).json({ success: true, message: 'Password changed. Please sign in again.' });
+  } catch (error) {
+    console.error('Change password error:', error);
+    return res.status(500).json({ success: false, error: 'Could not change your password. Please try again.' });
+  }
+});
+
+/**
  * Helper: resolve a social (Google/Facebook) sign-in to an existing
  * registered student by verified email. Linking happens by email only —
  * there is no separate social-account table yet, so an account must exist
@@ -2508,11 +3074,18 @@ app.post('/api/auth/google', authRateLimiter, authIpRateLimiter, async (req: Req
         ? 'class_captain'
         : 'student';
     const session = mintStudentSession(student, role);
+    // v1.0.52: Google verifies the email, so a Google session never
+    // needs a password — but profile completion is still mandatory.
+    session.authMethod = 'google';
+    session.needsSetup = false;
+    session.profileIncomplete = !isStudentProfileComplete(student);
     return res.status(200).json({
       success: true,
       account: sanitizeStudent(student),
       sessionToken: session.token,
-      session: { userId: session.userId, role: session.role }
+      session: { userId: session.userId, role: session.role },
+      needsSetup: false,
+      profileIncomplete: session.profileIncomplete
     });
   } catch (err) {
     console.error('[Google] sign-in verification error:', err);
@@ -4649,14 +5222,22 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
     if (!turnstile.ok) {
       return res.status(403).json({ success: false, error: turnstile.error });
     }
-    const { phoneOrEmail, pin } = req.body;
+    // v1.0.52: login is email + password. A password-less teacher
+    // (created before v1.0.52) may still sign in with phone/email +
+    // PIN — the migration path — and gets a needsSetup session that
+    // must set a password. Once a teacher has a password, PINs are
+    // refused for that account. The identifier is still email-or-phone
+    // for the lookup; the client sends email.
+    const { phoneOrEmail, pin, email, password } = req.body;
+    const identifier = String(email || phoneOrEmail || '').trim();
+    const cleanPassword = String(password || '');
+    const cleanPin = String(pin || '').trim();
 
-    if (!phoneOrEmail || !pin) {
-      return res.status(400).json({ success: false, error: 'Phone number/email and PIN are required.' });
+    if (!identifier || (!cleanPassword && !cleanPin)) {
+      return res.status(400).json({ success: false, error: 'Email and password are required.' });
     }
 
-    const cleanIdentifier = String(phoneOrEmail).trim().toLowerCase();
-    const cleanPin = String(pin).trim();
+    const cleanIdentifier = identifier.toLowerCase();
 
     // D8 — Postgres-first, like student login: the teacher lookup reads
     // Postgres first (getTeacherByEmail / getTeacherByPhone, the same
@@ -4703,6 +5284,9 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
             pinHash: pgTeacher.pinHash ?? '',
             pinSalt: pgTeacher.pinSalt ?? '',
             pinHashVersion: pgTeacher.pinHashVersion,
+            passwordHash: pgTeacher.passwordHash,
+            passwordSalt: pgTeacher.passwordSalt,
+            passwordHashVersion: pgTeacher.passwordHashVersion,
             failedPinAttempts: pgTeacher.failedPinAttempts ?? 0,
             lockoutUntil: pgTeacher.lockoutUntil ?? null,
             createdAt: pgTeacher.createdAt ?? '',
@@ -4711,8 +5295,12 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
             isGuideTeacher: pgTeacher.isGuideTeacher,
             guideTeacherCohort: pgTeacher.guideTeacherCohort as ServerTeacher['guideTeacherCohort']
           };
-          // Postgres is authoritative for auth state: PIN hash/salt/
-          // version, failure count, lockout and verification status.
+          // Postgres is authoritative for auth state: password hash/
+          // salt/version, PIN hash/salt/version, failure count, lockout
+          // and verification status.
+          targetTeacher.passwordHash = pgTeacher.passwordHash;
+          targetTeacher.passwordSalt = pgTeacher.passwordSalt;
+          targetTeacher.passwordHashVersion = pgTeacher.passwordHashVersion;
           targetTeacher.pinHash = pgTeacher.pinHash ?? '';
           targetTeacher.pinSalt = pgTeacher.pinSalt ?? '';
           targetTeacher.pinHashVersion = pgTeacher.pinHashVersion;
@@ -4733,10 +5321,10 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
     }
 
     // AU3: one identical generic 401 for unknown-identifier and
-    // wrong-PIN (was 404 "No teacher found..." vs 401 with attempts
-    // remaining) — no enumeration oracle.
+    // wrong-credential (was 404 "No teacher found..." vs 401 with
+    // attempts remaining) — no enumeration oracle.
     if (!targetTeacher) {
-      return res.status(401).json({ success: false, error: 'Invalid phone/email or PIN.' });
+      return res.status(401).json({ success: false, error: 'Invalid email or password.' });
     }
     if (deletedAccountIds.has(targetTeacher.id)) {
       return res.status(403).json({ success: false, error: 'This teacher account has been deactivated.' });
@@ -4747,13 +5335,19 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
       const remainingMinutes = Math.ceil((targetTeacher.lockoutUntil - Date.now()) / 60000);
       return res.status(429).json({
         success: false,
-        error: `Security Lockout: Account is locked due to 5 consecutive failed PIN attempts. Try again in ${remainingMinutes} minute(s) or contact administrator.`
+        error: `Security Lockout: Account is locked due to 5 consecutive failed attempts. Try again in ${remainingMinutes} minute(s) or contact administrator.`
       });
     }
 
-    // Verify PIN with PBKDF2 hash (version-aware: legacy 1,000-iteration
-    // hashes still verify; a success upgrades the hash to v2 below).
-    if (!verifyTeacherPin(cleanPin, targetTeacher)) {
+    // v1.0.52 credential check. A password-having teacher never
+    // accepts a PIN; a password-less teacher signs in with the old
+    // PIN (migration path) and gets a needsSetup session.
+    const authMethod: 'password' | 'migration' = targetTeacher.passwordHash ? 'password' : 'migration';
+    const credentialOk =
+      authMethod === 'password'
+        ? cleanPassword !== '' && verifyAccountPassword(cleanPassword, targetTeacher)
+        : cleanPin !== '' && verifyTeacherPin(cleanPin, targetTeacher);
+    if (!credentialOk) {
       targetTeacher.failedPinAttempts += 1;
 
       if (targetTeacher.failedPinAttempts >= 5) {
@@ -4767,7 +5361,7 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
         }
         return res.status(429).json({
           success: false,
-          error: 'Maximum failed PIN attempts exceeded (5/5). Account has been locked for 15 minutes.'
+          error: 'Maximum failed attempts exceeded (5/5). Account has been locked for 15 minutes.'
         });
       }
 
@@ -4780,7 +5374,7 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
       }
       return res.status(401).json({
         success: false,
-        error: 'Invalid phone/email or PIN.'
+        error: 'Invalid email or password.'
       });
     }
 
@@ -4794,24 +5388,9 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
     // Reset failed counter on successful login
     targetTeacher.failedPinAttempts = 0;
     targetTeacher.lockoutUntil = null;
-    // Transparent hash upgrade: a successful legacy (1,000-iteration) login
-    // re-hashes the PIN with the v2 scheme (100,000 iterations).
-    // S1: the upgraded hash must reach Postgres too — without this the
-    // JSON store holds v2 while Postgres keeps the legacy v1 hash (the
-    // change-pin route already dual-writes via the same helper).
-    const teacherPinWasLegacy = targetTeacher.pinHashVersion !== 2;
-    upgradeTeacherPinHash(targetTeacher, cleanPin);
-    if (teacherPinWasLegacy) {
-      await persistTeacherPinChangeToSupabase(targetTeacher.id, {
-        pin_hash: targetTeacher.pinHash ?? null,
-        pin_salt: targetTeacher.pinSalt ?? null,
-        pin_hash_version: targetTeacher.pinHashVersion ?? null
-      }, 'TeacherLoginPinUpgrade');
-    }
     saveAcademicStore(academicStore);
     // D8 (auth patch, merged): reset the Postgres auth-state counters on a
-    // successful login. The hash itself is already dual-written above when
-    // legacy, so this call carries only the counter reset — no double write.
+    // successful login.
     if (pgTeacher) {
       await persistTeacherAuthStateToSupabase(pgTeacher.id, {
         failed_pin_attempts: 0,
@@ -4825,14 +5404,19 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
       name: targetTeacher.name,
       email: targetTeacher.email ?? '',
       college: targetTeacher.college,
-      department: targetTeacher.department
+      department: targetTeacher.department,
+      authMethod,
+      needsSetup: teacherNeedsSetup(targetTeacher, authMethod),
+      profileIncomplete: !isTeacherProfileComplete(targetTeacher)
     });
 
     return res.status(200).json({
       success: true,
       message: 'Teacher authenticated successfully.',
       teacher: sanitizeTeacher(targetTeacher),
-      sessionToken: session.token
+      sessionToken: session.token,
+      needsSetup: session.needsSetup,
+      profileIncomplete: session.profileIncomplete
     });
   } catch (error) {
     console.error('Teacher login error:', error);
@@ -5064,17 +5648,28 @@ app.post('/api/teachers/reset-lockout', requireSystemAdmin, async (req: Request,
 });
 
 /**
- * 6B. ADMIN RESET STUDENT PIN (Admin action - Protected by requireSystemAdmin)
- * Recovery path for students who forget their PIN. Self-service PIN setup
- * was removed (item 7, 2026-11-24) because anyone knowing a roll + reg
- * number could hijack the account, so only a system admin can set a PIN
- * for a student — e.g. the seed accounts that never had a PIN (Tanvir
- * Ahmed 542891, Mahafuj Hasanath 843906, Tanjim Khan 843900). Uses the
- * same PBKDF2 v2 hash as registration, clears any login lockout for the
- * student, dual-writes the hash to Postgres, and audits the action.
- * Never returns the hash — the response carries sanitizeStudent().
+ * 2B3g. TEACHER CHANGE-PIN (`POST /api/teachers/change-pin`) — REMOVED
+ * (v1.0.52). PINs are gone for teachers; use
+ * POST /api/auth/password/change instead. The 410 tells an old client
+ * exactly where to go.
  */
-app.post('/api/admin/students/:id/reset-pin', requireSystemAdmin, async (req: Request, res: Response) => {
+app.post('/api/teachers/change-pin', authRateLimiter, authIpRateLimiter, (_req: Request, res: Response) => {
+  return res.status(410).json({
+    success: false,
+    error: 'PINs are no longer used. Change your password from Settings instead.'
+  });
+});
+
+/**
+ * 2B3h. ADMIN RESET STUDENT PASSWORD
+ * (`POST /api/admin/students/:id/reset-password`) — v1.0.52 replaces
+ * the old reset-pin endpoint. A system admin sets a temporary
+ * password for a student (min 8 characters); the student's PIN — if
+ * any remains — is deleted with it. The lockout is cleared and every
+ * live session for the account is evicted, so the student signs in
+ * again with the new password.
+ */
+app.post('/api/admin/students/:id/reset-password', requireSystemAdmin, async (req: Request, res: Response) => {
   try {
     const studentId = String(req.params.id || '');
     const student = academicStore.students.find(account => account.id === studentId);
@@ -5085,12 +5680,12 @@ app.post('/api/admin/students/:id/reset-pin', requireSystemAdmin, async (req: Re
       return res.status(403).json({ success: false, error: 'This account has been deactivated.' });
     }
 
-    const pin = String((req.body as Record<string, unknown> | undefined)?.pin || '').trim();
-    if (!isValidStudentPin(pin)) {
-      return res.status(400).json({ success: false, error: 'PIN must be 4–6 digits.' });
+    const password = String((req.body as Record<string, unknown> | undefined)?.password || '');
+    if (!isValidAccountPassword(password)) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 8 characters.' });
     }
 
-    setStudentPin(student, pin);
+    setAccountPassword(student, password);
     // Clear any student-login lockout for this account (lockout keys are
     // `student:<id>` once the account is found, `roll:<boardRoll>` before).
     // Auth cutover (Stage 1): the `student:` clear is AWAITED — the
@@ -5099,122 +5694,46 @@ app.post('/api/admin/students/:id/reset-pin', requireSystemAdmin, async (req: Re
     // Postgres (the seed merge takes the max) and 429 despite the reset.
     await clearStudentLoginFailure(`student:${student.id}`);
     clearStudentLoginFailure(`roll:${student.boardRoll}`);
-    // AU4: a PIN reset must evict every live session for this account —
+    // AU4: a password reset must evict every live session for this account —
     // a stolen session must not survive the reset (same loop as erasure).
     for (const [token, session] of serverSessions) {
       if (session.userId === student.id) serverSessions.delete(token);
     }
 
     await persistStudentUpdateToSupabase(student.id, {
-      pin_hash: student.pinHash ?? null,
-      pin_salt: student.pinSalt ?? null,
-      pin_hash_version: student.pinHashVersion ?? null
-    }, 'AdminResetStudentPin');
+      password_hash: student.passwordHash ?? null,
+      password_salt: student.passwordSalt ?? null,
+      password_hash_version: student.passwordHashVersion ?? null,
+      pin_hash: null,
+      pin_salt: null,
+      pin_hash_version: null
+    }, 'AdminResetStudentPassword');
 
     const admin = (req as any).adminSession as ServerSession;
-    appendAdminAudit(admin, 'student_pin_reset', student.id, student.name, `PIN reset for roll ${student.boardRoll}.`);
+    appendAdminAudit(admin, 'student_password_reset', student.id, student.name, `Password reset for roll ${student.boardRoll}.`);
     saveAcademicStore(academicStore);
 
     return res.status(200).json({
       success: true,
-      message: `PIN reset for ${student.name} (roll ${student.boardRoll}).`,
+      message: `Password reset for ${student.name} (roll ${student.boardRoll}).`,
       student: sanitizeStudent(student)
     });
   } catch (error) {
-    console.error('Admin reset student PIN error:', error);
-    return res.status(500).json({ success: false, error: 'Reset student PIN failed' });
+    console.error('Admin reset student password error:', error);
+    return res.status(500).json({ success: false, error: 'Reset student password failed' });
   }
 });
 
 /**
- * 7. TEACHER PIN UPDATE
+ * 2B3i. ADMIN RESET STUDENT PIN (`POST /api/admin/students/:id/reset-pin`)
+ * — REMOVED (v1.0.52). PINs are gone; use
+ * POST /api/admin/students/:id/reset-password instead.
  */
-// Change a teacher's own security PIN. Requires the teacher's own session
-// (the teacherId in the body may NOT identify a different teacher), the
-// current PIN, and is rate-limited + locked out after 5 failed attempts —
-// the same protections as teacher login. Previously this endpoint took any
-// teacherId with no session at all, and it never saved the store, so a PIN
-// change was lost on the next server restart.
-app.post('/api/teachers/change-pin', authRateLimiter, authIpRateLimiter, requireAuth, async (req: Request, res: Response) => {
-  try {
-    const { teacherId, currentPin, newPin } = req.body;
-    const session = (req as unknown as { session: ServerSession }).session;
-
-    if (!currentPin || !newPin) {
-      return res.status(400).json({ success: false, error: 'Current PIN and new PIN are required.' });
-    }
-
-    const cleanNewPin = String(newPin).trim();
-    if (!isValidTeacherPin(cleanNewPin)) {
-      return res.status(400).json({ success: false, error: 'New PIN must be 4–6 digits.' });
-    }
-
-    // Identity comes from the session only. A body-supplied teacherId may
-    // not point at anyone else.
-    if (teacherId && String(teacherId) !== session.userId) {
-      return res.status(403).json({ success: false, error: 'You can only change your own PIN.' });
-    }
-    if (session.role !== 'teacher') {
-      return res.status(403).json({ success: false, error: 'Only a signed-in teacher can change a teacher PIN.' });
-    }
-    const teacher = serverTeachers.get(session.userId);
-    if (!teacher) {
-      return res.status(404).json({ success: false, error: 'Teacher not found' });
-    }
-
-    // Check lockout
-    if (teacher.lockoutUntil && Date.now() < teacher.lockoutUntil) {
-      const remainingMinutes = Math.ceil((teacher.lockoutUntil - Date.now()) / 60000);
-      return res.status(429).json({
-        success: false,
-        error: `Security Lockout: Too many failed PIN attempts. Try again in ${remainingMinutes} minute(s).`
-      });
-    }
-
-    // Verify current PIN
-    const cleanCurrentPin = String(currentPin).trim();
-    if (!verifyTeacherPin(cleanCurrentPin, teacher)) {
-      teacher.failedPinAttempts += 1;
-      if (teacher.failedPinAttempts >= 5) {
-        teacher.lockoutUntil = Date.now() + 15 * 60 * 1000;
-        saveAcademicStore(academicStore);
-        return res.status(429).json({ success: false, error: 'Maximum failed PIN attempts exceeded (5/5). Account locked for 15 minutes.' });
-      }
-      saveAcademicStore(academicStore);
-      return res.status(401).json({
-        success: false,
-        error: `Current PIN is incorrect. ${5 - teacher.failedPinAttempts} attempt(s) remaining.`
-      });
-    }
-
-    const newSalt = generateSalt();
-    teacher.pinSalt = newSalt;
-    teacher.pinHash = hashPinWithSalt(cleanNewPin, newSalt, TEACHER_PIN_ITERATIONS_V2);
-    teacher.pinHashVersion = 2;
-    teacher.failedPinAttempts = 0;
-    teacher.lockoutUntil = null;
-    // Phase 4 write route 4: dual-write the new PIN hash to Postgres
-    // FIRST. A Postgres failure only logs a warning — the JSON write
-    // below still happens, so the PIN change is never lost.
-    await persistTeacherPinChangeToSupabase(teacher.id, {
-      pin_hash: teacher.pinHash ?? null,
-      pin_salt: teacher.pinSalt ?? null,
-      pin_hash_version: teacher.pinHashVersion ?? null
-    }, 'TeacherChangePin');
-    saveAcademicStore(academicStore);
-    appendSystemAudit('teacher_pin_changed', teacher.id, teacher.name, 'Teacher changed their own security PIN.', teacher.id);
-    saveAcademicStore(academicStore);
-    // AU4: a PIN change must evict every live session for this teacher —
-    // including the session used to make the change, so the teacher signs
-    // in again with the new PIN (same loop as erasure).
-    for (const [token, session] of serverSessions) {
-      if (session.userId === teacher.id) serverSessions.delete(token);
-    }
-
-    return res.status(200).json({ success: true, message: 'Teacher Security PIN updated successfully.' });
-  } catch (error) {
-    return res.status(500).json({ success: false, error: 'Change PIN failed' });
-  }
+app.post('/api/admin/students/:id/reset-pin', requireSystemAdmin, (_req: Request, res: Response) => {
+  return res.status(410).json({
+    success: false,
+    error: 'PINs are no longer used. Reset the student password instead.'
+  });
 });
 
 /**
@@ -5718,11 +6237,19 @@ app.post('/api/admin/captains/decision', requireSystemAdmin, async (req: Request
  * Validates institutional teacher faculty PIN, enforces PBKDF2 hash, rate limits failed PINs,
  * validates cohort match (college, dept, semester, shift), and checks teacher verification status.
  */
-app.post('/api/verification/teacher-approve', authRateLimiter, authIpRateLimiter, async (req: Request, res: Response) => {
+app.post('/api/verification/teacher-approve', authRateLimiter, authIpRateLimiter, requireAuth, async (req: Request, res: Response) => {
   try {
+    // v1.0.52 — SESSION-BASED: the approving teacher must be SIGNED IN
+    // (email + password). The old "guide teacher endorsing from a
+    // student's device with just a PIN" flow is gone: a PIN is no
+    // longer a credential for teachers. A setup-flagged session never
+    // reaches this handler (requireAuth rejects it — this route is not
+    // in SETUP_SAFE_ROUTES).
+    const session = (req as unknown as { session: ServerSession }).session;
+    if (session.role !== 'teacher') {
+      return res.status(403).json({ success: false, error: 'Only a signed-in teacher can endorse a captain application.' });
+    }
     const {
-      teacherId,
-      teacherPin,
       applicationId,
       comments,
       action = 'approve'
@@ -5732,11 +6259,9 @@ app.post('/api/verification/teacher-approve', authRateLimiter, authIpRateLimiter
       // change the authorization check.
     } = req.body;
 
-    if (!teacherPin || !applicationId) {
-      return res.status(400).json({ success: false, error: 'Teacher PIN and Application ID required' });
+    if (!applicationId) {
+      return res.status(400).json({ success: false, error: 'Application ID required' });
     }
-
-    const cleanPin = String(teacherPin).trim();
 
     // A2: look the captain record up FIRST and 404 when it does not
     // exist. Previously an unknown applicationId still returned 200
@@ -5747,69 +6272,10 @@ app.post('/api/verification/teacher-approve', authRateLimiter, authIpRateLimiter
       return res.status(404).json({ success: false, error: 'Captain application not found.' });
     }
 
-    // Find teacher by teacherId or legacy PIN match (version-aware verify:
-    // legacy 1,000-iteration hashes still verify; a successful PIN check
-    // upgrades the hash to v2 below, like the login handler — S1).
-    // A2: a supplied teacherId must exist (404 otherwise) and failures
-    // are counted against that teacher. When no teacherId is supplied —
-    // the guide teacher endorsing from a student's device in
-    // CaptainVerificationScreen, where no teacher is signed in — the
-    // all-teacher PIN search remains as a fallback; a wrong PIN then
-    // matches no teacher, so there is no teacher to count it against
-    // (the per-IP rate limiters still apply).
-    let teacher: ServerTeacher | undefined;
-    if (teacherId) {
-      teacher = serverTeachers.get(String(teacherId));
-      if (!teacher) {
-        return res.status(404).json({ success: false, error: 'Teacher not found.' });
-      }
-    } else {
-      // Search all teachers for a matching PIN
-      for (const t of serverTeachers.values()) {
-        if (verifyTeacherPin(cleanPin, t)) {
-          teacher = t;
-          break;
-        }
-      }
-    }
-
+    const teacher = serverTeachers.get(session.userId);
     if (!teacher) {
-      return res.status(401).json({ 
-        success: false, 
-        error: 'Unauthorized. The provided Teacher Faculty PIN is invalid. Typed names or signatures alone are not accepted.' 
-      });
+      return res.status(404).json({ success: false, error: 'Teacher not found.' });
     }
-
-    // Check lockout
-    if (teacher.lockoutUntil && Date.now() < teacher.lockoutUntil) {
-      const remainingMinutes = Math.ceil((teacher.lockoutUntil - Date.now()) / 60000);
-      return res.status(429).json({
-        success: false,
-        error: `Teacher account is locked out due to multiple failed PIN entries. Lockout expires in ${remainingMinutes} minute(s).`
-      });
-    }
-
-    if (!verifyTeacherPin(cleanPin, teacher)) {
-      teacher.failedPinAttempts += 1;
-      if (teacher.failedPinAttempts >= 5) {
-        teacher.lockoutUntil = Date.now() + 15 * 60 * 1000;
-        saveAcademicStore(academicStore); // persist the lockout across restarts
-        return res.status(429).json({
-          success: false,
-          error: 'Maximum PIN attempts reached (5/5). Account locked for 15 minutes.'
-        });
-      }
-      saveAcademicStore(academicStore); // persist the failed-attempt count
-      return res.status(401).json({
-        success: false,
-        error: `Incorrect Teacher PIN. ${5 - teacher.failedPinAttempts} attempt(s) remaining.`
-      });
-    }
-
-    // Reset failed attempts on valid PIN
-    teacher.failedPinAttempts = 0;
-    teacher.lockoutUntil = null;
-    saveAcademicStore(academicStore);
 
     // Check Teacher Verification Status: Only VERIFIED teachers can approve Class Captains!
     if (teacher.verificationStatus !== 'Verified') {
@@ -5817,21 +6283,6 @@ app.post('/api/verification/teacher-approve', authRateLimiter, authIpRateLimiter
         success: false,
         error: `Teacher Verification Incomplete: Your faculty account (${teacher.name}) is currently "${teacher.verificationStatus}". Only institutional teachers approved by an Academic Administrator can endorse Class Captains.`
       });
-    }
-
-    // S1: transparent hash upgrade on a successful PIN check. This path
-    // verifies PINs but never upgraded them, so a teacher who only ever
-    // approves (and never logs in) kept a legacy 1,000-iteration hash
-    // indefinitely. Dual-written to Postgres like the login handler.
-    const approvePinWasLegacy = teacher.pinHashVersion !== 2;
-    upgradeTeacherPinHash(teacher, cleanPin);
-    if (approvePinWasLegacy) {
-      await persistTeacherPinChangeToSupabase(teacher.id, {
-        pin_hash: teacher.pinHash ?? null,
-        pin_salt: teacher.pinSalt ?? null,
-        pin_hash_version: teacher.pinHashVersion ?? null
-      }, 'TeacherApprovePinUpgrade');
-      saveAcademicStore(academicStore);
     }
 
     // Cohort Validation (A2): derive the applicant's cohort SERVER-SIDE
@@ -8064,6 +8515,13 @@ interface PersistentAcademicStore {
   // resends — the permanent emailVerified flag lives on the student
   // record instead (JSON + Postgres dual-write).
   emailVerifications: Record<string, EmailVerificationRecord>;
+  // v1.0.52 — forgot-password reset codes (transient, 10 min). A
+  // SEPARATE store from emailVerifications on purpose: a signup
+  // verification code must never reset a password, and a reset code
+  // must never create an account. Same JSON-store transience (a
+  // deploy/restart invalidates unredeemed codes; the user just
+  // requests a new one).
+  passwordResetCodes: Record<string, PasswordResetRecord>;
 }
 
 const ACADEMIC_STORE_FILE = path.join(DATA_DIR, 'academic-store.json');
@@ -8245,7 +8703,8 @@ function buildInitialAcademicStore(): PersistentAcademicStore {
     adminPinGateWasEnabled: false,
     studentLoginFailures: {},
     pendingTeacherEndorsements: {},
-    emailVerifications: {}
+    emailVerifications: {},
+    passwordResetCodes: {}
   };
 }
 
@@ -8425,6 +8884,26 @@ function loadAcademicStore(): PersistentAcademicStore {
               attempts: Math.max(0, Number(v.attempts) || 0),
               verifiedAt: typeof v.verifiedAt === 'number' ? v.verifiedAt : null,
               verifiedUntil
+            };
+          }
+          return out;
+        })(),
+        // v1.0.52: reload forgot-password reset codes (validated shape
+        // only; expired codes are dropped on load).
+        passwordResetCodes: (() => {
+          const raw = parsed.passwordResetCodes;
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+          const out: Record<string, PasswordResetRecord> = {};
+          for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+            if (typeof key !== 'string' || !value || typeof value !== 'object') continue;
+            const v = value as Partial<PasswordResetRecord>;
+            if (typeof v.codeHash !== 'string' || typeof v.expiresAt !== 'number') continue;
+            if (v.expiresAt <= Date.now()) continue;
+            out[key] = {
+              email: typeof v.email === 'string' ? v.email : key,
+              codeHash: v.codeHash,
+              expiresAt: v.expiresAt,
+              attempts: Math.max(0, Number(v.attempts) || 0)
             };
           }
           return out;
@@ -8694,39 +9173,58 @@ function ensureStudentAccountForSession(body: Record<string, unknown>): { error?
   const userId = String(body.userId || '').trim();
   const boardRoll = String(body.boardRoll || '').trim();
   const regNumber = String(body.regNumber || '').trim();
-  // v1.0.49: the registration number is optional at signup, so a
-  // reg-less account must survive session refresh — only the account
-  // ID and the board roll are required here.
-  if (!userId || !boardRoll) {
-    return { error: 'Registered account ID and Board Roll are required.', status: 400 };
+  const email = String(body.email || '').trim().toLowerCase();
+  // v1.0.52: a new account has no board roll yet (the academic fields
+  // are filled in the Profile Edit gate), so the roll is only required
+  // as a cross-check when BOTH the stored account and the request have
+  // one. Identification is by account id, cross-checked against the
+  // roll / reg / email the client sends when it sends them.
+  if (!userId) {
+    return { error: 'Registered account ID is required.', status: 400 };
   }
   if (deletedAccountIds.has(userId)) return { error: 'This account has been deactivated.', status: 403 };
 
   const byId = academicStore.students.find(student => student.id === userId);
-  // A registration-number mismatch only counts when BOTH sides have
-  // one — a stored empty reg (or an empty supplied reg) never fails
-  // the match, so reg-less accounts refresh cleanly.
-  if (byId && (byId.boardRoll !== boardRoll || (byId.regNumber && regNumber && byId.regNumber !== regNumber))) {
-    return { error: 'The account ID does not match the supplied roll and registration number.' };
+  // A mismatch only counts when BOTH sides have a value — a stored
+  // empty roll/reg (or an empty supplied one) never fails the match,
+  // so reg-less and profile-incomplete accounts refresh cleanly.
+  if (byId && byId.boardRoll && boardRoll && byId.boardRoll !== boardRoll) {
+    return { error: 'The account ID does not match the supplied roll.' };
   }
-  const byRoll = academicStore.students.find(student => student.boardRoll === boardRoll);
-  // The roll/reg cross-check only runs when a reg was supplied — with
-  // an empty reg there is nothing to cross-check against.
+  if (byId && byId.regNumber && regNumber && byId.regNumber !== regNumber) {
+    return { error: 'The account ID does not match the supplied registration number.' };
+  }
+  if (byId && byId.email && email && byId.email.trim().toLowerCase() !== email) {
+    return { error: 'The account ID does not match the supplied email.' };
+  }
+  const byRoll = boardRoll
+    ? academicStore.students.find(student => student.boardRoll === boardRoll)
+    : undefined;
   const byRegistration = regNumber
     ? academicStore.students.find(student => student.regNumber === regNumber)
     : undefined;
-  if (regNumber && (byRoll || byRegistration) && (!byRoll || byRoll !== byRegistration)) {
-    return { error: 'The supplied roll and registration number do not identify the same account.' };
+  const byEmail = email
+    ? academicStore.students.find(student => (student.email || '').trim().toLowerCase() === email)
+    : undefined;
+  if (byRoll && byRoll.id !== userId) {
+    return { error: 'The supplied roll does not identify this account.' };
   }
-  const existing = byId || byRoll;
+  if (byRegistration && byRegistration.id !== userId) {
+    return { error: 'The supplied registration number does not identify this account.' };
+  }
+  if (byEmail && byEmail.id !== userId) {
+    return { error: 'The supplied email does not identify this account.' };
+  }
+  const existing = byId || byRoll || byEmail;
   if (!existing || existing.id !== userId || !existing.isRegisteredAccount) {
     return { error: 'A registered student account is required.', status: 401 };
   }
-  // AU1/AU13: a PIN-less registered account can never mint a session —
-  // the owner must ask an administrator to set a PIN first. (The
-  // captains/sync path must never create a PIN-less registered account
-  // either; see the guard there.)
-  if (!existing.pinHash) {
+  // AU1/AU13 (v1.0.52): an account with neither a password nor a PIN
+  // can never mint a session — the owner must use "Forgot password"
+  // (email code) to set a password first. (The captains/sync path must
+  // never create a credential-less registered account either; see the
+  // guard there.)
+  if (!existing.passwordHash && !existing.pinHash) {
     return { error: 'A registered student account is required.', status: 401 };
   }
   if (deletedAccountIds.has(existing.id)) return { error: 'This account has been deactivated.', status: 403 };
@@ -8744,39 +9242,25 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
     return res.status(503).json({ success: false, error: 'Security check is unavailable. Please try again.' });
   }
 
+  // v1.0.52 — SIMPLE SIGNUP: name + Gmail + password + confirm
+  // password only. No roll, reg, college, department, semester, shift,
+  // section, or PIN — the academic fields are filled in the mandatory
+  // Profile Edit gate after entry (the account is born
+  // profileIncomplete). A session is minted here so the client goes
+  // straight to the gate.
   const body = req.body || {};
   const name = String(body.name || '').trim();
-  const boardRoll = String(body.boardRoll || '').trim();
-  const regNumber = String(body.regNumber || '').trim();
-  const pin = String(body.pin || '').trim();
-  const semester = Number(body.semester);
-  const role = body.accountType === 'class_captain' ? 'class_captain' : 'student';
-  const section = String(body.section || 'A1');
-  const college = resolveStrictCollege(String(body.college || ''));
-  const department = resolveStrictTechnology(String(body.department || ''));
+  const password = String(body.password || '');
+  const confirmPassword = String(body.confirmPassword || '');
 
-  // v1.0.49: the registration number is optional at signup — it can
-  // be added later from Profile Edit. Only name, roll, college and
-  // department are required here.
-  if (!name || !boardRoll || !body.college || !body.department) {
-    return res.status(400).json({ success: false, error: 'Name, roll, college, and department are required.' });
+  if (!name) {
+    return res.status(400).json({ success: false, error: 'Name is required.' });
   }
-  if (!isValidStudentPin(pin)) {
-    return res.status(400).json({ success: false, error: 'Please choose a 4–6 digit PIN for your account. You will sign in with Board Roll + PIN.' });
+  if (!isValidAccountPassword(password)) {
+    return res.status(400).json({ success: false, error: 'Password must be at least 8 characters.' });
   }
-  if (!college || !department) {
-    return res.status(400).json({ success: false, error: 'Select a valid canonical college and department.' });
-  }
-  if (!Number.isInteger(semester) || semester < 1 || semester > 8) {
-    return res.status(400).json({ success: false, error: 'Semester must be between 1 and 8.' });
-  }
-  if (!['A1', 'A2', 'B1', 'B2'].includes(section)) {
-    return res.status(400).json({ success: false, error: 'A valid section is required.' });
-  }
-  // Section ↔ shift rule (v1.0.41): Morning → A1/B1, Day → A2/B2.
-  const shift = body.shift === 'Day' ? 'Day' : 'Morning';
-  if (!isSectionInShift(section, shift)) {
-    return res.status(400).json({ success: false, error: `Section ${section} belongs to the ${shift === 'Morning' ? 'Day' : 'Morning'} shift, not ${shift}.` });
+  if (password !== confirmPassword) {
+    return res.status(400).json({ success: false, error: 'Passwords do not match.' });
   }
 
   // v1.0.50: email is REQUIRED at signup and must be verified first.
@@ -8790,30 +9274,11 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
     return res.status(400).json({ success: false, error: 'Please verify your email first. Request a verification code and enter it to continue.' });
   }
 
-  const existingByRoll = academicStore.students.find(student => student.boardRoll === boardRoll);
-  // v1.0.49: an empty registration number never collides — the
-  // duplicate-reg check is skipped when no reg was supplied, so two
-  // reg-less accounts can never 409 each other.
-  const existingByReg = regNumber
-    ? academicStore.students.find(student => student.regNumber === regNumber)
-    : undefined;
-  // One board roll = one account: a registered account for this roll
-  // blocks ANY second registration for the roll, whatever registration
-  // number the attempt carries.
-  if (existingByRoll?.isRegisteredAccount) {
-    return res.status(409).json({ success: false, error: DUPLICATE_BOARD_ROLL_MESSAGE });
-  }
-  // A registration number that belongs to a different roll blocks the
-  // attempt — but only when a reg was actually supplied.
-  if (existingByReg && (!existingByRoll || existingByRoll !== existingByReg)) {
-    return res.status(409).json({ success: false, error: 'This roll or registration number is already associated with a different record.' });
-  }
   // v1.0.50: one email = one account (same contract as PATCH
   // /api/me/email). The email must not belong to another student, a
-  // teacher, or a Postgres-only account. The record being (re-)registered
-  // is exempt — it is the account being created.
+  // teacher, or a Postgres-only account.
   const emailTakenByStudent = academicStore.students.some(
-    s => s.id !== existingByRoll?.id && (s.email || '').trim().toLowerCase() === email
+    s => (s.email || '').trim().toLowerCase() === email
   );
   const emailTakenByTeacher = Array.from(serverTeachers.values()).some(
     t => (t.email || '').trim().toLowerCase() === email
@@ -8825,73 +9290,12 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
     try {
       const pgStudent = await getStudentByEmail(email);
       const pgTeacher = await getTeacherByEmail(email);
-      if ((pgStudent !== null && pgStudent.id !== existingByRoll?.id) || pgTeacher !== null) {
+      if (pgStudent !== null || pgTeacher !== null) {
         return res.status(409).json({ success: false, error: 'This email is already linked to another account.' });
       }
     } catch (err) {
       console.warn('[StudentRegister] Supabase email uniqueness check failed, using JSON store only:', err);
     }
-  }
-  if (existingByRoll) {
-    if (deletedAccountIds.has(existingByRoll.id)) {
-      return res.status(403).json({ success: false, error: 'This account has been deactivated.' });
-    }
-    // One board roll = one account: the JSON store has no registered
-    // account for this roll, but Postgres may (the two stores can skew).
-    // A registered Postgres row for this roll under a different id blocks
-    // this re-registration too.
-    if (await findSupabaseRegisteredStudentByRoll(boardRoll, existingByRoll.id)) {
-      return res.status(409).json({ success: false, error: DUPLICATE_BOARD_ROLL_MESSAGE });
-    }
-    if (role === 'class_captain') {
-      existingByRoll.accountType = 'class_captain';
-      existingByRoll.captainVerificationStatus = 'Pending';
-    } else if (role === 'student') {
-      existingByRoll.accountType = 'student';
-      existingByRoll.captainVerificationStatus = 'NotApplied';
-    }
-    existingByRoll.isRegisteredAccount = true;
-    setStudentPin(existingByRoll, pin);
-    // v1.0.50: the verified email replaces whatever the unregistered
-    // record carried, and the account is verified from creation.
-    existingByRoll.email = email;
-    existingByRoll.emailVerified = true;
-    // D7: consent dual-writes to Postgres with the rest of the
-    // re-registration patch below (consent columns: phase-5 SQL).
-    const reRegisterConsent = parseConsentFields(body);
-    Object.assign(existingByRoll, reRegisterConsent);
-    // Phase 4 write route 3: dual-write the re-registration (account
-    // type / verification status / new PIN) to Postgres FIRST. A
-    // Postgres failure only logs a warning — the JSON write below
-    // still happens, so the registration is never lost.
-    await persistStudentUpdateToSupabase(existingByRoll.id, {
-      account_type: existingByRoll.accountType,
-      captain_verification_status: existingByRoll.captainVerificationStatus,
-      is_registered_account: true,
-      email,
-      email_verified: true,
-      pin_hash: existingByRoll.pinHash ?? null,
-      pin_salt: existingByRoll.pinSalt ?? null,
-      pin_hash_version: existingByRoll.pinHashVersion ?? null,
-      // D7: consent fields (retry-without-columns grace in
-      // updateStudentById covers a not-yet-run phase-5 SQL).
-      ...(reRegisterConsent.consentAccepted !== undefined
-        ? {
-            consent_accepted: reRegisterConsent.consentAccepted,
-            consent_version: reRegisterConsent.consentVersion ?? null,
-            consent_at: reRegisterConsent.consentAt ?? null
-          }
-        : {})
-    }, 'StudentRegister');
-    // v1.0.50: the verification record is one-time — consume it so
-    // the same code cannot mint a second account.
-    delete academicStore.emailVerifications[email];
-    saveAcademicStore(academicStore);
-    return res.status(200).json({
-      success: true,
-      message: role === 'class_captain' ? 'Account created; captain approval is pending.' : 'Student account created.',
-      account: sanitizeStudent(existingByRoll)
-    });
   }
 
   const account: EnrolledStudent = {
@@ -8899,44 +9303,38 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
     name,
     email,
     emailVerified: true,
-    classRoll: String(body.classRoll || boardRoll.slice(-2)),
-    boardRoll,
-    regNumber,
-    college: college.name,
-    department: department.name,
-    semester,
-    shift,
-    section: section as EnrolledStudent['section'],
-    phone: String(body.phone || '').trim(),
-    accountType: role,
-    captainVerificationStatus: role === 'class_captain' ? 'Pending' : 'NotApplied',
+    // v1.0.52: academic fields start empty — the Profile Edit gate
+    // fills them. The placeholders below are type-valid defaults that
+    // never pass isStudentProfileComplete() (boardRoll/college/
+    // department are empty).
+    classRoll: '',
+    boardRoll: '',
+    regNumber: '',
+    college: '',
+    department: '',
+    semester: 1,
+    shift: 'Morning',
+    section: 'A1',
+    phone: '',
+    accountType: 'student',
+    captainVerificationStatus: 'NotApplied',
     attendanceRate: '',
     createdAt: new Date().toISOString(),
     isRegisteredAccount: true
   };
-  setStudentPin(account, pin);
+  setAccountPassword(account, password);
   // D7: consent rides on the account into insertStudent() below, which
   // writes the phase-5 consent columns to Postgres (with PGRST204
   // retry-without-columns grace until that SQL is run).
   Object.assign(account, parseConsentFields(body));
   // Phase 4 write route 3: dual-write the new student to Postgres FIRST.
-  // One board roll = one account, on the Postgres path too: a registered
-  // Postgres row for this roll blocks the registration, and `board_roll`
-  // is unique in Postgres, so a concurrent second registration fails the
-  // insert with a 23505 unique violation and is answered 409 instead of
-  // creating a second account. Any other Postgres failure only logs a
-  // warning — the JSON write below still happens, so the registration is
-  // never lost because Postgres is down.
+  // Any Postgres failure only logs a warning — the JSON write below
+  // still happens, so the registration is never lost because Postgres
+  // is down.
   if (isSupabaseConfigured()) {
-    if (await findSupabaseRegisteredStudentByRoll(boardRoll)) {
-      return res.status(409).json({ success: false, error: DUPLICATE_BOARD_ROLL_MESSAGE });
-    }
     try {
       await insertStudent(account);
     } catch (err) {
-      if (isUniqueViolationError(err)) {
-        return res.status(409).json({ success: false, error: DUPLICATE_BOARD_ROLL_MESSAGE });
-      }
       console.warn('[StudentRegister] Supabase write failed, continuing with JSON store:', err);
     }
   }
@@ -8945,10 +9343,34 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
   // same code cannot mint a second account.
   delete academicStore.emailVerifications[email];
   saveAcademicStore(academicStore);
+  // v1.0.52: mint the session so signup lands straight in the Profile
+  // Edit gate (profileIncomplete, no password setup needed — the email
+  // is verified and the password was just set).
+  const session = createServerSession({
+    userId: account.id,
+    role: 'student',
+    name: account.name,
+    email: account.email || '',
+    college: account.college,
+    department: account.department,
+    boardRoll: account.boardRoll,
+    classRoll: account.classRoll,
+    regNumber: account.regNumber,
+    semester: Number(account.semester) as SemesterNumber,
+    shift: account.shift,
+    section: account.section,
+    authMethod: 'password',
+    needsSetup: false,
+    profileIncomplete: true
+  });
   return res.status(201).json({
     success: true,
-    message: role === 'class_captain' ? 'Account created; captain approval is pending.' : 'Student account created.',
-    account: sanitizeStudent(account)
+    message: 'Student account created. Please complete your profile to continue.',
+    account: sanitizeStudent(account),
+    sessionToken: session.token,
+    session: { userId: session.userId, role: session.role },
+    needsSetup: false,
+    profileIncomplete: true
   });
 });
 
@@ -9396,17 +9818,26 @@ async function eraseAccountFromSupabase(
  */
 app.post('/api/account/deletion-request', authRateLimiter, authIpRateLimiter, (req: Request, res: Response) => {
   try {
+    // v1.0.52: email + password (migration: Board Roll + PIN for a
+    // password-less account — the same credential rule as login).
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
     const boardRoll = String(req.body?.boardRoll || '').trim();
     const pin = String(req.body?.pin || '').trim();
-    if (!boardRoll || !pin) {
-      return res.status(400).json({ success: false, error: 'Board roll and PIN are required.' });
+    if (!email && !boardRoll) {
+      return res.status(400).json({ success: false, error: 'Email and password are required.' });
     }
-    const student = academicStore.students.find(s => s.boardRoll === boardRoll);
+    const student = email
+      ? academicStore.students.find(s => (s.email || '').trim().toLowerCase() === email)
+      : academicStore.students.find(s => s.boardRoll === boardRoll);
     if (!student || student.isRegisteredAccount !== true || deletedAccountIds.has(student.id)) {
-      return res.status(401).json({ success: false, error: 'Invalid board roll or PIN.' });
+      return res.status(401).json({ success: false, error: 'Invalid email or password.' });
     }
-    if (!verifyStudentPin(pin, student)) {
-      return res.status(401).json({ success: false, error: 'Invalid board roll or PIN.' });
+    const credentialOk = student.passwordHash
+      ? password !== '' && verifyAccountPassword(password, student)
+      : pin !== '' && verifyStudentPin(pin, student);
+    if (!credentialOk) {
+      return res.status(401).json({ success: false, error: 'Invalid email or password.' });
     }
     // B10: keep the reason the user typed (max 500 chars) — it used to
     // be read by the client, sent, and silently discarded.
@@ -9609,7 +10040,7 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
       return res.status(403).json({ success: false, error: 'Forbidden: Only students can update their profile.' });
     }
     const body = (req.body || {}) as Record<string, unknown>;
-    const knownFields = ['enrolledSubjects', 'name', 'phone', 'session', 'regulation', 'semester', 'shift', 'section', 'notifications', 'boardRoll', 'regNumber'];
+    const knownFields = ['enrolledSubjects', 'name', 'phone', 'session', 'regulation', 'semester', 'shift', 'section', 'notifications', 'boardRoll', 'regNumber', 'college', 'department'];
     const provided = knownFields.filter(f => body[f] !== undefined);
     if (provided.length === 0) {
       return res.status(400).json({ success: false, error: 'Nothing to update: send at least one profile field.' });
@@ -9693,6 +10124,24 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
       }
       newSection = body.section as Section;
     }
+    // --- v1.0.52: college / department are editable here (the Profile
+    // Edit gate fills them at first completion). Canonical names only.
+    let newCollege: string | undefined;
+    if (body.college !== undefined) {
+      const resolvedCollege = resolveStrictCollege(String(body.college || ''));
+      if (!resolvedCollege) {
+        return res.status(400).json({ success: false, error: 'Select a valid college.' });
+      }
+      newCollege = resolvedCollege.name;
+    }
+    let newDepartment: string | undefined;
+    if (body.department !== undefined) {
+      const resolvedDepartment = resolveStrictTechnology(String(body.department || ''));
+      if (!resolvedDepartment) {
+        return res.status(400).json({ success: false, error: 'Select a valid department.' });
+      }
+      newDepartment = resolvedDepartment.name;
+    }
     // --- Validate the v1.0.49 identity fields (board roll + reg number) ---
     // Format only here; the clear-check, uniqueness and the 3-edit
     // budget live below, after the student record is loaded.
@@ -9724,6 +10173,11 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
       return res.status(404).json({ success: false, error: 'Account not found.' });
     }
     const ext = getStudentProfileExtension(student);
+    // v1.0.52: the FIRST completion of the profile (a v1.0.52 account
+    // born with empty academic fields, or a migration account that
+    // never had them) is FREE — it does not consume the 3-edit identity
+    // budget. Uniqueness and the captain/cohort rules still apply.
+    const wasProfileIncomplete = !isStudentProfileComplete(student);
 
     // --- Cohort rule: semester/shift/section change moves the cohort ---
     const semesterChanged = newSemester !== undefined && newSemester !== student.semester;
@@ -9759,8 +10213,8 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
         }
       }
       const resolved = resolveExplicitAcademicGroupInput({
-        college: student.college,
-        department: student.department,
+        college: newCollege ?? student.college,
+        department: newDepartment ?? student.department,
         semester: newSemester ?? student.semester,
         shift: newShift ?? student.shift,
         section: newSection ?? student.section,
@@ -9779,7 +10233,10 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
     // that changes ANY of them consumes 1 edit; after 3 the four
     // fields lock (409). Semester is NOT in the four — it never
     // consumes an edit. The captain 409 above still wins for
-    // section/shift/semester on Approved/Pending captains.
+    // section/shift/semester on Approved/Pending captains. v1.0.52:
+    // the FIRST profile completion is FREE (wasProfileIncomplete) —
+    // the budget check and the counter increment are skipped for it,
+    // but the uniqueness checks below still run.
     const boardRollChanged = newBoardRoll !== undefined && newBoardRoll !== student.boardRoll;
     const regChanged = newRegNumber !== undefined && newRegNumber !== student.regNumber;
     // A registration number can be added but never removed once set.
@@ -9788,14 +10245,32 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
     }
     const identityChanged = boardRollChanged || regChanged || shiftChanged || sectionChanged;
     if (identityChanged) {
-      const used = student.identityEditCount ?? 0;
-      if (used >= 3) {
-        return res.status(409).json({ success: false, error: 'You have used all 3 identity edits. Registration number, board roll, section and shift are now locked — contact the admin to change them.' });
+      if (!wasProfileIncomplete) {
+        const used = student.identityEditCount ?? 0;
+        if (used >= 3) {
+          return res.status(409).json({ success: false, error: 'You have used all 3 identity edits. Registration number, board roll, section and shift are now locked — contact the admin to change them.' });
+        }
       }
       if (boardRollChanged) {
         const clash = academicStore.students.find(s => s.id !== student.id && s.boardRoll === newBoardRoll);
         if (clash) {
-          return res.status(409).json({ success: false, error: 'This board roll belongs to another account.' });
+          // v1.0.52 roll claim: an UNREGISTERED roster placeholder
+          // (created by the roster import, never signed in) does not
+          // block the roll — the account claims it and the placeholder
+          // is removed. A registered account's roll still 409s.
+          if (!clash.isRegisteredAccount) {
+            const clashIndex = academicStore.students.indexOf(clash);
+            if (clashIndex >= 0) academicStore.students.splice(clashIndex, 1);
+            if (isSupabaseConfigured()) {
+              try {
+                await deleteRecordByIdToSupabase('students', clash.id);
+              } catch (err) {
+                console.warn('[ProfileUpdate] Could not remove the claimed roster placeholder from Postgres:', err);
+              }
+            }
+          } else {
+            return res.status(409).json({ success: false, error: 'This board roll belongs to another account.' });
+          }
         }
         // One board roll = one account, on the Postgres path too.
         if (await findSupabaseRegisteredStudentByRoll(newBoardRoll!, student.id)) {
@@ -9860,9 +10335,10 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
       );
     }
     // --- v1.0.49: apply the identity change and consume 1 edit from
-    // the shared budget. A section/shift change is already audited by
-    // the cohort audit above, so the identity audit only fires for
-    // roll/reg-only saves.
+    // the shared budget — except on the FIRST profile completion
+    // (v1.0.52), which is free. A section/shift change is already
+    // audited by the cohort audit above, so the identity audit only
+    // fires for roll/reg-only saves.
     if (identityChanged) {
       const identityFields: string[] = [];
       if (boardRollChanged) {
@@ -9877,11 +10353,25 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
       }
       if (shiftChanged) identityFields.push('shift');
       if (sectionChanged) identityFields.push('section');
-      student.identityEditCount = (student.identityEditCount ?? 0) + 1;
+      if (!wasProfileIncomplete) {
+        student.identityEditCount = (student.identityEditCount ?? 0) + 1;
+      }
       changed.push('identity');
       if (!shiftChanged && !sectionChanged) {
-        appendSystemAudit('profile_identity_updated', student.id, student.name, `Identity updated (${identityFields.join(', ')}; ${student.identityEditCount}/3 edits used)`, session.userId);
+        appendSystemAudit('profile_identity_updated', student.id, student.name, `Identity updated (${identityFields.join(', ')}; ${student.identityEditCount ?? 0}/3 edits used)`, session.userId);
       }
+    }
+    // --- v1.0.52: college / department (the Profile Edit gate fills
+    // them at first completion).
+    if (newCollege !== undefined && newCollege !== student.college) {
+      student.college = newCollege;
+      session.college = newCollege;
+      changed.push('college');
+    }
+    if (newDepartment !== undefined && newDepartment !== student.department) {
+      student.department = newDepartment;
+      session.department = newDepartment;
+      changed.push('department');
     }
     if (newNotifications !== undefined) {
       ext.notifications = { ...(ext.notifications || {}), ...newNotifications } as NotificationPreferences;
@@ -9911,14 +10401,23 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
     // when the v1.0.49 SQL has not been run yet.
     if (boardRollChanged) supabasePatch.board_roll = newBoardRoll!;
     if (regChanged) supabasePatch.reg_number = newRegNumber!;
-    if (identityChanged) supabasePatch.identity_edit_count = student.identityEditCount ?? 1;
+    if (identityChanged && !wasProfileIncomplete) supabasePatch.identity_edit_count = student.identityEditCount ?? 1;
+    // v1.0.52 college / department dual-write (first completion).
+    if (newCollege !== undefined) supabasePatch.college = newCollege;
+    if (newDepartment !== undefined) supabasePatch.department = newDepartment;
     if (Object.keys(supabasePatch).length > 0) {
       await persistStudentProfileToSupabase(student.id, supabasePatch, 'ProfileUpdate');
     }
 
+    // v1.0.52: report the gate flags so the client knows whether the
+    // Profile Edit gate cleared; keep the live session in sync.
+    session.profileIncomplete = !isStudentProfileComplete(student);
+    session.needsSetup = studentNeedsSetup(student, session.authMethod ?? 'password');
     return res.status(200).json({
       success: true,
       profile: sanitizeStudent(student),
+      needsSetup: session.needsSetup,
+      profileIncomplete: session.profileIncomplete,
       ...(enrolledSubjects !== undefined ? { enrolledSubjects } : {})
     });
   } catch (error) {
@@ -10720,7 +11219,12 @@ app.put('/api/teachers/profile', async (req: Request, res: Response) => {
       phone,
       sectionsTaught,
       isGuideTeacher,
-      guideTeacherCohort
+      guideTeacherCohort,
+      // v1.0.52: the Profile Edit gate fills these at first completion.
+      college,
+      department,
+      shift,
+      semestersTaught
     } = req.body;
 
     if (name) teacher.name = String(name).trim();
@@ -10729,6 +11233,40 @@ app.put('/api/teachers/profile', async (req: Request, res: Response) => {
       if (isLooseBdPhone(cleanPhone)) teacher.phone = cleanPhone;
     }
     if (designation) teacher.designation = String(designation).trim();
+    // v1.0.52: college / department (canonical names only).
+    if (college !== undefined) {
+      const resolvedCollege = resolveStrictCollege(String(college || ''));
+      if (!resolvedCollege) {
+        return res.status(400).json({ success: false, error: 'Select a valid college.' });
+      }
+      teacher.college = resolvedCollege.name;
+    }
+    if (department !== undefined) {
+      const resolvedDepartment = resolveStrictTechnology(String(department || ''));
+      if (!resolvedDepartment) {
+        return res.status(400).json({ success: false, error: 'Select a valid department.' });
+      }
+      teacher.department = resolvedDepartment.name;
+    }
+    // v1.0.52: shift (validated before sectionsTaught, which is
+    // checked against the NEW shift below).
+    if (shift !== undefined) {
+      if (!['Morning', 'Day', 'Both'].includes(String(shift))) {
+        return res.status(400).json({ success: false, error: 'Shift must be Morning, Day or Both.' });
+      }
+      teacher.shift = String(shift) as ServerTeacher['shift'];
+    }
+    // v1.0.52: semesters taught (1–8).
+    if (semestersTaught !== undefined) {
+      if (
+        !Array.isArray(semestersTaught) ||
+        semestersTaught.length === 0 ||
+        semestersTaught.some(s => !Number.isInteger(Number(s)) || Number(s) < 1 || Number(s) > 8)
+      ) {
+        return res.status(400).json({ success: false, error: 'semestersTaught must be a non-empty array of semesters (1–8).' });
+      }
+      teacher.semestersTaught = [...new Set(semestersTaught.map(Number))];
+    }
     if (Array.isArray(teachingSubjects) && teachingSubjects.length > 0) {
       teacher.teachingSubjects = teachingSubjects.map(String);
     }
@@ -10784,6 +11322,10 @@ app.put('/api/teachers/profile', async (req: Request, res: Response) => {
     if (designation) teacherPatch.designation = teacher.designation;
     if (Array.isArray(teachingSubjects) && teachingSubjects.length > 0) teacherPatch.teaching_subjects = teacher.teachingSubjects;
     if (typeof phone === 'string' && phone.trim()) teacherPatch.phone = teacher.phone;
+    if (college !== undefined) teacherPatch.college = teacher.college;
+    if (department !== undefined) teacherPatch.department = teacher.department;
+    if (shift !== undefined) teacherPatch.shift = teacher.shift;
+    if (semestersTaught !== undefined) teacherPatch.semesters_taught = [...teacher.semestersTaught];
     if (sectionsTaught !== undefined) teacherPatch.sections_taught = [...(teacher.sectionsTaught || [])];
     if (isGuideTeacher !== undefined) teacherPatch.is_guide_teacher = teacher.isGuideTeacher ?? null;
     if (guideTeacherCohort !== undefined) teacherPatch.guide_teacher_cohort = teacher.guideTeacherCohort ? { ...teacher.guideTeacherCohort } : null;
@@ -10791,10 +11333,16 @@ app.put('/api/teachers/profile', async (req: Request, res: Response) => {
       await persistTeacherProfileToSupabase(teacher.id, teacherPatch, 'TeacherProfileUpdate');
     }
 
+    // v1.0.52: report the gate flags so the client knows whether the
+    // Profile Edit gate cleared; keep the live session in sync.
+    session.profileIncomplete = !isTeacherProfileComplete(teacher);
+    session.needsSetup = teacherNeedsSetup(teacher, session.authMethod ?? 'password');
     return res.status(200).json({
       success: true,
       message: 'Teacher profile updated on server.',
-      teacher: sanitizeTeacher(teacher)
+      teacher: sanitizeTeacher(teacher),
+      needsSetup: session.needsSetup,
+      profileIncomplete: session.profileIncomplete
     });
   } catch (error) {
     console.error('Update teacher profile error:', error);
@@ -17251,6 +17799,34 @@ async function persistTeacherPinChangeToSupabase(
 }
 
 /**
+ * Generic teacher-account dual-write helper (v1.0.52 password writes).
+ * Same warn-and-continue contract as persistTeacherPinChangeToSupabase
+ * above — never throws, so a Postgres failure can never block a
+ * password set/change/reset whose JSON-store state was already
+ * updated. The PIN helper stays for the migration-only PIN upgrade
+ * path in teacher login / teacher-approve.
+ */
+async function persistTeacherAccountPatchToSupabase(
+  teacherId: string,
+  patch: Parameters<typeof updateTeacherById>[1],
+  logTag: string
+): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  try {
+    const updated = await updateTeacherById(teacherId, patch);
+    if (!updated) {
+      markSupabaseDiverged(teacherId);
+      reportSupabaseDivergence(logTag, `Teacher ${teacherId} not found in Postgres; account patch kept in JSON store only.`);
+      console.warn(`[${logTag}] Teacher ${teacherId} not found in Postgres; account patch kept in JSON store only.`);
+    }
+  } catch (err) {
+    markSupabaseDiverged(teacherId);
+    reportSupabaseDivergence(logTag, `Supabase write failed, continuing with JSON store: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`[${logTag}] Supabase write failed, continuing with JSON store:`, err);
+  }
+}
+
+/**
  * D8: dual-write helper for teacher-login auth state (failed-PIN count,
  * lockout, and the transparent v2 hash upgrade on success). Same
  * warn-and-continue contract as persistTeacherPinChangeToSupabase:
@@ -17707,6 +18283,11 @@ async function runAuthCutoverBackfill(): Promise<void> {
             pinHash: teacher.pinHash,
             pinSalt: teacher.pinSalt,
             pinHashVersion: teacher.pinHashVersion,
+            // v1.0.52: carry the account password too — without it a
+            // backfilled teacher would lose password login in Postgres.
+            passwordHash: teacher.passwordHash,
+            passwordSalt: teacher.passwordSalt,
+            passwordHashVersion: teacher.passwordHashVersion,
             consentAccepted: teacher.consentAccepted,
             consentVersion: teacher.consentVersion,
             consentAt: teacher.consentAt,

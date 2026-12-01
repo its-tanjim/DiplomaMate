@@ -5,8 +5,9 @@ import { apiFetch } from '../../services/apiClient';
 import { ArrowLeft, Trash2, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 // Public account-deletion request page (/delete-account).
-// No sign-in required: the user proves identity with board roll + PIN.
-// Calls POST /api/account/deletion-request (server worker owns the endpoint).
+// No sign-in required: the user proves identity with email + password
+// (v1.0.52; old accounts without a password yet can use Board Roll +
+// PIN instead). Calls POST /api/account/deletion-request.
 
 const BANGLA_DIGIT_MAP: Record<string, string> = {
   '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4',
@@ -23,20 +24,28 @@ const STR = {
   en: {
     back: 'Back to sign in',
     title: 'Delete my account',
-    intro: 'Use this page to ask for your DiplomaMate account to be deleted — no sign-in needed. We will check your board roll and PIN, then queue your request for the admin.',
+    intro: 'Use this page to ask for your DiplomaMate account to be deleted — no sign-in needed. We will check your email and password, then queue your request for the admin.',
     deletedTitle: 'What is deleted',
-    deleted: 'Your personal data is hard-erased: your name, board roll, registration number, phone number, email address, PIN hash and profile.',
+    deleted: 'Your personal data is hard-erased: your name, board roll, registration number, phone number, email address, password hash and profile.',
     retainedTitle: 'What is kept',
     retained: 'Only anonymised academic records are kept — for example attendance or result records with all personal details removed. Nothing that can identify you is kept.',
     note: 'Deletion is permanent. Once your account is deleted you cannot sign in with it again, and your saved marks, notes and community messages are gone.',
+    email: 'Email',
+    emailPlaceholder: 'you@example.com',
+    password: 'Password',
+    passwordPlaceholder: 'Your account password',
     roll: 'Board Roll',
     rollPlaceholder: 'e.g. 843906',
     pin: 'PIN (4–6 digits)',
     pinPlaceholder: 'Your account PIN',
+    useOldLogin: 'I have an old account without a password yet — use Board Roll + PIN',
+    useEmailLogin: 'Use email + password instead',
     reason: 'Reason (optional)',
     reasonPlaceholder: 'Why are you deleting your account?',
     submit: 'Request account deletion',
     submitting: 'Sending request…',
+    errEmailPassword: 'Enter your email and password.',
+    errEmailInvalid: 'Enter a valid email address.',
     errRollPin: 'Enter your board roll and PIN.',
     errRollInvalid: 'Board roll must be 4–8 digits.',
     errPinInvalid: 'PIN must be 4–6 digits.',
@@ -48,20 +57,28 @@ const STR = {
   bn: {
     back: 'সাইন ইনে ফিরে যান',
     title: 'আমার অ্যাকাউন্ট মুছে ফেলুন',
-    intro: 'সাইন ইন ছাড়াই আপনার DiplomaMate অ্যাকাউন্ট মুছে ফেলার অনুরোধ করতে এই পাতাটি ব্যবহার করুন। আমরা আপনার বোর্ড রোল ও PIN যাচাই করব, তারপর আপনার অনুরোধ অ্যাডমিনের কাছে সারিতে পাঠাব।',
+    intro: 'সাইন ইন ছাড়াই আপনার DiplomaMate অ্যাকাউন্ট মুছে ফেলার অনুরোধ করতে এই পাতাটি ব্যবহার করুন। আমরা আপনার ইমেইল ও পাসওয়ার্ড যাচাই করব, তারপর আপনার অনুরোধ অ্যাডমিনের কাছে সারিতে পাঠাব।',
     deletedTitle: 'যা মুছে ফেলা হয়',
-    deleted: 'আপনার ব্যক্তিগত ডেটা পুরোপুরি মুছে ফেলা হয়: আপনার নাম, বোর্ড রোল, রেজিস্ট্রেশন নম্বর, ফোন নম্বর, ইমেইল ঠিকানা, PIN হ্যাশ এবং প্রোফাইল।',
+    deleted: 'আপনার ব্যক্তিগত ডেটা পুরোপুরি মুছে ফেলা হয়: আপনার নাম, বোর্ড রোল, রেজিস্ট্রেশন নম্বর, ফোন নম্বর, ইমেইল ঠিকানা, পাসওয়ার্ড হ্যাশ এবং প্রোফাইল।',
     retainedTitle: 'যা রাখা হয়',
     retained: 'শুধু নামবিহীন (anonymised) একাডেমিক রেকর্ড রাখা হয় — যেমন ব্যক্তিগত তথ্য সরানো উপস্থিতি বা রেজাল্টের রেকর্ড। আপনাকে শনাক্ত করা যায় এমন কিছুই রাখা হয় না।',
     note: 'মুছে ফেলা স্থায়ী। অ্যাকাউন্ট মুছে ফেলার পর আপনি আর তা দিয়ে সাইন ইন করতে পারবেন না, এবং আপনার সংরক্ষিত নম্বর, নোট ও কমিউনিটি মেসেজ চলে যাবে।',
+    email: 'ইমেইল',
+    emailPlaceholder: 'you@example.com',
+    password: 'পাসওয়ার্ড',
+    passwordPlaceholder: 'আপনার অ্যাকাউন্টের পাসওয়ার্ড',
     roll: 'বোর্ড রোল',
     rollPlaceholder: 'যেমন 843906',
     pin: 'PIN (৪–৬ সংখ্যা)',
     pinPlaceholder: 'আপনার অ্যাকাউন্টের PIN',
+    useOldLogin: 'আমার পুরনো অ্যাকাউন্টে এখনো পাসওয়ার্ড নেই — বোর্ড রোল + PIN ব্যবহার করুন',
+    useEmailLogin: 'বরং ইমেইল + পাসওয়ার্ড ব্যবহার করুন',
     reason: 'কারণ (ঐচ্ছিক)',
     reasonPlaceholder: 'কেন অ্যাকাউন্ট মুছতে চান?',
     submit: 'অ্যাকাউন্ট মুছে ফেলার অনুরোধ করুন',
     submitting: 'অনুরোধ পাঠানো হচ্ছে…',
+    errEmailPassword: 'আপনার ইমেইল ও পাসওয়ার্ড দিন।',
+    errEmailInvalid: 'সঠিক ইমেইল ঠিকানা দিন।',
     errRollPin: 'আপনার বোর্ড রোল ও PIN দিন।',
     errRollInvalid: 'বোর্ড রোল ৪–৮ সংখ্যার হতে হবে।',
     errPinInvalid: 'PIN ৪–৬ সংখ্যার হতে হবে।',
@@ -76,6 +93,9 @@ export const DeleteAccountScreen: React.FC = () => {
   const { isLoggedIn, setActiveScreen } = useApp();
   const { lang } = useLanguage();
   const L = lang === 'bn' ? STR.bn : STR.en;
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [migrationMode, setMigrationMode] = useState(false);
   const [boardRoll, setBoardRoll] = useState('');
   const [pin, setPin] = useState('');
   const [reason, setReason] = useState('');
@@ -86,26 +106,42 @@ export const DeleteAccountScreen: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const cleanRoll = normalizeDigits(boardRoll);
-    const cleanPin = normalizeDigits(pin);
-    if (!cleanRoll || !cleanPin) {
-      setError(L.errRollPin);
-      return;
+    let body: Record<string, unknown>;
+    if (migrationMode) {
+      const cleanRoll = normalizeDigits(boardRoll);
+      const cleanPin = normalizeDigits(pin);
+      if (!cleanRoll || !cleanPin) {
+        setError(L.errRollPin);
+        return;
+      }
+      if (!/^\d{4,8}$/.test(cleanRoll)) {
+        setError(L.errRollInvalid);
+        return;
+      }
+      if (!/^\d{4,6}$/.test(cleanPin)) {
+        setError(L.errPinInvalid);
+        return;
+      }
+      body = { boardRoll: cleanRoll, pin: cleanPin };
+    } else {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail || !password) {
+        setError(L.errEmailPassword);
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setError(L.errEmailInvalid);
+        return;
+      }
+      body = { email: cleanEmail, password };
     }
-    if (!/^\d{4,8}$/.test(cleanRoll)) {
-      setError(L.errRollInvalid);
-      return;
-    }
-    if (!/^\d{4,6}$/.test(cleanPin)) {
-      setError(L.errPinInvalid);
-      return;
-    }
+    body.reason = reason.trim() || undefined;
     setIsSubmitting(true);
     try {
       const res = await apiFetch('/api/account/deletion-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ boardRoll: cleanRoll, pin: cleanPin, reason: reason.trim() || undefined })
+        body: JSON.stringify(body)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
@@ -180,31 +216,67 @@ export const DeleteAccountScreen: React.FC = () => {
               )}
 
               <form onSubmit={handleSubmit} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">{L.roll}</label>
-                  <input
-                    type="text"
-                    required
-                    inputMode="numeric"
-                    placeholder={L.rollPlaceholder}
-                    value={boardRoll}
-                    onChange={(e) => setBoardRoll(e.target.value)}
-                    className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1">{L.pin}</label>
-                  <input
-                    type="password"
-                    required
-                    maxLength={6}
-                    inputMode="numeric"
-                    placeholder={L.pinPlaceholder}
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value)}
-                    className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 tracking-widest font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
+                {migrationMode ? (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-text-primary mb-1">{L.roll}</label>
+                      <input
+                        type="text"
+                        required
+                        inputMode="numeric"
+                        placeholder={L.rollPlaceholder}
+                        value={boardRoll}
+                        onChange={(e) => setBoardRoll(e.target.value)}
+                        className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-text-primary mb-1">{L.pin}</label>
+                      <input
+                        type="password"
+                        required
+                        maxLength={6}
+                        inputMode="numeric"
+                        placeholder={L.pinPlaceholder}
+                        value={pin}
+                        onChange={(e) => setPin(e.target.value)}
+                        className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 tracking-widest font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-text-primary mb-1">{L.email}</label>
+                      <input
+                        type="email"
+                        required
+                        placeholder={L.emailPlaceholder}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-text-primary mb-1">{L.password}</label>
+                      <input
+                        type="password"
+                        required
+                        placeholder={L.passwordPlaceholder}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setMigrationMode(m => !m); setError(''); }}
+                  className="text-[11px] font-semibold text-slate-500 hover:text-text-primary cursor-pointer"
+                >
+                  {migrationMode ? L.useEmailLogin : L.useOldLogin}
+                </button>
                 <div>
                   <label className="block text-xs font-semibold text-text-primary mb-1">{L.reason}</label>
                   <input

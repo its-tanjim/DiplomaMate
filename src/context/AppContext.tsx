@@ -73,13 +73,30 @@ interface AppContextType {
   activeScreen: ScreenType;
   setActiveScreen: (screen: ScreenType) => void;
   isLoggedIn: boolean;
-  login: (profile: StudentProfile, pin?: string) => Promise<StudentAuthResult>;
+  // v1.0.52: login is email + password. `login(profile, pin)` is gone.
+  // authenticateStudentMigration is the roll+PIN path for password-less
+  // (pre-v1.0.52) accounts only — it lands in the forced-setup gate.
   authenticateStudent: (
+    email: string,
+    password: string,
+    role: 'student' | 'class_captain',
+    turnstile?: TurnstileProof
+  ) => Promise<StudentAuthResult>;
+  authenticateStudentMigration: (
     boardRoll: string,
     pin: string,
     role: 'student' | 'class_captain',
     turnstile?: TurnstileProof
   ) => Promise<StudentAuthResult>;
+  // v1.0.52 password flows (shared by students and teachers).
+  setPassword: (password: string, confirmPassword: string) => Promise<{ success: boolean; message: string; needsSetup?: boolean; profileIncomplete?: boolean }>;
+  changePassword: (currentPassword: string, password: string, confirmPassword: string) => Promise<{ success: boolean; message: string }>;
+  requestPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
+  resetPassword: (email: string, code: string, password: string, confirmPassword: string) => Promise<{ success: boolean; message: string }>;
+  // Apply a server session payload (login / register / SMS verify) to
+  // local state. Exposed so the signup screen can apply the session
+  // the register endpoint mints (v1.0.52).
+  applyStudentSession: (data: any) => StudentAuthResult;
   verifySmsCode: (smsChallengeId: string, code: string) => Promise<StudentAuthResult>;
   resendSmsCode: (smsChallengeId: string) => Promise<{ success: boolean; message: string; maskedPhone?: string }>;
   socialLogin: (
@@ -108,12 +125,15 @@ interface AppContextType {
   // Teacher Authentication & Institutional Faculty State
   currentTeacherProfile: TeacherProfile | null;
   teachersList: TeacherProfile[];
-  teacherLogin: (phoneOrEmail: string, pin: string, turnstile?: TurnstileProof) => Promise<{ success: boolean; message: string; teacher?: TeacherProfile }>;
+  // v1.0.52: teacher login is email + password. teacherLoginMigration
+  // is the phone/email + PIN path for password-less (pre-v1.0.52)
+  // teachers only — it lands in the forced-setup gate.
+  teacherLogin: (email: string, password: string, turnstile?: TurnstileProof) => Promise<{ success: boolean; message: string; teacher?: TeacherProfile }>;
+  teacherLoginMigration: (phoneOrEmail: string, pin: string, turnstile?: TurnstileProof) => Promise<{ success: boolean; message: string; teacher?: TeacherProfile }>;
   teacherRegister: (data: any, turnstile?: TurnstileProof) => Promise<{ success: boolean; message: string; teacher?: TeacherProfile }>;
   updateTeacherProfile: (profileUpdates: Partial<TeacherProfile>, contactDetails?: { room?: string; consultingHours?: string }) => Promise<{ success: boolean; message: string }>;
   adminVerifyTeacher: (teacherId: string, status: 'Verified' | 'Rejected', adminNotes?: string) => Promise<boolean>;
   adminResetTeacherLockout: (teacherId: string) => Promise<boolean>;
-  teacherChangePin: (currentPin: string, newPin: string) => Promise<{ success: boolean; message: string }>;
   
   // Routine
   routine: RoutinePeriod[];
@@ -191,12 +211,12 @@ interface AppContextType {
   applications: CaptainApplication[];
   loadCaptainApplications: () => Promise<boolean>;
   submitCaptainApplication: (data: Partial<CaptainApplication>) => Promise<boolean>;
+  // v1.0.52: session-based — the signed-in teacher endorses; no PIN,
+  // no teacherId (the session identifies the teacher).
   teacherEndorseApplication: (
-    appId: string, 
-    teacherPin: string, 
-    comments?: string, 
-    action?: 'approve' | 'reject', 
-    teacherId?: string
+    appId: string,
+    comments?: string,
+    action?: 'approve' | 'reject'
   ) => Promise<{ success: boolean; message: string }>;
   adminApproveApplication: (appId: string, notes?: string) => Promise<{ success: boolean; message: string }>;
   adminRejectApplication: (appId: string, reason: string) => Promise<boolean>;
@@ -214,11 +234,16 @@ interface AppContextType {
   // shift/section (+ subjects, notifications) via PATCH /api/me/profile.
   // v1.0.49: boardRoll + regNumber are editable under the shared
   // 3-edit identity budget (server-enforced).
+  // v1.0.52: college / department / semester are accepted too — the
+  // Profile Edit gate fills them at first completion (free).
   updateStudentProfileFields: (fields: {
     name?: string;
     phone?: string;
     session?: string;
     regulation?: string;
+    college?: string;
+    department?: string;
+    semester?: number;
     shift?: Shift;
     section?: Section;
     enrolledSubjects?: { code: string; name: string }[];
@@ -226,6 +251,12 @@ interface AppContextType {
     boardRoll?: string;
     regNumber?: string;
   }) => Promise<{ success: boolean; message: string }>;
+
+  // v1.0.52: re-fetch the session (refresh path) and apply the setup
+  // flags (needsSetup / profileIncomplete) to the local profiles. The
+  // gate calls this after the email step, whose endpoint does not
+  // return the flags itself.
+  refreshSessionFlags: () => Promise<boolean>;
   
   // Settings
   notifications: NotificationPreferences;
@@ -602,6 +633,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.success && data.sessionToken) {
           setAuthToken(data.sessionToken);
+          // v1.0.52: a refreshed session carries the setup flags — apply
+          // them so the Profile Edit gate renders on app start too.
+          if (data.needsSetup !== undefined || data.profileIncomplete !== undefined) {
+            setUserProfile(prev => ({
+              ...prev,
+              needsSetup: data.needsSetup === true,
+              profileIncomplete: data.profileIncomplete === true
+            }));
+          }
           return;
         }
         // Genuine auth failure: the server rejected this account/session.
@@ -1035,7 +1075,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : (sameAccount && savedProfile ? savedProfile.enrolledSubjects : undefined),
       phone:
         account.phone ||
-        (sameAccount && savedProfile ? savedProfile.phone || '' : '')
+        (sameAccount && savedProfile ? savedProfile.phone || '' : ''),
+      // v1.0.52: the setup flags ride on the session response — the
+      // Profile Edit gate (App.tsx) renders while either is true.
+      hasPassword: account.hasPassword === true,
+      needsSetup: data.needsSetup === true,
+      profileIncomplete: data.profileIncomplete === true
     };
 
     // Notification preferences (B6): install the server copy when the
@@ -1056,9 +1101,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true, message: 'Signed in successfully.' };
   };
 
+  // v1.0.52: login is email + password. authenticateStudentMigration is
+  // the roll+PIN path for password-less (pre-v1.0.52) accounts only —
+  // it lands in the forced-setup gate (needsSetup), never in the app.
   const authenticateStudent = async (
-    boardRoll: string,
-    pin: string,
+    email: string,
+    password: string,
     role: 'student' | 'class_captain',
     turnstile?: TurnstileProof
   ): Promise<StudentAuthResult> => {
@@ -1067,8 +1115,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          boardRoll,
-          pin,
+          email,
+          password,
           role,
           turnstileToken: turnstile?.token || undefined,
           turnstileEnabled: turnstile?.enabled || false
@@ -1091,6 +1139,186 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return applyStudentSession(data);
     } catch {
       return { success: false, message: 'Could not connect to the student authentication server.' };
+    }
+  };
+
+  const authenticateStudentMigration = async (
+    boardRoll: string,
+    pin: string,
+    role: 'student' | 'class_captain',
+    turnstile?: TurnstileProof
+  ): Promise<StudentAuthResult> => {
+    try {
+      const response = await apiFetch('/api/students/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          boardRoll,
+          pin,
+          role,
+          turnstileToken: turnstile?.token || undefined,
+          turnstileEnabled: turnstile?.enabled || false
+        })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success || !data.account || !data.sessionToken || !data.session) {
+        return { success: false, message: data.error || 'Student authentication failed.' };
+      }
+      return applyStudentSession(data);
+    } catch {
+      return { success: false, message: 'Could not connect to the student authentication server.' };
+    }
+  };
+
+  // v1.0.52 password flows (shared by students and teachers).
+  const setPassword = async (
+    password: string,
+    confirmPassword: string
+  ): Promise<{ success: boolean; message: string; needsSetup?: boolean; profileIncomplete?: boolean }> => {
+    try {
+      const tokenToUse = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
+      const response = await apiFetch('/api/auth/password/set', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : {})
+        },
+        body: JSON.stringify({ password, confirmPassword })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        return { success: false, message: data.error || 'Could not set your password.' };
+      }
+      // The password now exists — clear the setup flag locally; the
+      // profile gate (profileIncomplete) stays until the profile is done.
+      setUserProfile(prev => ({
+        ...prev,
+        hasPassword: true,
+        needsSetup: data.needsSetup === true,
+        profileIncomplete: data.profileIncomplete === true
+      }));
+      setCurrentTeacherProfile(prev =>
+        prev ? { ...prev, hasPassword: true, needsSetup: data.needsSetup === true, profileIncomplete: data.profileIncomplete === true } : prev
+      );
+      return { success: true, message: data.message || 'Password set.', needsSetup: data.needsSetup, profileIncomplete: data.profileIncomplete };
+    } catch {
+      return { success: false, message: 'Could not reach the server. Please try again.' };
+    }
+  };
+
+  // v1.0.52: re-run the session refresh and apply the setup flags.
+  // The refresh path re-mints from the live account record, so the
+  // flags reflect the latest emailVerified / profile state. Used by
+  // the Profile Edit gate after the email step (PATCH /api/me/email
+  // returns emailVerified but not the flags). Rotates the token, like
+  // the app-start refresh in the session effect.
+  const refreshSessionFlags = async (): Promise<boolean> => {
+    const tokenToUse = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
+    if (!tokenToUse || !isLoggedIn) return false;
+    try {
+      const res = await apiFetch('/api/auth/session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenToUse}`
+        },
+        body: JSON.stringify({
+          userId: userProfile.id,
+          role: userProfile.accountType,
+          name: userProfile.name,
+          email: userProfile.email,
+          college: userProfile.college,
+          department: userProfile.department,
+          boardRoll: userProfile.boardRoll,
+          classRoll: userProfile.boardRoll?.slice(-2) || '01',
+          regNumber: userProfile.regNumber,
+          semester: userProfile.semester,
+          shift: userProfile.shift,
+          section: userProfile.section
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success || !data.sessionToken) return false;
+      setAuthToken(data.sessionToken);
+      if (data.needsSetup !== undefined || data.profileIncomplete !== undefined) {
+        const flags = {
+          needsSetup: data.needsSetup === true,
+          profileIncomplete: data.profileIncomplete === true
+        };
+        setUserProfile(prev => ({ ...prev, ...flags }));
+        setCurrentTeacherProfile(prev => (prev ? { ...prev, ...flags } : prev));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const changePassword = async (
+    currentPassword: string,
+    password: string,
+    confirmPassword: string
+  ): Promise<{ success: boolean; message: string }> => {
+    try {
+      const tokenToUse = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
+      const response = await apiFetch('/api/auth/password/change', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : {})
+        },
+        body: JSON.stringify({ currentPassword, password, confirmPassword })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        return { success: false, message: data.error || 'Could not change your password.' };
+      }
+      showToast('Password changed. Please sign in again.');
+      // AU4: the server evicted every session for this account,
+      // including this one — sign out locally too.
+      logout();
+      return { success: true, message: data.message || 'Password changed. Please sign in again.' };
+    } catch {
+      return { success: false, message: 'Could not reach the server. Please try again.' };
+    }
+  };
+
+  const requestPasswordReset = async (email: string): Promise<{ success: boolean; message: string }> => {
+    try {
+      const response = await apiFetch('/api/auth/password/forgot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        return { success: false, message: data.error || 'Could not send the reset code.' };
+      }
+      return { success: true, message: data.message || 'If an account uses this email, a reset code was sent.' };
+    } catch {
+      return { success: false, message: 'Could not reach the server. Please try again.' };
+    }
+  };
+
+  const resetPassword = async (
+    email: string,
+    code: string,
+    password: string,
+    confirmPassword: string
+  ): Promise<{ success: boolean; message: string }> => {
+    try {
+      const response = await apiFetch('/api/auth/password/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code, password, confirmPassword })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        return { success: false, message: data.error || 'Could not reset your password.' };
+      }
+      return { success: true, message: data.message || 'Password reset. Please sign in with your new password.' };
+    } catch {
+      return { success: false, message: 'Could not reach the server. Please try again.' };
     }
   };
 
@@ -1155,20 +1383,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       return { success: false, message: 'Could not connect to the student authentication server.' };
     }
-  };
-
-  const login = (profile: StudentProfile, pin?: string): Promise<StudentAuthResult> => {
-    const role =
-      profile.accountType === 'class_captain' && profile.captainVerificationStatus === 'Approved'
-        ? 'class_captain'
-        : 'student';
-    if (pin) return authenticateStudent(profile.boardRoll, pin, role);
-    // No PIN: there is no PIN-setup fallback any more (removed in item 7
-    // — roll+reg must never mint a PIN or a session). Sign-in needs a PIN.
-    return Promise.resolve({
-      success: false,
-      message: 'Please sign in with your Board Roll + PIN. If your account has no PIN yet, please contact your administrator.'
-    });
   };
 
   const logout = () => {
@@ -1274,8 +1488,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // TEACHER AUTHENTICATION & MANAGEMENT
+  // v1.0.52: teacher login is email + password. teacherLoginMigration
+  // is the phone/email + PIN path for password-less (pre-v1.0.52)
+  // teachers only — it lands in the forced-setup gate.
+  const applyTeacherSession = (data: any): { success: boolean; message: string; teacher?: TeacherProfile } => {
+    const teacher: TeacherProfile = {
+      ...data.teacher,
+      accountType: 'teacher',
+      hasPassword: data.teacher?.hasPassword === true,
+      needsSetup: data.needsSetup === true,
+      profileIncomplete: data.profileIncomplete === true
+    };
+
+    setIsServerVerifiedAdmin(false);
+    setSystemAdminProfile(null);
+    if (data.sessionToken) {
+      setAuthToken(data.sessionToken);
+    }
+
+    setCurrentTeacherProfile(teacher);
+    localStorage.setItem(`${STORAGE_KEY_PREFIX}current_teacher`, JSON.stringify(teacher));
+
+    const teacherStudentView: StudentProfile = {
+      id: teacher.id,
+      name: teacher.name,
+      email: teacher.email,
+      college: teacher.college,
+      department: teacher.department,
+      boardRoll: 'FACULTY',
+      regNumber: teacher.phone,
+      semester: teacher.semestersTaught[0] || 6,
+      section: (teacher.sectionsTaught?.[0] || 'A1') as Section,
+      shift: teacher.shift === 'Both' ? 'Morning' : teacher.shift,
+      session: 'Faculty Staff',
+      accountType: 'teacher',
+      captainVerificationStatus: 'NotApplied',
+      isTeacherContactUnlocked: true,
+      phone: teacher.phone,
+      designation: teacher.designation,
+      teachingSubjects: teacher.teachingSubjects,
+      semestersTaught: teacher.semestersTaught,
+      sectionsTaught: teacher.sectionsTaught,
+      teacherVerificationStatus: teacher.verificationStatus,
+      hasPassword: teacher.hasPassword,
+      needsSetup: teacher.needsSetup,
+      profileIncomplete: teacher.profileIncomplete
+    };
+    setUserProfile(teacherStudentView);
+    setSelectedShift(teacher.shift === 'Both' ? 'Morning' : teacher.shift);
+    setSelectedSection((teacher.sectionsTaught?.[0] || 'A1') as Section);
+    setIsLoggedIn(true);
+    setActiveScreen('home');
+    showToast(`Welcome, ${teacher.name}!`);
+    return { success: true, message: 'Logged in successfully', teacher };
+  };
+
   const teacherLogin = async (
-    phoneOrEmail: string, 
+    email: string,
+    password: string,
+    turnstile?: TurnstileProof
+  ): Promise<{ success: boolean; message: string; teacher?: TeacherProfile }> => {
+    try {
+      const response = await apiFetch('/api/teachers/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          password,
+          turnstileToken: turnstile?.token || undefined,
+          turnstileEnabled: turnstile?.enabled || false
+        })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        return { success: false, message: data.error || 'Authentication failed' };
+      }
+      return applyTeacherSession(data);
+    } catch (e) {
+      return { success: false, message: 'Could not connect to faculty authentication server.' };
+    }
+  };
+
+  const teacherLoginMigration = async (
+    phoneOrEmail: string,
     pin: string,
     turnstile?: TurnstileProof
   ): Promise<{ success: boolean; message: string; teacher?: TeacherProfile }> => {
@@ -1294,51 +1589,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!response.ok || !data.success) {
         return { success: false, message: data.error || 'Authentication failed' };
       }
-
-      const teacher: TeacherProfile = {
-        ...data.teacher,
-        accountType: 'teacher'
-      };
-
-      setIsServerVerifiedAdmin(false);
-      setSystemAdminProfile(null);
-      if (data.sessionToken) {
-        setAuthToken(data.sessionToken);
-      }
-
-      setCurrentTeacherProfile(teacher);
-      localStorage.setItem(`${STORAGE_KEY_PREFIX}current_teacher`, JSON.stringify(teacher));
-      
-      const teacherStudentView: StudentProfile = {
-        id: teacher.id,
-        name: teacher.name,
-        email: teacher.email,
-        college: teacher.college,
-        department: teacher.department,
-        boardRoll: 'FACULTY',
-        regNumber: teacher.phone,
-        semester: teacher.semestersTaught[0] || 6,
-        section: (teacher.sectionsTaught?.[0] || 'A1') as Section,
-        shift: teacher.shift === 'Both' ? 'Morning' : teacher.shift,
-        session: 'Faculty Staff',
-        accountType: 'teacher',
-        captainVerificationStatus: 'NotApplied',
-        isTeacherContactUnlocked: true,
-        phone: teacher.phone,
-        designation: teacher.designation,
-        teachingSubjects: teacher.teachingSubjects,
-        semestersTaught: teacher.semestersTaught,
-        sectionsTaught: teacher.sectionsTaught,
-        teacherVerificationStatus: teacher.verificationStatus,
-        hasPin: true
-      };
-      setUserProfile(teacherStudentView);
-      setSelectedShift(teacher.shift === 'Both' ? 'Morning' : teacher.shift);
-      setSelectedSection((teacher.sectionsTaught?.[0] || 'A1') as Section);
-      setIsLoggedIn(true);
-      setActiveScreen('home');
-      showToast(`Welcome, ${teacher.name}!`);
-      return { success: true, message: 'Logged in successfully', teacher };
+      return applyTeacherSession(data);
     } catch (e) {
       return { success: false, message: 'Could not connect to faculty authentication server.' };
     }
@@ -1362,10 +1613,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const teacher: TeacherProfile = {
         ...data.teacher,
-        accountType: 'teacher'
+        accountType: 'teacher',
+        hasPassword: data.teacher?.hasPassword === true,
+        needsSetup: data.needsSetup === true,
+        profileIncomplete: data.profileIncomplete === true
       };
 
       setTeachersList(prev => [...prev, teacher]);
+      // v1.0.52: the server minted a session at signup — apply it so
+      // the teacher lands straight in the Profile Edit gate (the
+      // profile is incomplete until the gate is filled; the
+      // admin-verification gate applies at the NEXT sign-in).
+      if (data.sessionToken) {
+        setIsServerVerifiedAdmin(false);
+        setSystemAdminProfile(null);
+        setAuthToken(data.sessionToken);
+        setCurrentTeacherProfile(teacher);
+        localStorage.setItem(`${STORAGE_KEY_PREFIX}current_teacher`, JSON.stringify(teacher));
+        setUserProfile({
+          id: teacher.id,
+          name: teacher.name,
+          email: teacher.email,
+          college: teacher.college,
+          department: teacher.department,
+          boardRoll: 'FACULTY',
+          regNumber: teacher.phone,
+          semester: teacher.semestersTaught[0] || 6,
+          section: (teacher.sectionsTaught?.[0] || 'A1') as Section,
+          shift: teacher.shift === 'Both' ? 'Morning' : teacher.shift,
+          session: 'Faculty Staff',
+          accountType: 'teacher',
+          captainVerificationStatus: 'NotApplied',
+          isTeacherContactUnlocked: true,
+          phone: teacher.phone,
+          designation: teacher.designation,
+          teachingSubjects: teacher.teachingSubjects,
+          semestersTaught: teacher.semestersTaught,
+          sectionsTaught: teacher.sectionsTaught,
+          teacherVerificationStatus: teacher.verificationStatus,
+          hasPassword: teacher.hasPassword,
+          needsSetup: teacher.needsSetup,
+          profileIncomplete: teacher.profileIncomplete
+        });
+        setIsLoggedIn(true);
+        setActiveScreen('home');
+      }
       showToast('Registration submitted! Your faculty account is Pending admin approval.');
       return { success: true, message: data.message, teacher };
     } catch (e) {
@@ -1374,19 +1666,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Teacher profile save (B7 + RBAC audit fix R1, relaxed v1.0.41 for
-  // sections/guide-cohort): the server PUT is the source of truth for
-  // name / phone / designation / teachingSubjects AND for sectionsTaught
-  // + isGuideTeacher + guideTeacherCohort. The taught scope (college,
-  // department, semestersTaught, shift) is still set at registration and
-  // is never accepted by the server. The v1.0.41 relaxation is safe
-  // because the server validates sectionsTaught against the teacher's
-  // OWN shift (Morning → A1/B1 only), so a teacher can never widen
-  // their access to the other shift's sections, and the guide cohort
-  // gates nothing server-side (teacher-approve checks semestersTaught
-  // + shift). The local profile is only updated AFTER the server accepts
-  // the save — a 400/409 rejection or a network failure returns
-  // success:false and the screen keeps the form open with the server
-  // message instead of claiming the profile was saved.
+  // sections/guide-cohort; v1.0.52: college / department /
+  // semestersTaught / shift are now accepted by the server too, so the
+  // Profile Edit gate can fill them at first completion): the server
+  // PUT is the source of truth for name / phone / designation /
+  // teachingSubjects AND for sectionsTaught + isGuideTeacher +
+  // guideTeacherCohort + the taught scope. The v1.0.41 relaxation is
+  // safe because the server validates sectionsTaught against the
+  // teacher's OWN shift (Morning → A1/B1 only), so a teacher can never
+  // widen their access to the other shift's sections, and the guide
+  // cohort gates nothing server-side (teacher-approve checks
+  // semestersTaught + shift). The local profile is only updated AFTER
+  // the server accepts the save — a 400/409 rejection or a network
+  // failure returns success:false and the screen keeps the form open
+  // with the server message instead of claiming the profile was saved.
+  // The response flags (needsSetup / profileIncomplete) are applied so
+  // the setup gate clears the moment the profile is complete.
   const updateTeacherProfile = async (
     profileUpdates: Partial<TeacherProfile>,
     contactDetails?: { room?: string; consultingHours?: string }
@@ -1405,7 +1700,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // R1 (v1.0.41): send the non-scope fields plus sectionsTaught and
     // the guide-teacher flag/cohort — the server validates them against
     // the teacher's own shift, so they cannot widen cohort access.
-    // College / department / semestersTaught / shift stay local-only.
+    // v1.0.52: the taught scope (college / department / semestersTaught
+    // / shift) is sent too — the server accepts it for the Profile Edit
+    // gate's first completion.
     if (authToken) {
       try {
         const serverProfileUpdates = {
@@ -1415,7 +1712,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           teachingSubjects: profileUpdates.teachingSubjects,
           sectionsTaught: profileUpdates.sectionsTaught,
           isGuideTeacher: profileUpdates.isGuideTeacher,
-          guideTeacherCohort: profileUpdates.guideTeacherCohort
+          guideTeacherCohort: profileUpdates.guideTeacherCohort,
+          college: profileUpdates.college,
+          department: profileUpdates.department,
+          shift: profileUpdates.shift,
+          semestersTaught: profileUpdates.semestersTaught
         };
         const profileRes = await apiFetch('/api/teachers/profile', {
           method: 'PUT',
@@ -1431,6 +1732,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             success: false,
             message: profileData?.error || 'Could not save your teacher profile. Please try again.'
           };
+        }
+        // v1.0.52: apply the gate flags from the save response.
+        if (profileData && (profileData.needsSetup !== undefined || profileData.profileIncomplete !== undefined)) {
+          const flags = {
+            needsSetup: profileData.needsSetup === true,
+            profileIncomplete: profileData.profileIncomplete === true
+          };
+          setCurrentTeacherProfile(prev => (prev ? { ...prev, ...flags } : prev));
+          setUserProfile(prev => ({ ...prev, ...flags }));
+          // The merged teacher below also carries the flags.
+          Object.assign(mergedTeacher, flags);
         }
       } catch {
         return {
@@ -1558,28 +1870,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const teacherChangePin = async (currentPin: string, newPin: string): Promise<{ success: boolean; message: string }> => {
-    if (!currentTeacherProfile) return { success: false, message: 'No teacher signed in.' };
-    try {
-      const tokenToUse = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
-      const response = await apiFetch('/api/teachers/change-pin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : {})
-        },
-        body: JSON.stringify({ teacherId: currentTeacherProfile.id, currentPin, newPin })
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        return { success: false, message: data.error || 'Could not change PIN.' };
-      }
-      showToast('Teacher Security PIN updated successfully.');
-      return { success: true, message: data.message };
-    } catch (e) {
-      return { success: false, message: 'Server communication error.' };
-    }
-  };
+  // v1.0.52: teacherChangePin is deleted — PINs are gone. Password
+  // changes go through changePassword (POST /api/auth/password/change),
+  // defined above next to the other password flows.
 
   // 1. CLASS CAPTAIN VERIFICATION & GROUP LIMIT ENFORCEMENT
   const getVerifiedCaptainsCount = (
@@ -1752,33 +2045,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
+  // v1.0.52: session-based — the SIGNED-IN teacher endorses. No PIN,
+  // no teacherId: the session identifies the teacher, and the server
+  // derives the applicant cohort from the stored captain record.
   const teacherEndorseApplication = async (
-    appId: string, 
-    teacherPin: string, 
+    appId: string,
     comments?: string,
-    action: 'approve' | 'reject' = 'approve',
-    teacherId?: string
+    action: 'approve' | 'reject' = 'approve'
   ): Promise<{ success: boolean; message: string }> => {
     const targetApp = applications.find(a => a.id === appId);
     if (!targetApp) return { success: false, message: 'Application not found.' };
 
     try {
+      const tokenToUse = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
       const response = await apiFetch('/api/verification/teacher-approve', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          applicationId: appId, 
-          teacherId: teacherId || currentTeacherProfile?.id,
-          teacherPin, 
+        headers: {
+          'Content-Type': 'application/json',
+          ...(tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : {})
+        },
+        body: JSON.stringify({
+          applicationId: appId,
           comments,
-          action,
-          applicantCohort: {
-            college: targetApp.college,
-            department: targetApp.department,
-            semester: targetApp.semester,
-            shift: targetApp.shift,
-            section: targetApp.section
-          }
+          action
         })
       });
 
@@ -3129,6 +3418,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     phone?: string;
     session?: string;
     regulation?: string;
+    college?: string;
+    department?: string;
     semester?: number;
     shift?: Shift;
     section?: Section;
@@ -3158,12 +3449,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
       const saved = (data.profile || {}) as Record<string, unknown>;
+      // v1.0.52: the PATCH response carries the gate flags — apply them
+      // so the Profile Edit gate lifts as soon as the profile is
+      // complete (the server recomputes them on every save).
+      const flagPatch: Partial<StudentProfile> = {};
+      if (data.needsSetup !== undefined || data.profileIncomplete !== undefined) {
+        if (data.needsSetup !== undefined) flagPatch.needsSetup = data.needsSetup === true;
+        if (data.profileIncomplete !== undefined) flagPatch.profileIncomplete = data.profileIncomplete === true;
+      }
       setUserProfile(prev => ({
         ...prev,
         ...(fields.name !== undefined ? { name: fields.name } : {}),
         ...(fields.phone !== undefined ? { phone: fields.phone } : {}),
         ...(fields.session !== undefined ? { session: fields.session } : {}),
         ...(fields.regulation !== undefined ? { regulation: fields.regulation as StudentProfile['regulation'] } : {}),
+        ...(fields.college !== undefined ? { college: fields.college } : {}),
+        ...(fields.department !== undefined ? { department: fields.department } : {}),
         ...(fields.semester !== undefined ? { semester: fields.semester as StudentProfile['semester'] } : {}),
         ...(fields.shift !== undefined ? { shift: fields.shift } : {}),
         ...(fields.section !== undefined ? { section: fields.section } : {}),
@@ -3173,6 +3474,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...(typeof saved.name === 'string' ? { name: saved.name } : {}),
         ...(typeof saved.phone === 'string' ? { phone: saved.phone } : {}),
         ...(typeof saved.session === 'string' ? { session: saved.session } : {}),
+        ...(typeof saved.college === 'string' ? { college: saved.college } : {}),
+        ...(typeof saved.department === 'string' ? { department: saved.department } : {}),
         ...(typeof saved.semester === 'number' ? { semester: saved.semester as StudentProfile['semester'] } : {}),
         ...(typeof saved.shift === 'string' ? { shift: saved.shift as Shift } : {}),
         ...(typeof saved.section === 'string' ? { section: saved.section as Section } : {}),
@@ -3181,7 +3484,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...(typeof saved.identityEditCount === 'number' ? { identityEditCount: saved.identityEditCount } : {}),
         ...(Array.isArray(saved.enrolledSubjects)
           ? { enrolledSubjects: saved.enrolledSubjects as { code: string; name: string }[] }
-          : {})
+          : {}),
+        ...flagPatch
       }));
       if (fields.notifications) {
         setNotifications(prev => ({ ...prev, ...fields.notifications }));
@@ -3434,8 +3738,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeScreen,
         setActiveScreen,
         isLoggedIn,
-        login,
         authenticateStudent,
+        authenticateStudentMigration,
+        setPassword,
+        changePassword,
+        refreshSessionFlags,
+        requestPasswordReset,
+        resetPassword,
+        applyStudentSession,
         verifySmsCode,
         resendSmsCode,
         socialLogin,
@@ -3454,11 +3764,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentTeacherProfile,
         teachersList,
         teacherLogin,
+        teacherLoginMigration,
         teacherRegister,
         updateTeacherProfile,
         adminVerifyTeacher,
         adminResetTeacherLockout,
-        teacherChangePin,
         routine,
         routineNotifications,
         addRoutinePeriod,
