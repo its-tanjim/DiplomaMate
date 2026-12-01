@@ -1002,6 +1002,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: account.id,
       name: account.name,
       email: account.email || '',
+      // v1.0.50: the server is the record of email verification —
+      // undefined (older record) means unverified.
+      emailVerified: account.emailVerified === true,
       college: account.college,
       department: account.department,
       boardRoll: account.boardRoll,

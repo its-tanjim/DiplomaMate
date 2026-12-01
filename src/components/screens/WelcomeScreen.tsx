@@ -29,6 +29,7 @@ import {
 import { SearchableCollegeSelect } from '../common/SearchableCollegeSelect';
 import { SearchableDepartmentSelect } from '../common/SearchableDepartmentSelect';
 import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
+import { EmailVerificationSection } from '../EmailVerificationSection';
 import { sectionsForShift, coerceSectionToShift } from '../../utils/cohort';
 
 import { 
@@ -184,6 +185,9 @@ export const WelcomeScreen: React.FC = () => {
   });
   const [signUpPin, setSignUpPin] = useState('');
   const [signUpConfirmPin, setSignUpConfirmPin] = useState('');
+  // v1.0.50 — email verification is mandatory at signup: the account
+  // is created only after the email is proved with a Resend code.
+  const [signupEmailVerified, setSignupEmailVerified] = useState(false);
   // Privacy/terms consent — unchecked by default on BOTH sign-up forms.
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [teacherConsentAccepted, setTeacherConsentAccepted] = useState(false);
@@ -459,6 +463,17 @@ export const WelcomeScreen: React.FC = () => {
           setSignInError(t('welcome.errRollInvalid'));
           return;
         }
+        // v1.0.50: email is mandatory and must be verified with a code
+        // before the account is created — the server re-checks this.
+        const cleanEmail = (signUpData.email || '').trim().toLowerCase();
+        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          setSignInError(t('welcome.errEmailRequired'));
+          return;
+        }
+        if (!signupEmailVerified) {
+          setSignInError(t('welcome.errEmailNotVerified'));
+          return;
+        }
         const cleanPin = normalizeDigits(signUpPin);
         if (!/^\d{4,6}$/.test(cleanPin)) {
           setSignInError(t('welcome.errChoosePin'));
@@ -479,7 +494,8 @@ export const WelcomeScreen: React.FC = () => {
         let newProfile: StudentProfile = {
           id: `std_${Date.now()}`,
           name: signUpData.name.trim(),
-          email: signUpData.email?.trim() || '',
+          email: cleanEmail,
+          emailVerified: true,
           college: signUpData.college || POLYTECHNIC_COLLEGES[0],
           department: signUpData.department || DEPARTMENTS[0],
           boardRoll: cleanRoll,
@@ -491,7 +507,8 @@ export const WelcomeScreen: React.FC = () => {
           accountType: selectedRole === 'class_captain' ? 'class_captain' : 'student',
           captainVerificationStatus: selectedRole === 'class_captain' ? 'Pending' : 'NotApplied',
           isTeacherContactUnlocked: false,
-          phone: signUpData.phone?.trim() || ''
+          // v1.0.50: phone is no longer collected at signup.
+          phone: ''
         };
 
         try {
@@ -518,6 +535,9 @@ export const WelcomeScreen: React.FC = () => {
             id: data.account.id,
             captainVerificationStatus: data.account.captainVerificationStatus
           };
+          // v1.0.50: the verification was one-time — clear the flag so
+          // a later signup with a different email must verify again.
+          setSignupEmailVerified(false);
 
           const savedRaw = localStorage.getItem('diplomamate_registered_students');
           const savedList: StudentProfile[] = savedRaw ? JSON.parse(savedRaw) : [];
@@ -1222,16 +1242,19 @@ export const WelcomeScreen: React.FC = () => {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.phoneSms')}</label>
-                    <input
-                      type="tel"
-                      placeholder="+880 1XXX-XXXXXX"
-                      value={signUpData.phone}
-                      onChange={(e) => setSignUpData({ ...signUpData, phone: e.target.value })}
-                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
-                    />
-                  </div>
+                  {/* v1.0.50: the phone field is gone from signup —
+                      SMS verification is not done; an email + code
+                      verification section stands in its place. Phone
+                      stays editable in Profile Edit. */}
+                  <EmailVerificationSection
+                    email={signUpData.email || ''}
+                    onEmailChange={email => {
+                      setSignUpData({ ...signUpData, email });
+                      setSignupEmailVerified(false);
+                    }}
+                    verified={signupEmailVerified}
+                    onVerified={() => setSignupEmailVerified(true)}
+                  />
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -1352,10 +1375,16 @@ export const WelcomeScreen: React.FC = () => {
                 onChange={selectedRole === 'teacher' ? setTeacherConsentAccepted : setConsentAccepted}
               />
 
+              {/* v1.0.50: registration stays disabled until the email
+                  is verified — the hint says why. */}
+              {(selectedRole === 'student' || selectedRole === 'class_captain') && !signupEmailVerified && (
+                <p className="text-[11px] text-slate-500 text-center">{t('welcome.verifyEmailToRegister')}</p>
+              )}
+
               <button
                 type="submit"
-                disabled={isSubmitting}
-                className={`w-full py-2.5 rounded-xl text-xs font-bold text-white shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+                disabled={isSubmitting || ((selectedRole === 'student' || selectedRole === 'class_captain') && !signupEmailVerified)}
+                className={`w-full py-2.5 rounded-xl text-xs font-bold text-white shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:bg-slate-400 disabled:cursor-not-allowed ${
                   selectedRole === 'teacher'
                     ? 'bg-blue-600 hover:bg-blue-700'
                     : selectedRole === 'class_captain'

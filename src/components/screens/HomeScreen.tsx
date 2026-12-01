@@ -173,7 +173,14 @@ export const HomeScreen: React.FC = () => {
       ? [
           ...(!(userProfile.regNumber || '').trim() ? [t('profile.missingRegNumber')] : []),
           ...(!(userProfile.phone || '').trim() ? [t('profile.missingPhone')] : []),
-          ...(!(userProfile.email || '').trim() ? [t('profile.missingEmail')] : []),
+          // v1.0.50: email counts as complete ONLY when verified —
+          // a missing address shows "Email address", an unverified
+          // one shows "Verify your email".
+          ...(!(userProfile.email || '').trim()
+            ? [t('profile.missingEmail')]
+            : !userProfile.emailVerified
+              ? [t('profile.missingEmailVerify')]
+              : []),
           ...(!(userProfile.enrolledSubjects || []).length ? [t('profile.missingSubjects')] : []),
         ]
       : [];

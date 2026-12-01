@@ -39,6 +39,11 @@ export const profileStrings: { en: Record<string, string>; bn: Record<string, st
     'profile.missingRegNumber': 'Registration number',
     'profile.missingPhone': 'Phone number',
     'profile.missingEmail': 'Email address',
+    // v1.0.50: an email that exists but is not verified shows its own
+    // checklist entry until the code is verified.
+    'profile.missingEmailVerify': 'Verify your email',
+    'profile.emailNotVerified': 'Not verified',
+    'profile.errEmailNotVerified': 'Please verify the new email before saving.',
     'profile.missingSubjects': 'Enrolled subjects',
     'profile.addMissing': 'Add',
     'profile.regulation': 'Regulation',
@@ -442,6 +447,11 @@ export const profileStrings: { en: Record<string, string>; bn: Record<string, st
     'profile.missingRegNumber': 'রেজিস্ট্রেশন নম্বর',
     'profile.missingPhone': 'ফোন নম্বর',
     'profile.missingEmail': 'ইমেইল ঠিকানা',
+    // v1.0.50: ইমেইল আছে কিন্তু যাচাই হয়নি — কোড যাচাই না হওয়া পর্যন্ত
+    // আলাদা চেকলিস্ট এন্ট্রি দেখাবে।
+    'profile.missingEmailVerify': 'ইমেইল যাচাই করুন',
+    'profile.emailNotVerified': 'যাচাই হয়নি',
+    'profile.errEmailNotVerified': 'সংরক্ষণের আগে নতুন ইমেইলটি যাচাই করুন।',
     'profile.missingSubjects': 'ভর্তি হওয়া বিষয়',
     'profile.addMissing': 'যোগ করুন',
     'profile.regulation': 'প্রবিধান',
