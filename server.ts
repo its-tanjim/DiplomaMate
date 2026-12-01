@@ -1670,17 +1670,21 @@ function isTeacherProfileComplete(teacher: ServerTeacher): boolean {
 
 // Forced-setup flag for a student session: a password is required unless
 // the account signs in with Google (authMethod 'google' proves the email
-// and IS the login method); the email must be verified either way. A
-// migration (PIN) login always needs setup.
+// and IS the login method); the email must be verified either way.
+// v1.0.53: the flag is computed from the ACCOUNT state, not the login
+// method. A migration (PIN) login used to return true unconditionally,
+// and the migration authMethod is sticky across session refreshes, so
+// needsSetup stayed true forever even after the email was verified and
+// the password was set. Now a migration session needs setup only while
+// the email is unverified or no password exists yet.
 function studentNeedsSetup(student: EnrolledStudent, authMethod: 'password' | 'google' | 'migration'): boolean {
   if (authMethod === 'google') return false;
-  if (authMethod === 'migration') return true;
-  return student.emailVerified !== true;
+  return student.emailVerified !== true || !student.passwordHash;
 }
 
 function teacherNeedsSetup(teacher: ServerTeacher, authMethod: 'password' | 'google' | 'migration'): boolean {
-  if (authMethod === 'migration') return true;
-  return teacher.emailVerified !== true;
+  if (authMethod === 'google') return false;
+  return teacher.emailVerified !== true || !teacher.passwordHash;
 }
 
 function sanitizeStudent(student: EnrolledStudent) {
@@ -2163,7 +2167,15 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
           section: session.section
         },
         needsSetup: session.needsSetup === true,
-        profileIncomplete: session.profileIncomplete === true
+        profileIncomplete: session.profileIncomplete === true,
+        // v1.0.53: the refresh must carry the verification/password
+        // flags — the ProfileSetupGate's step logic reads them from
+        // the session profile, and the old response never included
+        // them, so a verified email never advanced the gate past
+        // step 1 (the badge showed Verified from local state while
+        // the step still waited on the stale session flag).
+        emailVerified: persistedStudent!.emailVerified === true,
+        hasPassword: Boolean(persistedStudent!.passwordHash)
       });
 
     // AU1 — refresh path: a valid existing token for THIS account proves
@@ -3169,7 +3181,7 @@ app.post('/api/auth/facebook', authRateLimiter, authIpRateLimiter, async (req: R
  * 2C. VERIFY CURRENT AUTHENTICATED SESSION (`GET /api/auth/me`)
  * Used by frontend to confirm server-trusted role before rendering protected screens.
  */
-app.get('/api/auth/me', (req: Request, res: Response) => {
+app.get('/api/auth/me', async (req: Request, res: Response) => {
   const session = getAuthenticatedSession(req);
   if (!session) {
     return res.status(401).json({
@@ -3177,6 +3189,50 @@ app.get('/api/auth/me', (req: Request, res: Response) => {
       authenticated: false,
       error: 'No active server session found.'
     });
+  }
+
+  // v1.0.53: the setup gate reads its flags from here for teachers
+  // (teachers have no /api/auth/session refresh — that endpoint only
+  // mints student sessions, and rejects the teacher role outright).
+  // The flags come from the LIVE record, not the values frozen at
+  // login time, so a verification or password set in this session is
+  // reflected at once. When the record cannot be resolved the flags
+  // are omitted and the client keeps its current values.
+  const authMethod = session.authMethod ?? 'password';
+  let flags: {
+    needsSetup?: boolean;
+    profileIncomplete?: boolean;
+    emailVerified?: boolean;
+    hasPassword?: boolean;
+  } = {};
+  if (session.role === 'teacher') {
+    let teacher = serverTeachers.get(session.userId);
+    if (!teacher && isSupabaseConfigured()) {
+      try {
+        const pgTeacher = await getTeacherById(session.userId);
+        if (pgTeacher) teacher = pgTeacher as unknown as ServerTeacher;
+      } catch {
+        // Keep the in-memory record only — flags stay omitted.
+      }
+    }
+    if (teacher) {
+      flags = {
+        needsSetup: teacherNeedsSetup(teacher, authMethod),
+        profileIncomplete: !isTeacherProfileComplete(teacher),
+        emailVerified: teacher.emailVerified === true,
+        hasPassword: Boolean(teacher.passwordHash)
+      };
+    }
+  } else if (session.role === 'student' || session.role === 'class_captain') {
+    const student = academicStore.students.find(s => s.id === session.userId);
+    if (student) {
+      flags = {
+        needsSetup: studentNeedsSetup(student, authMethod),
+        profileIncomplete: !isStudentProfileComplete(student),
+        emailVerified: student.emailVerified === true,
+        hasPassword: Boolean(student.passwordHash)
+      };
+    }
   }
 
   return res.status(200).json({
@@ -3189,7 +3245,8 @@ app.get('/api/auth/me', (req: Request, res: Response) => {
       email: session.email,
       college: session.college,
       department: session.department
-    }
+    },
+    ...flags
   });
 });
 
