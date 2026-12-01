@@ -45,7 +45,7 @@ export const TeacherDashboardScreen: React.FC = () => {
     authToken,
     applications, 
     teacherEndorseApplication, 
-    teacherChangePin,
+    changePassword,
     getVerifiedCaptainsCount,
     setActiveScreen, 
     addAnnouncement,
@@ -110,16 +110,15 @@ export const TeacherDashboardScreen: React.FC = () => {
     app: CaptainApplication;
     action: 'approve' | 'reject';
   } | null>(null);
-  const [teacherPinInput, setTeacherPinInput] = useState('');
   const [actionComment, setActionComment] = useState('');
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
-  // Change PIN modal
-  const [showPinModal, setShowPinModal] = useState(false);
-  const [currentPin, setCurrentPin] = useState('');
-  const [newPin, setNewPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
-  const [pinError, setPinError] = useState('');
+  // Change password modal (v1.0.52: PINs are gone)
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordError, setPasswordError] = useState('');
 
   // Notice modal
   const [showNoticeModal, setShowNoticeModal] = useState(false);
@@ -210,27 +209,22 @@ export const TeacherDashboardScreen: React.FC = () => {
     s.regNumber.includes(searchRosterQuery)
   );
 
+  // v1.0.52: captain endorsement is session-based — the teacher's
+  // signed-in session proves who they are, no PIN any more.
   const handleConfirmAction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actionApp) return;
-    if (!teacherPinInput.trim()) {
-      showToast(t('teacher.pinRequiredToast'));
-      return;
-    }
 
     setIsSubmittingAction(true);
     try {
       const result = await teacherEndorseApplication(
         actionApp.app.id,
-        teacherPinInput.trim(),
         actionComment.trim() || undefined,
-        actionApp.action,
-        userProfile.id
+        actionApp.action
       );
 
       if (result.success) {
         setActionApp(null);
-        setTeacherPinInput('');
         setActionComment('');
       } else {
         showToast(result.message);
@@ -240,30 +234,33 @@ export const TeacherDashboardScreen: React.FC = () => {
     }
   };
 
-  const handleChangePinSubmit = async (e: React.FormEvent) => {
+  // v1.0.52: PINs are gone — teachers change their account password
+  // here. The server evicts every session on success, so the context
+  // signs the teacher out right after (see changePassword).
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setPinError('');
-    if (!currentPin.trim() || !newPin.trim()) {
-      setPinError(t('teacher.pinBothRequired'));
+    setPasswordError('');
+    if (!currentPassword.trim() || !newPassword.trim()) {
+      setPasswordError(t('teacher.passwordBothRequired'));
       return;
     }
-    if (newPin !== confirmPin) {
-      setPinError(t('teacher.pinMismatch'));
+    if (newPassword.length < 8) {
+      setPasswordError(t('welcome.errPasswordShort'));
       return;
     }
-    if (!/^\d{4,6}$/.test(newPin.trim())) {
-      setPinError(t('teacher.pinDigits'));
+    if (newPassword !== confirmPassword) {
+      setPasswordError(t('teacher.passwordMismatch'));
       return;
     }
 
-    const res = await teacherChangePin(currentPin.trim(), newPin.trim());
+    const res = await changePassword(currentPassword.trim(), newPassword.trim(), confirmPassword.trim());
     if (res.success) {
-      setShowPinModal(false);
-      setCurrentPin('');
-      setNewPin('');
-      setConfirmPin('');
+      setShowPasswordModal(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
     } else {
-      setPinError(res.message);
+      setPasswordError(res.message);
     }
   };
 
@@ -337,7 +334,7 @@ export const TeacherDashboardScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Quick Security, Profile Setup & PIN Management */}
+          {/* Quick Security, Profile Setup & Password Management */}
           <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 border-t sm:border-t-0 border-blue-800/60 pt-2 sm:pt-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <button
@@ -348,11 +345,11 @@ export const TeacherDashboardScreen: React.FC = () => {
                 <span>{t('teacher.profileSetup')}</span>
               </button>
               <button
-                onClick={() => setShowPinModal(true)}
+                onClick={() => setShowPasswordModal(true)}
                 className="text-[11px] font-semibold bg-surface/10 hover:bg-surface/20 text-white px-2.5 py-1.5 rounded-xl border border-white/20 transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <Key aria-hidden="true" className="w-3.5 h-3.5 text-amber-300" />
-                <span>{t('teacher.pinSettings')}</span>
+                <span>{t('teacher.passwordSettings')}</span>
               </button>
             </div>
             <button
@@ -761,7 +758,6 @@ export const TeacherDashboardScreen: React.FC = () => {
                         onClick={() => {
                           setActionApp({ app, action: 'reject' });
                           setActionComment('');
-                          setTeacherPinInput('');
                         }}
                         className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200 transition-colors flex items-center gap-1 cursor-pointer"
                       >
@@ -775,14 +771,13 @@ export const TeacherDashboardScreen: React.FC = () => {
                         onClick={() => {
                           setActionApp({ app, action: 'approve' });
                           setActionComment('Approved as official student Class Captain.');
-                          setTeacherPinInput('');
                         }}
                         className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 shadow-xs transition-colors cursor-pointer ${
                           isFacultyVerified
                             ? 'bg-teal-600 hover:bg-teal-700 text-white'
                             : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                         }`}
-                        title={!isFacultyVerified ? t('teacher.requiresVerification') : t('teacher.approveWithPin')}
+                        title={!isFacultyVerified ? t('teacher.requiresVerification') : t('teacher.approveCaptainTitle')}
                       >
                         <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
                         <span>{t('teacher.approveCaptain')}</span>
@@ -1037,7 +1032,7 @@ export const TeacherDashboardScreen: React.FC = () => {
         </Modal>
       )}
 
-      {/* MODAL 2: ENDORSE / REJECT WITH SECURITY PIN */}
+      {/* MODAL 2: ENDORSE / REJECT */}
       {actionApp && (
         <Modal
           onClose={() => setActionApp(null)}
@@ -1091,26 +1086,6 @@ export const TeacherDashboardScreen: React.FC = () => {
                 />
               </div>
 
-              {/* Security PIN requirement */}
-              <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1 flex items-center justify-between">
-                  <span>{t('teacher.pinLabel')}</span>
-                  <span className="text-[10px] text-slate-400 font-mono">PBKDF2 Secured</span>
-                </label>
-                <input
-                  type="password"
-                  required
-                  maxLength={8}
-                  placeholder={t('teacher.pinPlaceholder')}
-                  value={teacherPinInput}
-                  onChange={(e) => setTeacherPinInput(e.target.value)}
-                  className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 tracking-widest font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  {t('teacher.pinHint')}
-                </p>
-              </div>
-
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
@@ -1136,11 +1111,11 @@ export const TeacherDashboardScreen: React.FC = () => {
         </Modal>
       )}
 
-      {/* MODAL 3: FACULTY PIN CHANGE */}
-      {showPinModal && (
+      {/* MODAL 3: FACULTY PASSWORD CHANGE (v1.0.52) */}
+      {showPasswordModal && (
         <Modal
-          onClose={() => setShowPinModal(false)}
-          labelledBy="teacher-pin-title"
+          onClose={() => setShowPasswordModal(false)}
+          labelledBy="teacher-password-title"
           panelClassName="bg-surface rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
           overlayClassName="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           showCloseButton={false}
@@ -1151,59 +1126,57 @@ export const TeacherDashboardScreen: React.FC = () => {
                   <Key aria-hidden="true" className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 id="teacher-pin-title" className="text-sm font-bold text-text-primary">{t('teacher.pinModalTitle')}</h3>
-                  <p className="text-[11px] text-slate-500">{t('teacher.pinModalSubtitle')}</p>
+                  <h3 id="teacher-password-title" className="text-sm font-bold text-text-primary">{t('teacher.passwordModalTitle')}</h3>
+                  <p className="text-[11px] text-slate-500">{t('teacher.passwordModalSubtitle')}</p>
                 </div>
               </div>
               <button
-                onClick={() => setShowPinModal(false)}
+                onClick={() => setShowPasswordModal(false)}
                 className="text-slate-400 hover:text-slate-600 text-lg font-bold p-1 cursor-pointer"
                aria-label="Close">
                 ✕
               </button>
             </div>
 
-            {pinError && (
+            {passwordError && (
               <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-                {pinError}
+                {passwordError}
               </div>
             )}
 
-            <form onSubmit={handleChangePinSubmit} className="space-y-3">
+            <form onSubmit={handleChangePasswordSubmit} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.currentPin')}</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.currentPassword')}</label>
                 <input
                   type="password"
                   required
-                  placeholder={t('teacher.currentPinPlaceholder')}
-                  value={currentPin}
-                  onChange={(e) => setCurrentPin(e.target.value)}
+                  placeholder={t('teacher.currentPasswordPlaceholder')}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.newPin')}</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.newPassword')}</label>
                 <input
                   type="password"
                   required
-                  maxLength={6}
-                  inputMode="numeric"
-                  placeholder={t('teacher.newPinPlaceholder')}
-                  value={newPin}
-                  onChange={(e) => setNewPin(e.target.value)}
+                  placeholder={t('teacher.newPasswordPlaceholder')}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.confirmPin')}</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">{t('teacher.confirmPassword')}</label>
                 <input
                   type="password"
                   required
-                  placeholder={t('teacher.confirmPinPlaceholder')}
-                  value={confirmPin}
-                  onChange={(e) => setConfirmPin(e.target.value)}
+                  placeholder={t('teacher.confirmPasswordPlaceholder')}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                 />
               </div>
@@ -1211,7 +1184,7 @@ export const TeacherDashboardScreen: React.FC = () => {
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowPinModal(false)}
+                  onClick={() => setShowPasswordModal(false)}
                   className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
                   {t('teacher.cancel')}
@@ -1220,7 +1193,7 @@ export const TeacherDashboardScreen: React.FC = () => {
                   type="submit"
                   className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
                 >
-                  {t('teacher.updatePin')}
+                  {t('teacher.updatePassword')}
                 </button>
               </div>
             </form>

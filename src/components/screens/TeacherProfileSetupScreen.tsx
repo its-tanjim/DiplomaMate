@@ -557,8 +557,11 @@ export const TeacherProfileSetupScreen: React.FC = () => {
           )}
         </div>
 
-        {/* Action Buttons */}
+        {/* Action Buttons — v1.0.52: the Skip button is hidden while
+            the Profile Edit gate is on (profileIncomplete): a gated
+            teacher must complete the profile before the app unlocks. */}
         <div className="flex gap-3 pt-2">
+          {currentTeacherProfile?.profileIncomplete !== true && (
           <button
             type="button"
             onClick={() => setActiveScreen('home')}
@@ -566,6 +569,7 @@ export const TeacherProfileSetupScreen: React.FC = () => {
           >
             {t('teacherSetup.skip')}
           </button>
+          )}
           <button
             type="submit"
             disabled={isSaving}

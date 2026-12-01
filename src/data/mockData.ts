@@ -187,9 +187,17 @@ export interface EnrolledStudent {
   isRegisteredAccount?: boolean;
   // Student login PIN (PBKDF2-SHA256, 100,000 iterations = v2).
   // Never sent to the client — see sanitizeStudent() in server.ts.
+  // v1.0.52: the PIN is migration-only. New accounts never get one;
+  // once an account sets a password, the PIN hash is deleted.
   pinHash?: string;
   pinSalt?: string;
   pinHashVersion?: number;
+  // v1.0.52 — account password (PBKDF2-SHA256, 600,000 iterations =
+  // v2, same strength class as the admin password). Email + password
+  // is the login for students and teachers. Never sent to the client.
+  passwordHash?: string;
+  passwordSalt?: string;
+  passwordHashVersion?: number;
   // Enrolled semester subjects, chosen in Profile → Edit Profile.
   // Persisted on the server (PATCH /api/me/profile); the client merges
   // them in applyStudentSession so a fresh login never wipes a selection.

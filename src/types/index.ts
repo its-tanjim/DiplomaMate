@@ -56,7 +56,13 @@ export interface TeacherProfile {
   accountType: 'teacher';
   verificationStatus: TeacherVerificationStatus;
   createdAt: string;
-  hasPin: boolean;
+  // v1.0.52: PINs are gone. hasPassword tells the UI whether the
+  // account signs in with a password (false = migration account that
+  // still needs the forced setup). needsSetup / profileIncomplete drive
+  // the setup gate (App.tsx).
+  hasPassword?: boolean;
+  needsSetup?: boolean;
+  profileIncomplete?: boolean;
   pinLockoutUntil?: string | null;
   failedPinAttempts?: number;
   adminNotes?: string;
@@ -98,7 +104,13 @@ export interface StudentProfile {
   // profile setup; used by the dashboard/attendance section pickers).
   sectionsTaught?: Section[];
   teacherVerificationStatus?: TeacherVerificationStatus;
-  hasPin?: boolean;
+  // v1.0.52: PINs are gone. hasPassword tells the UI whether the
+  // account signs in with a password (false = migration account that
+  // still needs the forced setup). needsSetup / profileIncomplete drive
+  // the setup gate (App.tsx).
+  hasPassword?: boolean;
+  needsSetup?: boolean;
+  profileIncomplete?: boolean;
   // v1.0.49 — identity-edit budget: registration number, board roll,
   // section and shift share 3 edits in total; the server counts and
   // locks at 3. Existing users start at 0 (undefined = 0).

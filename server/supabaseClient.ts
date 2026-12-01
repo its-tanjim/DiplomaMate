@@ -390,6 +390,12 @@ export interface StudentRow {
   pin_salt: string | null;
   // Added by supabase-schema-phase4.sql; null until that ALTER is run.
   pin_hash_version: number | null;
+  // Added by supabase-password-v1.0.52.sql; null until that ALTER is
+  // run. PBKDF2-SHA256 600,000-iteration account password (v1.0.52
+  // login) — the PIN replacement.
+  password_hash: string | null;
+  password_salt: string | null;
+  password_hash_version: number | null;
   // Added by supabase-consent-columns-phase5.sql (D7); null until that ALTER is run.
   consent_accepted: boolean | null;
   consent_version: string | null;
@@ -442,6 +448,12 @@ export interface TeacherRow {
   pin_hash: string | null;
   // Added by supabase-schema-phase4.sql; null until that ALTER is run.
   pin_hash_version: number | null;
+  // Added by supabase-password-v1.0.52.sql; null until that ALTER is
+  // run. PBKDF2-SHA256 600,000-iteration account password (v1.0.52
+  // login) — the PIN replacement.
+  password_hash: string | null;
+  password_salt: string | null;
+  password_hash_version: number | null;
   // Added by supabase-consent-columns-phase5.sql (D7); null until that ALTER is run.
   consent_accepted: boolean | null;
   consent_version: string | null;
@@ -477,6 +489,11 @@ export interface TeacherAccount {
   pinHash: string;
   pinSalt: string;
   pinHashVersion?: number;
+  // v1.0.52 account password (PBKDF2-SHA256 600k); undefined until
+  // supabase-password-v1.0.52.sql runs.
+  passwordHash?: string;
+  passwordSalt?: string;
+  passwordHashVersion?: number;
   // Consent (D7): added by supabase-consent-columns-phase5.sql; undefined until that ALTER runs.
   consentAccepted?: boolean;
   consentVersion?: string;
@@ -675,6 +692,13 @@ export function toStudent(row: StudentRow): EnrolledStudent {
     // v2 iteration count for students, so a missing value changes
     // nothing for students.
     pinHashVersion: row.pin_hash_version ?? undefined,
+    // password_hash / password_salt / password_hash_version are added
+    // by supabase-password-v1.0.52.sql. Until that ALTER runs they are
+    // undefined (= no password set); the JSON store stays the record
+    // of the password until then.
+    passwordHash: row.password_hash ?? undefined,
+    passwordSalt: row.password_salt ?? undefined,
+    passwordHashVersion: row.password_hash_version ?? undefined,
     // enrolled_subjects is added by supabase-enrolled-subjects.sql.
     // Until that ALTER runs the column is absent and this is undefined,
     // which applyStudentSession treats as "no server value" and keeps
@@ -769,6 +793,13 @@ export function toTeacher(row: TeacherRow): TeacherAccount {
     // is undefined, which verifyTeacherPin() treats as legacy
     // PBKDF2-1000 (v1) — correct for the migrated hashes.
     pinHashVersion: row.pin_hash_version ?? undefined,
+    // password_hash / password_salt / password_hash_version are added
+    // by supabase-password-v1.0.52.sql. Until that ALTER runs they are
+    // undefined (= no password set); the JSON store stays the record
+    // of the password until then.
+    passwordHash: row.password_hash ?? undefined,
+    passwordSalt: row.password_salt ?? undefined,
+    passwordHashVersion: row.password_hash_version ?? undefined,
     failedPinAttempts: row.failed_pin_attempts ?? 0,
     lockoutUntil: row.lockout_until ? Date.parse(row.lockout_until) : null,
     createdAt: row.created_at ?? '',
@@ -1329,6 +1360,28 @@ export async function updateStudentById(
     currentPatch = patchWithoutEmailVerified;
     ({ data, error } = await runUpdate(currentPatch));
   }
+  if (
+    error &&
+    ('password_hash' in currentPatch ||
+      'password_salt' in currentPatch ||
+      'password_hash_version' in currentPatch) &&
+    (isMissingColumnError(error, 'password_hash') ||
+      isMissingColumnError(error, 'password_salt') ||
+      isMissingColumnError(error, 'password_hash_version'))
+  ) {
+    // The supabase-password-v1.0.52.sql ALTERs have not been run yet:
+    // retry without the password columns so the rest of the patch still
+    // applies; the password then stays JSON-store only until the ALTERs
+    // run (login still works from the JSON store).
+    const {
+      password_hash: _droppedPasswordHash,
+      password_salt: _droppedPasswordSalt,
+      password_hash_version: _droppedPasswordVersion,
+      ...patchWithoutPassword
+    } = currentPatch;
+    currentPatch = patchWithoutPassword;
+    ({ data, error } = await runUpdate(currentPatch));
+  }
   throwIfError(error, 'updateStudentById');
   return data ? toStudent(data as StudentRow) : null;
 }
@@ -1374,6 +1427,13 @@ export async function insertStudent(student: EnrolledStudent): Promise<EnrolledS
     pin_hash: student.pinHash ?? null,
     pin_salt: student.pinSalt ?? null,
     pin_hash_version: student.pinHashVersion ?? null,
+    // v1.0.52 account password: new registrations always carry one
+    // (the register handler requires it). Added by
+    // supabase-password-v1.0.52.sql; the retry below drops the columns
+    // when that ALTER has not been run yet.
+    password_hash: student.passwordHash ?? null,
+    password_salt: student.passwordSalt ?? null,
+    password_hash_version: student.passwordHashVersion ?? null,
     // D7: consent rides on the account record (extension fields, same
     // pattern as the profile fields in toStudent()). Absent when the
     // caller did not record consent.
@@ -1421,6 +1481,21 @@ export async function insertStudent(student: EnrolledStudent): Promise<EnrolledS
   if (error && isMissingColumnError(error, 'pin_hash_version')) {
     const { pin_hash_version: _dropped, ...rowWithoutVersion } = insertRow;
     insertRow = rowWithoutVersion;
+    ({ data, error } = await client.from('students').insert(insertRow).select('*').single());
+  }
+  if (
+    error &&
+    (isMissingColumnError(error, 'password_hash') ||
+      isMissingColumnError(error, 'password_salt') ||
+      isMissingColumnError(error, 'password_hash_version'))
+  ) {
+    const {
+      password_hash: _droppedPasswordHash,
+      password_salt: _droppedPasswordSalt,
+      password_hash_version: _droppedPasswordVersion,
+      ...rowWithoutPassword
+    } = insertRow;
+    insertRow = rowWithoutPassword;
     ({ data, error } = await client.from('students').insert(insertRow).select('*').single());
   }
   if (
@@ -1572,6 +1647,28 @@ export async function updateTeacherById(
   }
   if (
     error &&
+    ('password_hash' in currentPatch ||
+      'password_salt' in currentPatch ||
+      'password_hash_version' in currentPatch) &&
+    (isMissingColumnError(error, 'password_hash') ||
+      isMissingColumnError(error, 'password_salt') ||
+      isMissingColumnError(error, 'password_hash_version'))
+  ) {
+    // The supabase-password-v1.0.52.sql ALTERs have not been run yet:
+    // retry without the password columns so the rest of the patch still
+    // applies; the password then stays JSON-store only until the ALTERs
+    // run (login still works from the JSON store).
+    const {
+      password_hash: _droppedPasswordHash,
+      password_salt: _droppedPasswordSalt,
+      password_hash_version: _droppedPasswordVersion,
+      ...patchWithoutPassword
+    } = currentPatch;
+    currentPatch = patchWithoutPassword;
+    ({ data, error } = await runUpdate(currentPatch));
+  }
+  if (
+    error &&
     ('is_guide_teacher' in currentPatch || 'guide_teacher_cohort' in currentPatch) &&
     (isMissingColumnError(error, 'is_guide_teacher') ||
       isMissingColumnError(error, 'guide_teacher_cohort'))
@@ -1640,9 +1737,16 @@ export interface InsertTeacherInput {
   shift?: string;
   sectionsTaught?: string[];
   verificationStatus?: string;
-  pinHash: string;
-  pinSalt: string;
+  // v1.0.52: optional — a password-having teacher has no PIN hash any
+  // more; new accounts never get one.
+  pinHash?: string;
+  pinSalt?: string;
   pinHashVersion?: number;
+  // v1.0.52 account password (PBKDF2-SHA256 600k); undefined until
+  // supabase-password-v1.0.52.sql runs.
+  passwordHash?: string;
+  passwordSalt?: string;
+  passwordHashVersion?: number;
   consentAccepted?: boolean;
   consentVersion?: string;
   consentAt?: string;
@@ -1671,6 +1775,12 @@ export async function insertTeacher(teacher: InsertTeacherInput): Promise<Teache
     pin_salt: teacher.pinSalt ?? null,
     pin_hash: teacher.pinHash ?? null,
     pin_hash_version: teacher.pinHashVersion ?? null,
+    // v1.0.52 account password: new teacher registrations always carry
+    // one. Added by supabase-password-v1.0.52.sql; the retry below
+    // drops the columns when that ALTER has not been run yet.
+    password_hash: teacher.passwordHash ?? null,
+    password_salt: teacher.passwordSalt ?? null,
+    password_hash_version: teacher.passwordHashVersion ?? null,
     consent_accepted: teacher.consentAccepted ?? null,
     consent_version: teacher.consentVersion ?? null,
     consent_at: teacher.consentAt ?? null,
@@ -1688,6 +1798,21 @@ export async function insertTeacher(teacher: InsertTeacherInput): Promise<Teache
   if (error && isMissingColumnError(error, 'pin_hash_version')) {
     const { pin_hash_version: _dropped, ...rest } = insertRow;
     insertRow = rest;
+    ({ data, error } = await client.from('teacher_accounts').insert(insertRow).select('*').single());
+  }
+  if (
+    error &&
+    (isMissingColumnError(error, 'password_hash') ||
+      isMissingColumnError(error, 'password_salt') ||
+      isMissingColumnError(error, 'password_hash_version'))
+  ) {
+    const {
+      password_hash: _droppedPasswordHash,
+      password_salt: _droppedPasswordSalt,
+      password_hash_version: _droppedPasswordVersion,
+      ...rowWithoutPassword
+    } = insertRow;
+    insertRow = rowWithoutPassword;
     ({ data, error } = await client.from('teacher_accounts').insert(insertRow).select('*').single());
   }
   if (

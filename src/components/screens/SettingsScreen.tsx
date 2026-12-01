@@ -482,8 +482,8 @@ export const SettingsScreen: React.FC = () => {
           <>
             <p className="text-[11px] leading-relaxed text-slate-600">
               {lang === 'bn'
-                ? 'মুছে ফেলা হলে আপনার ব্যক্তিগত ডেটা — নাম, বোর্ড রোল, রেজিস্ট্রেশন নম্বর, ফোন নম্বর, ইমেইল ঠিকানা, PIN হ্যাশ ও প্রোফাইল — পুরোপুরি মুছে ফেলা হয়। শুধু নামবিহীন একাডেমিক রেকর্ড রাখা হয়। মুছে ফেলা স্থায়ী।'
-                : 'When deleted, your personal data — name, board roll, registration number, phone number, email address, PIN hash and profile — is hard-erased. Only anonymised academic records are kept. Deletion is permanent.'}
+                ? 'মুছে ফেলা হলে আপনার ব্যক্তিগত ডেটা — নাম, বোর্ড রোল, রেজিস্ট্রেশন নম্বর, ফোন নম্বর, ইমেইল ঠিকানা, পাসওয়ার্ড হ্যাশ ও প্রোফাইল — পুরোপুরি মুছে ফেলা হয়। শুধু নামবিহীন একাডেমিক রেকর্ড রাখা হয়। মুছে ফেলা স্থায়ী।'
+                : 'When deleted, your personal data — name, board roll, registration number, phone number, email address, password hash and profile — is hard-erased. Only anonymised academic records are kept. Deletion is permanent.'}
             </p>
             {deleteError && (
               <div role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">

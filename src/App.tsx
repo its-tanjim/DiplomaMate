@@ -35,6 +35,7 @@ import { ForceUpdatePrompt } from './components/student/ForceUpdatePrompt';
 import { NotificationsScreen } from './components/student/NotificationsScreen';
 import { SupportScreen } from './components/student/SupportScreen';
 import { getAppConfig, type AppConfig } from './services/appConfigService';
+import { ProfileSetupGate } from './components/ProfileSetupGate';
 import { SplashScreen } from './components/SplashScreen';
 import { useLanguage } from './context/LanguageContext';
 
@@ -80,7 +81,7 @@ class AppErrorBoundary extends React.Component<
 }
 
 const AppContent: React.FC = () => {
-  const { isLoggedIn, activeScreen, setActiveScreen, toastMessage, accountType, isServerVerifiedAdmin, openNotesSection } = useApp();
+  const { isLoggedIn, activeScreen, setActiveScreen, toastMessage, accountType, isServerVerifiedAdmin, openNotesSection, userProfile } = useApp();
   const { t } = useLanguage();
   const [showSplash, setShowSplash] = React.useState(true);
   const [appConfig, setAppConfig] = React.useState<AppConfig | null>(null);
@@ -216,6 +217,25 @@ const AppContent: React.FC = () => {
     return (
       <div className="ios-shell min-h-screen bg-app-bg">
         <WelcomeScreen />
+        {toastMessage && (
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-text-primary text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-bottom-2 duration-150">
+            <CheckCircle2 className="w-4 h-4 text-teal-400" />
+            <span>{toastMessage}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // v1.0.52 — mandatory Profile Edit gate: until the account has a
+  // verified email, a password, and a complete profile, the rest of
+  // the app stays locked behind the gate. The server enforces the
+  // same gate (SETUP_SAFE_ROUTES); this is the client half. Admin
+  // sessions are exempt (their profile carries no such flags).
+  if (isLoggedIn && accountType !== 'system_admin' && (userProfile.needsSetup === true || userProfile.profileIncomplete === true)) {
+    return (
+      <div className="ios-shell min-h-screen bg-app-bg">
+        <ProfileSetupGate />
         {toastMessage && (
           <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-text-primary text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-bottom-2 duration-150">
             <CheckCircle2 className="w-4 h-4 text-teal-400" />

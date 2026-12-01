@@ -12,41 +12,18 @@ import {
   isFacebookSignInEnabled,
   isNativePlatform
 } from '../../services/socialAuth';
-import { 
-  POLYTECHNIC_COLLEGES,
-  DEPARTMENTS,
-  SESSIONS
-} from '../../data/mockData';
-import { 
-  AccountType, 
-  Shift, 
-  Section, 
-  SemesterNumber, 
-  StudentProfile,
-  CatalogRegulation,
-  AcademicCommunity
+import {
+  AccountType,
+  StudentProfile
 } from '../../types';
-import { SearchableCollegeSelect } from '../common/SearchableCollegeSelect';
-import { SearchableDepartmentSelect } from '../common/SearchableDepartmentSelect';
-import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
 import { EmailVerificationSection } from '../EmailVerificationSection';
-import { sectionsForShift, coerceSectionToShift } from '../../utils/cohort';
 
 import { 
   GraduationCap, 
   ShieldCheck, 
   UserCheck, 
-  UserPlus, 
-  Key, 
-  Phone, 
-  Mail, 
-  BookOpen, 
-  Calendar, 
-  CheckCircle2, 
   AlertTriangle, 
-  Building,
   ArrowRight,
-  Users,
   Smartphone,
   Facebook
 } from 'lucide-react';
@@ -129,13 +106,17 @@ const ConsentCheckbox: React.FC<{ checked: boolean; onChange: (v: boolean) => vo
 
 export const WelcomeScreen: React.FC = () => {
   const {
-    login,
     authenticateStudent,
+    authenticateStudentMigration,
+    applyStudentSession,
     verifySmsCode,
     resendSmsCode,
     socialLogin,
     teacherLogin,
+    teacherLoginMigration,
     teacherRegister,
+    requestPasswordReset,
+    resetPassword,
     setActiveScreen,
     showToast
   } = useApp();
@@ -143,13 +124,27 @@ export const WelcomeScreen: React.FC = () => {
   const [tab, setTab] = useState<'signin' | 'signup'>('signin');
   const [selectedRole, setSelectedRole] = useState<AccountType>('student');
 
-  // Sign In Form State
+  // Sign In Form State — v1.0.52: email + password. The migration
+  // toggle shows the old Board Roll + PIN (students) / phone + PIN
+  // (teachers) fields for accounts created before v1.0.52.
+  const [signInEmail, setSignInEmail] = useState('');
+  const [signInPassword, setSignInPassword] = useState('');
+  const [migrationMode, setMigrationMode] = useState(false);
   const [signInRoll, setSignInRoll] = useState('');
   const [signInPin, setSignInPin] = useState('');
   const [teacherPhoneOrEmail, setTeacherPhoneOrEmail] = useState('');
   const [teacherPin, setTeacherPin] = useState('');
+  const [teacherPassword, setTeacherPassword] = useState('');
   const [signInError, setSignInError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Forgot password flow (email → reset code → new password).
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotCode, setForgotCode] = useState('');
+  const [forgotCodeSent, setForgotCodeSent] = useState(false);
+  const [forgotPassword, setForgotPassword] = useState('');
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
 
   // SMS code verification step (when SMS_VERIFICATION_ENABLED on the server)
   const [smsChallenge, setSmsChallenge] = useState<{ id: string; maskedPhone?: string; name?: string } | null>(null);
@@ -168,23 +163,14 @@ export const WelcomeScreen: React.FC = () => {
   const googleButtonRef = useRef<HTMLDivElement>(null);
   const [socialLoading, setSocialLoading] = useState(false);
 
-  // Student / Captain Sign Up Form State
-  const [signUpData, setSignUpData] = useState<Partial<StudentProfile>>({
-    name: '',
-    email: '',
-    college: POLYTECHNIC_COLLEGES[0],
-    department: DEPARTMENTS[0],
-    boardRoll: '',
-    regNumber: '',
-    semester: 6,
-    section: 'A1',
-    shift: 'Morning',
-    session: '2022-2023',
-    accountType: 'student',
-    phone: ''
-  });
-  const [signUpPin, setSignUpPin] = useState('');
-  const [signUpConfirmPin, setSignUpConfirmPin] = useState('');
+  // Student Sign Up Form State — v1.0.52: name + Gmail + password
+  // only. The academic fields (roll, reg, college, department,
+  // semester, shift, section) are filled in the Profile Edit gate
+  // after entry, not at signup.
+  const [signUpName, setSignUpName] = useState('');
+  const [signUpEmail, setSignUpEmail] = useState('');
+  const [signUpPassword, setSignUpPassword] = useState('');
+  const [signUpConfirmPassword, setSignUpConfirmPassword] = useState('');
   // v1.0.50 — email verification is mandatory at signup: the account
   // is created only after the email is proved with a Resend code.
   const [signupEmailVerified, setSignupEmailVerified] = useState(false);
@@ -192,36 +178,19 @@ export const WelcomeScreen: React.FC = () => {
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [teacherConsentAccepted, setTeacherConsentAccepted] = useState(false);
 
-  // Teacher Sign Up Form State
+  // Teacher Sign Up Form State — v1.0.52: name + Gmail + password
+  // only (same as students). The profile fields are filled in the
+  // Profile Edit gate in the signup session.
   const [teacherName, setTeacherName] = useState('');
   const [teacherEmail, setTeacherEmail] = useState('');
-  const [teacherPhone, setTeacherPhone] = useState('');
-  const [teacherCollege, setTeacherCollege] = useState(POLYTECHNIC_COLLEGES[0]);
-  const [teacherDepartment, setTeacherDepartment] = useState(DEPARTMENTS[0]);
-  const [teacherDesignation, setTeacherDesignation] = useState('Senior Instructor & Guide Teacher');
-  const [teacherShift, setTeacherShift] = useState<Shift | 'Both'>('Morning');
-  const [teacherSemesters, setTeacherSemesters] = useState<SemesterNumber[]>([5, 6]);
-  const [teacherRegulation, setTeacherRegulation] = useState<CatalogRegulation>('2022');
-  const [teacherSubjectsList, setTeacherSubjectsList] = useState<string[]>(['66662 — Microprocessor & Interfacing']);
-  const [teacherNewPin, setTeacherNewPin] = useState('');
-  const [teacherConfirmPin, setTeacherConfirmPin] = useState('');
+  const [teacherSignUpPassword, setTeacherSignUpPassword] = useState('');
+  const [teacherSignUpConfirmPassword, setTeacherSignUpConfirmPassword] = useState('');
+  const [teacherEmailVerified, setTeacherEmailVerified] = useState(false);
 
-  // New Student Onboarding State
-  const [onboardingProfile, setOnboardingProfile] = useState<StudentProfile | null>(null);
-  const [recommendedCommunities, setRecommendedCommunities] = useState<AcademicCommunity[]>([]);
-  const [loadingRecommendations, setLoadingRecommendations] = useState(false);
-  const [joinedCommunityIds, setJoinedCommunityIds] = useState<string[]>([]);
-
-  const designationOptions = [
-    'Chief Instructor & Head of Dept',
-    'Senior Instructor & Guide Teacher',
-    'Senior Instructor',
-    'Instructor (Tech)',
-    'Junior Instructor',
-    'Workshop Superintendent',
-    'Guest Lecturer'
-  ];
-
+  // v1.0.52: sign-in is email + password. migrationMode is the
+  // one-time path for accounts created before v1.0.52 (Board Roll +
+  // PIN for students, phone/email + PIN for teachers) — it lands in
+  // the forced-setup gate, where the account sets a password.
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setSignInError('');
@@ -229,29 +198,66 @@ export const WelcomeScreen: React.FC = () => {
 
     try {
       if (selectedRole === 'teacher') {
-        if (!teacherPhoneOrEmail.trim() || !teacherPin.trim()) {
+        if (migrationMode) {
+          if (!teacherPhoneOrEmail.trim() || !teacherPin.trim()) {
+            setSignInError(t('welcome.errMigrationRollPin'));
+            return;
+          }
+          const res = await teacherLoginMigration(teacherPhoneOrEmail.trim(), teacherPin.trim(), turnstileProof);
+          resetTurnstile();
+          if (!res.success) {
+            setSignInError(res.message);
+          }
+          return;
+        }
+        if (!teacherEmail.trim() || !teacherPassword) {
           setSignInError(t('welcome.errTeacherCredentials'));
           return;
         }
-
-        const res = await teacherLogin(teacherPhoneOrEmail.trim(), teacherPin.trim(), turnstileProof);
+        const res = await teacherLogin(teacherEmail.trim().toLowerCase(), teacherPassword, turnstileProof);
         resetTurnstile();
         if (!res.success) {
           setSignInError(res.message);
         }
       } else {
-        const cleanRoll = normalizeDigits(signInRoll);
-        const cleanPin = normalizeDigits(signInPin);
-        if (!cleanRoll || !cleanPin) {
-          setSignInError(t('welcome.errRollPin'));
+        if (migrationMode) {
+          const cleanRoll = normalizeDigits(signInRoll);
+          const cleanPin = normalizeDigits(signInPin);
+          if (!cleanRoll || !cleanPin) {
+            setSignInError(t('welcome.errMigrationRollPin'));
+            return;
+          }
+          if (!/^\d{4,8}$/.test(cleanRoll)) {
+            setSignInError(t('welcome.errRollInvalid'));
+            return;
+          }
+          if (!/^\d{4,6}$/.test(cleanPin)) {
+            setSignInError(t('welcome.errPinInvalid'));
+            return;
+          }
+          const result = await authenticateStudentMigration(cleanRoll, cleanPin, selectedRole === 'class_captain' ? 'class_captain' : 'student', turnstileProof);
+          resetTurnstile();
+          if (result.requiresSmsVerification && result.smsChallengeId) {
+            setSmsChallenge({
+              id: result.smsChallengeId,
+              maskedPhone: result.maskedPhone,
+              name: result.name
+            });
+            setSmsCode('');
+            return;
+          }
+          if (!result.success) {
+            setSignInError(result.message);
+          }
           return;
         }
-        if (!/^\d{4,8}$/.test(cleanRoll)) {
-          setSignInError(t('welcome.errRollInvalid'));
+        const cleanEmail = signInEmail.trim().toLowerCase();
+        if (!cleanEmail || !signInPassword) {
+          setSignInError(t('welcome.errEmailPassword'));
           return;
         }
-        if (!/^\d{4,6}$/.test(cleanPin)) {
-          setSignInError(t('welcome.errPinInvalid'));
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          setSignInError(t('welcome.errEmailRequired'));
           return;
         }
         if (selectedRole !== 'student' && selectedRole !== 'class_captain') {
@@ -259,7 +265,7 @@ export const WelcomeScreen: React.FC = () => {
           return;
         }
 
-        const result = await authenticateStudent(cleanRoll, cleanPin, selectedRole, turnstileProof);
+        const result = await authenticateStudent(cleanEmail, signInPassword, selectedRole, turnstileProof);
         resetTurnstile();
         if (result.requiresSmsVerification && result.smsChallengeId) {
           setSmsChallenge({
@@ -274,6 +280,65 @@ export const WelcomeScreen: React.FC = () => {
           setSignInError(result.message);
         }
       }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Forgot password: step 1 sends the reset code, step 2 resets.
+  const handleForgotSendCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = forgotEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSignInError(t('welcome.errEmailRequired'));
+      return;
+    }
+    setSignInError('');
+    setIsSubmitting(true);
+    try {
+      const res = await requestPasswordReset(cleanEmail);
+      if (!res.success) {
+        setSignInError(res.message);
+        return;
+      }
+      setForgotCodeSent(true);
+      showToast(t('welcome.resetCodeSent'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleForgotReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = forgotEmail.trim().toLowerCase();
+    const code = normalizeDigits(forgotCode);
+    if (!/^\d{6}$/.test(code)) {
+      setSignInError(t('welcome.errSmsCode'));
+      return;
+    }
+    if (forgotPassword.length < 8) {
+      setSignInError(t('welcome.errPasswordShort'));
+      return;
+    }
+    if (forgotPassword !== forgotConfirmPassword) {
+      setSignInError(t('welcome.errPasswordMismatch'));
+      return;
+    }
+    setSignInError('');
+    setIsSubmitting(true);
+    try {
+      const res = await resetPassword(cleanEmail, code, forgotPassword, forgotConfirmPassword);
+      if (!res.success) {
+        setSignInError(res.message);
+        return;
+      }
+      showToast(res.message);
+      setForgotMode(false);
+      setForgotCodeSent(false);
+      setForgotCode('');
+      setForgotPassword('');
+      setForgotConfirmPassword('');
+      setSignInEmail(cleanEmail);
     } finally {
       setIsSubmitting(false);
     }
@@ -382,6 +447,14 @@ export const WelcomeScreen: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, selectedRole]);
 
+  // v1.0.52 — SIMPLE SIGNUP: name + Gmail + password + confirm
+  // password, with mandatory Gmail verification first. No roll, reg,
+  // college, department, semester, shift, section, or PIN — the
+  // academic fields are filled in the Profile Edit gate after entry
+  // (the server mints a session at signup, so the gate opens at once).
+  // Captain accounts are no longer created at signup — a student
+  // applies for captain from inside the app after completing their
+  // profile.
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setSignInError('');
@@ -389,23 +462,25 @@ export const WelcomeScreen: React.FC = () => {
 
     try {
       if (selectedRole === 'teacher') {
-        if (!teacherName.trim() || !teacherPhone.trim() || !teacherNewPin.trim()) {
+        if (!teacherName.trim()) {
           setSignInError(t('welcome.errTeacherFields'));
           return;
         }
-
-        if (teacherNewPin !== teacherConfirmPin) {
-          setSignInError(t('welcome.errPinMismatch'));
+        const cleanEmail = teacherEmail.trim().toLowerCase();
+        if (!cleanEmail || /^\s*$/.test(cleanEmail) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          setSignInError(t('welcome.errEmailRequired'));
           return;
         }
-
-        if (!/^\d{4,6}$/.test(normalizeDigits(teacherNewPin))) {
-          setSignInError(t('welcome.errPinInvalid'));
+        if (!teacherEmailVerified) {
+          setSignInError(t('welcome.errEmailNotVerified'));
           return;
         }
-
-        if (teacherSemesters.length === 0) {
-          setSignInError(t('welcome.errNoSemester'));
+        if (teacherSignUpPassword.length < 8) {
+          setSignInError(t('welcome.errPasswordShort'));
+          return;
+        }
+        if (teacherSignUpPassword !== teacherSignUpConfirmPassword) {
+          setSignInError(t('welcome.errPasswordMismatch'));
           return;
         }
 
@@ -416,22 +491,11 @@ export const WelcomeScreen: React.FC = () => {
           return;
         }
 
-        const subjectsArray = teacherSubjectsList
-          .map(s => s.trim())
-          .filter(Boolean);
-
         const res = await teacherRegister({
           name: teacherName.trim(),
-          email: teacherEmail.trim(),
-          phone: teacherPhone.trim(),
-          college: teacherCollege,
-          department: teacherDepartment,
-          regulation: teacherRegulation,
-          designation: teacherDesignation,
-          teachingSubjects: subjectsArray.length > 0 ? subjectsArray : ['Department Core Subject'],
-          semestersTaught: teacherSemesters,
-          shift: teacherShift,
-          pin: normalizeDigits(teacherNewPin),
+          email: cleanEmail,
+          password: teacherSignUpPassword,
+          confirmPassword: teacherSignUpConfirmPassword,
           consentAccepted: true,
           consentVersion: CONSENT_VERSION
         }, turnstileProof);
@@ -439,33 +503,17 @@ export const WelcomeScreen: React.FC = () => {
 
         if (!res.success) {
           setSignInError(res.message);
-        } else {
-          setTab('signin');
-          setTeacherPhoneOrEmail(teacherPhone.trim());
-          setTeacherPin('');
-          showToast(t('welcome.teacherRegisteredToast'));
         }
+        // On success the session is already applied (teacherRegister
+        // lands in the Profile Edit gate) — nothing more to do here.
       } else {
-        const cleanRoll = normalizeDigits(signUpData.boardRoll || '');
-        const cleanReg = normalizeDigits(signUpData.regNumber || '');
-        // v1.0.49: the registration number is optional at signup — it
-        // can be added later from Profile Edit. Only name + roll are
-        // required here; a supplied reg must still be 6–12 digits.
-        if (!signUpData.name?.trim() || !cleanRoll) {
+        if (!signUpName.trim()) {
           setSignInError(t('welcome.errStudentFields'));
-          return;
-        }
-        if (cleanReg && !/^\d{6,12}$/.test(cleanReg)) {
-          setSignInError(t('profile.invalidRegNumber'));
-          return;
-        }
-        if (!/^\d{4,8}$/.test(cleanRoll)) {
-          setSignInError(t('welcome.errRollInvalid'));
           return;
         }
         // v1.0.50: email is mandatory and must be verified with a code
         // before the account is created — the server re-checks this.
-        const cleanEmail = (signUpData.email || '').trim().toLowerCase();
+        const cleanEmail = signUpEmail.trim().toLowerCase();
         if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
           setSignInError(t('welcome.errEmailRequired'));
           return;
@@ -474,13 +522,12 @@ export const WelcomeScreen: React.FC = () => {
           setSignInError(t('welcome.errEmailNotVerified'));
           return;
         }
-        const cleanPin = normalizeDigits(signUpPin);
-        if (!/^\d{4,6}$/.test(cleanPin)) {
-          setSignInError(t('welcome.errChoosePin'));
+        if (signUpPassword.length < 8) {
+          setSignInError(t('welcome.errPasswordShort'));
           return;
         }
-        if (cleanPin !== normalizeDigits(signUpConfirmPin)) {
-          setSignInError(t('welcome.errPinMismatch'));
+        if (signUpPassword !== signUpConfirmPassword) {
+          setSignInError(t('welcome.errPasswordMismatch'));
           return;
         }
 
@@ -491,33 +538,15 @@ export const WelcomeScreen: React.FC = () => {
           return;
         }
 
-        let newProfile: StudentProfile = {
-          id: `std_${Date.now()}`,
-          name: signUpData.name.trim(),
-          email: cleanEmail,
-          emailVerified: true,
-          college: signUpData.college || POLYTECHNIC_COLLEGES[0],
-          department: signUpData.department || DEPARTMENTS[0],
-          boardRoll: cleanRoll,
-          regNumber: cleanReg,
-          semester: (signUpData.semester || 1) as SemesterNumber,
-          section: (signUpData.section || 'A1') as Section,
-          shift: (signUpData.shift || 'Morning') as Shift,
-          session: signUpData.session || '2023-2024',
-          accountType: selectedRole === 'class_captain' ? 'class_captain' : 'student',
-          captainVerificationStatus: selectedRole === 'class_captain' ? 'Pending' : 'NotApplied',
-          isTeacherContactUnlocked: false,
-          // v1.0.50: phone is no longer collected at signup.
-          phone: ''
-        };
-
         try {
           const response = await apiFetch('/api/students/register', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              ...newProfile,
-              pin: cleanPin,
+              name: signUpName.trim(),
+              email: cleanEmail,
+              password: signUpPassword,
+              confirmPassword: signUpConfirmPassword,
               consentAccepted: true,
               consentVersion: CONSENT_VERSION,
               turnstileToken: turnstileToken || undefined,
@@ -530,46 +559,21 @@ export const WelcomeScreen: React.FC = () => {
             setSignInError(data.error || t('welcome.errCreateAccount'));
             return;
           }
-          newProfile = {
-            ...newProfile,
-            id: data.account.id,
-            captainVerificationStatus: data.account.captainVerificationStatus
-          };
           // v1.0.50: the verification was one-time — clear the flag so
           // a later signup with a different email must verify again.
           setSignupEmailVerified(false);
-
-          const savedRaw = localStorage.getItem('diplomamate_registered_students');
-          const savedList: StudentProfile[] = savedRaw ? JSON.parse(savedRaw) : [];
-          const filtered = savedList.filter(s => normalizeDigits(s.boardRoll) !== cleanRoll);
-          filtered.unshift(newProfile);
-          localStorage.setItem('diplomamate_registered_students', JSON.stringify(filtered));
+          // v1.0.52: the server minted a session at signup — apply it
+          // so the Profile Edit gate opens at once.
+          if (data.sessionToken && data.session) {
+            const result = applyStudentSession(data);
+            if (!result.success) {
+              setSignInError(result.message);
+            }
+          }
         } catch (error) {
           console.error('Student registration failed:', error);
           setSignInError(t('welcome.errConnectService'));
           return;
-        }
-
-        // Trigger new student onboarding flow with cohort recommendations
-        setOnboardingProfile(newProfile);
-        setLoadingRecommendations(true);
-        try {
-          const q = new URLSearchParams({
-            college: newProfile.college,
-            department: newProfile.department,
-            semester: String(newProfile.semester),
-            shift: newProfile.shift,
-            section: newProfile.section
-          });
-          const res = await apiFetch(`/api/communities/recommended?${q.toString()}`);
-          const d = await res.json();
-          if (d.success && Array.isArray(d.recommendedCommunities)) {
-            setRecommendedCommunities(d.recommendedCommunities);
-          }
-        } catch {
-          // proceed with fallback
-        } finally {
-          setLoadingRecommendations(false);
         }
       }
     } finally {
@@ -577,160 +581,9 @@ export const WelcomeScreen: React.FC = () => {
     }
   };
 
-  const handleOnboardingJoinCommunity = async (comm: AcademicCommunity) => {
-    if (!onboardingProfile) return;
-    try {
-      const sessionRes = await apiFetch('/api/auth/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: onboardingProfile.id,
-          role: onboardingProfile.accountType,
-          name: onboardingProfile.name,
-          email: onboardingProfile.email,
-          college: onboardingProfile.college,
-          department: onboardingProfile.department,
-          boardRoll: onboardingProfile.boardRoll,
-          regNumber: onboardingProfile.regNumber,
-          semester: onboardingProfile.semester,
-          shift: onboardingProfile.shift,
-          section: onboardingProfile.section,
-          // AU1: no stored token exists yet at onboarding time (the user
-          // has only just registered), so the fresh mint needs the PIN
-          // they just chose — roll + reg number alone no longer suffice.
-          pin: normalizeDigits(signUpPin)
-        })
-      });
-      const sessionData = await sessionRes.json();
-      const token = sessionData.sessionToken;
 
-      const res = await apiFetch(`/api/communities/${comm.id}/join`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      const d = await res.json();
-      if (d.success) {
-        setJoinedCommunityIds(prev => [...prev, comm.id]);
-      }
-    } catch {
-      // ignore
-    }
-  };
 
-  const handleFinishOnboarding = async () => {
-    if (onboardingProfile) {
-      const result = await login(onboardingProfile, normalizeDigits(signUpPin));
-      if (!result.success) {
-        showToast(result.message);
-        return;
-      }
-      if (joinedCommunityIds.length > 0) {
-        setActiveScreen('community');
-      }
-    }
-  };
 
-  const toggleTeacherSemester = (sem: SemesterNumber) => {
-    setTeacherSemesters(prev => 
-      prev.includes(sem) ? prev.filter(s => s !== sem) : [...prev, sem].sort((a, b) => a - b)
-    );
-  };
-
-  if (onboardingProfile) {
-    return (
-      <div className="min-h-screen bg-app-bg flex flex-col justify-center py-8 px-4 sm:px-6 lg:px-8">
-        <div className="sm:mx-auto sm:w-full sm:max-w-lg">
-          <div className="dm-card p-5 sm:p-6 space-y-5">
-            <div className="text-center">
-              <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 mb-2">
-                <Users className="w-6 h-6" />
-              </div>
-              <h2 className="text-xl font-bold text-text-primary">
-                {t('welcome.onboardingWelcome')} {onboardingProfile.name}!
-              </h2>
-              <p className="text-xs text-slate-500 mt-1">
-                {lang === 'bn' ? 'আপনার প্রোফাইল:' : 'Your profile:'}
-              </p>
-              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 text-xs font-semibold text-blue-900 bg-blue-50 border border-blue-200/80 rounded-xl px-3 py-1.5 mt-2">
-                <span>{onboardingProfile.college}</span>
-                <span>·</span>
-                <span>{onboardingProfile.department}</span>
-                <span>·</span>
-                <span>Sem {onboardingProfile.semester} ({onboardingProfile.shift} Shift)</span>
-              </div>
-            </div>
-
-            <div className="border-t border-slate-100 pt-4">
-              <div className="flex items-center justify-between mb-2.5">
-                <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider">
-                  {t('welcome.recommendedCommunities')}
-                </h3>
-                <span className="text-[11px] text-teal-600 font-semibold">{t('home.cohortVerified')}</span>
-              </div>
-
-              {loadingRecommendations ? (
-                <div className="py-8 flex justify-center">
-                  <LiquidFillLoader size={44} label={t('welcome.findingGroups')} />
-                </div>
-              ) : recommendedCommunities.length === 0 ? (
-                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 text-center space-y-1.5">
-                  <p className="text-xs font-bold text-slate-700">{t('welcome.noGroupsYet')}</p>
-                  <p className="text-[11px] text-slate-500 max-w-sm mx-auto leading-relaxed">
-                    {t('welcome.noGroupsBodyPrefix')} {onboardingProfile.semester}{t('welcome.noGroupsBodySuffix')}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {recommendedCommunities.map((comm) => {
-                    const isJoined = joinedCommunityIds.includes(comm.id);
-                    return (
-                      <div
-                        key={comm.id}
-                        className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <h4 className="font-bold text-slate-900 truncate">{comm.name}</h4>
-                          <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                            {comm.member_count} {t('welcome.members')} · {t('welcome.createdBy')} {comm.created_by_name} ({comm.created_by_role === 'teacher' ? t('welcome.facultyRole') : t('welcome.captainShort')})
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleOnboardingJoinCommunity(comm)}
-                          disabled={isJoined}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 ${
-                            isJoined
-                              ? 'bg-teal-100 text-teal-800 cursor-default'
-                              : 'bg-brand-blue hover:bg-blue-700 text-white cursor-pointer shadow-xs'
-                          }`}
-                        >
-                          {isJoined ? t('welcome.joined') : t('welcome.joinGroup')}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={handleFinishOnboarding}
-                className="w-full py-2.5 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>{joinedCommunityIds.length > 0 ? t('welcome.enterCommunityHub') : t('welcome.proceedDashboard')}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-app-bg flex flex-col justify-center py-8 px-4 sm:px-6 lg:px-8">
@@ -762,7 +615,7 @@ export const WelcomeScreen: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => { setTab('signup'); setSignInError(''); }}
+              onClick={() => { setTab('signup'); setSignInError(''); if (selectedRole === 'class_captain') setSelectedRole('student'); }}
               className={`flex-1 min-h-11 py-2 text-sm font-bold rounded-lg transition-all ${
                 tab === 'signup'
                   ? 'bg-surface text-slate-900 shadow-xs'
@@ -778,7 +631,7 @@ export const WelcomeScreen: React.FC = () => {
             <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
               {t('welcome.accountType')}
             </label>
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+            <div className={`grid ${tab === 'signup' ? 'grid-cols-2' : 'grid-cols-3'} gap-1 rounded-xl bg-slate-100 p-1`}>
               <button
                 type="button"
                 onClick={() => { setSelectedRole('student'); setSignInError(''); }}
@@ -792,6 +645,10 @@ export const WelcomeScreen: React.FC = () => {
                 <span>{t('welcome.student')}</span>
               </button>
 
+              {/* v1.0.52: captain is not a signup role any more — a
+                  student applies for captain from inside the app after
+                  completing their profile. */}
+              {tab !== 'signup' && (
               <button
                 type="button"
                 onClick={() => { setSelectedRole('class_captain'); setSignInError(''); }}
@@ -804,6 +661,7 @@ export const WelcomeScreen: React.FC = () => {
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>{t('welcome.captain')}</span>
               </button>
+              )}
 
               <button
                 type="button"
@@ -827,10 +685,107 @@ export const WelcomeScreen: React.FC = () => {
             </div>
           )}
 
-          {/* SIGN IN — Board Roll + PIN, with SMS-code and PIN-setup steps */}
+          {/* SIGN IN — email + password, with SMS-code, forgot-password and migration (old roll+PIN) steps */}
           {tab === 'signin' && (
             <>
-              {smsChallenge ? (
+              {forgotMode ? (
+                <form onSubmit={forgotCodeSent ? handleForgotReset : handleForgotSendCode} className="space-y-3.5">
+                  <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-center space-y-1">
+                    <p className="text-xs font-bold text-slate-800">{t('welcome.forgotPasswordTitle')}</p>
+                    <p className="text-[11px] text-slate-500">{t('welcome.forgotPasswordHint')}</p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-text-primary mb-1">
+                      {t('welcome.signInEmail')}
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder={t('welcome.signInEmailPlaceholder')}
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      disabled={forgotCodeSent}
+                      className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
+                    />
+                  </div>
+                  {forgotCodeSent && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-text-primary mb-1">
+                          {t('welcome.resetCodeLabel')}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={6}
+                          inputMode="numeric"
+                          placeholder={t('welcome.resetCodePlaceholder')}
+                          value={forgotCode}
+                          onChange={(e) => setForgotCode(e.target.value)}
+                          className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 tracking-[0.5em] font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-text-primary mb-1">
+                          {t('welcome.newPasswordLabel')}
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          placeholder={t('welcome.choosePasswordPlaceholder')}
+                          value={forgotPassword}
+                          onChange={(e) => setForgotPassword(e.target.value)}
+                          className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-text-primary mb-1">
+                          {t('welcome.confirmPasswordLabel')}
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          placeholder={t('welcome.reenterPasswordPlaceholder')}
+                          value={forgotConfirmPassword}
+                          onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                          className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    </>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="dm-primary-action w-full py-3 px-4 text-sm font-bold shadow-sm flex items-center justify-center gap-2"
+                  >
+                    {isSubmitting && <LiquidFillLoader size={18} />}
+                    <span>{isSubmitting ? (forgotCodeSent ? t('welcome.resettingPassword') : t('welcome.sendingResetCode')) : forgotCodeSent ? t('welcome.resetPasswordBtn') : t('welcome.sendResetCode')}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => { setForgotMode(false); setForgotCodeSent(false); setForgotCode(''); setSignInError(''); }}
+                      className="font-semibold text-slate-500 hover:text-text-primary cursor-pointer"
+                    >
+                      {t('welcome.backToSignIn')}
+                    </button>
+                    {forgotCodeSent && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await requestPasswordReset(forgotEmail.trim().toLowerCase());
+                          if (res.success) showToast(t('welcome.resetCodeSent'));
+                          else setSignInError(res.message);
+                        }}
+                        className="font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                      >
+                        {t('welcome.resendCode')}
+                      </button>
+                    )}
+                  </div>
+                </form>
+              ) : smsChallenge ? (
                 <form onSubmit={handleSmsVerify} className="space-y-3.5">
                   <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-center space-y-1">
                     <Smartphone className="w-5 h-5 text-blue-600 mx-auto" />
@@ -886,43 +841,88 @@ export const WelcomeScreen: React.FC = () => {
               ) : (
                 <form onSubmit={handleSignIn} className="space-y-3.5">
                   {selectedRole === 'teacher' ? (
+                    migrationMode ? (
+                      <>
+                        <p className="text-[11px] text-slate-500 bg-blue-50/60 border border-blue-100 p-2 rounded-xl">
+                          {t('welcome.migrationTeacherNote')}
+                        </p>
+                        <div>
+                          <label className="block text-xs font-semibold text-text-primary mb-1">
+                            {t('welcome.teacherPhoneEmail')}
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="+880 1819-334455 or teacher@dpi.gov.bd"
+                            value={teacherPhoneOrEmail}
+                            onChange={(e) => setTeacherPhoneOrEmail(e.target.value)}
+                            className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-text-primary mb-1">
+                            {t('welcome.teacherPin')}
+                          </label>
+                          <input
+                            type="password"
+                            required
+                            maxLength={6}
+                            inputMode="numeric"
+                            placeholder={t('welcome.pinPlaceholder')}
+                            value={teacherPin}
+                            onChange={(e) => setTeacherPin(e.target.value)}
+                            className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 tracking-widest font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <label className="block text-xs font-semibold text-text-primary mb-1">
+                            {t('welcome.signInEmail')}
+                          </label>
+                          <input
+                            type="email"
+                            required
+                            placeholder={t('welcome.signInEmailPlaceholder')}
+                            value={teacherEmail}
+                            onChange={(e) => setTeacherEmail(e.target.value)}
+                            className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-text-primary mb-1 flex items-center justify-between">
+                            <span>{t('welcome.password')}</span>
+                            <button
+                              type="button"
+                              onClick={() => { setForgotMode(true); setForgotEmail(teacherEmail); setSignInError(''); }}
+                              className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                            >
+                              {t('welcome.forgotPassword')}
+                            </button>
+                          </label>
+                          <input
+                            type="password"
+                            required
+                            placeholder={t('welcome.passwordPlaceholder')}
+                            value={teacherSignUpPassword}
+                            onChange={(e) => setTeacherPassword(e.target.value)}
+                            className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <p className="text-[11px] text-slate-500 bg-blue-50/60 border border-blue-100 p-2 rounded-xl">
+                          {t('welcome.teacherPinNote')}
+                        </p>
+                      </>
+                    )
+                  ) : migrationMode ? (
                     <>
-                      <div>
-                        <label className="block text-xs font-semibold text-text-primary mb-1">
-                          {t('welcome.teacherPhoneEmail')}
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="+880 1819-334455 or teacher@dpi.gov.bd"
-                          value={teacherPhoneOrEmail}
-                          onChange={(e) => setTeacherPhoneOrEmail(e.target.value)}
-                          className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-text-primary mb-1 flex items-center justify-between">
-                          <span>{t('welcome.teacherPin')}</span>
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          maxLength={6}
-                          inputMode="numeric"
-                          placeholder={t('welcome.pinPlaceholder')}
-                          value={teacherPin}
-                          onChange={(e) => setTeacherPin(e.target.value)}
-                          className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 tracking-widest font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
                       <p className="text-[11px] text-slate-500 bg-blue-50/60 border border-blue-100 p-2 rounded-xl">
-                        {t('welcome.teacherPinNote')}
+                        {t('welcome.migrationNote')}
                       </p>
-                    </>
-                  ) : (
-                    <>
                       <div>
                         <label className="block text-xs font-semibold text-text-primary mb-1">
                           {t('welcome.boardRoll')}
@@ -959,7 +959,58 @@ export const WelcomeScreen: React.FC = () => {
                         </p>
                       )}
                     </>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-text-primary mb-1">
+                          {t('welcome.signInEmail')}
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          placeholder={t('welcome.signInEmailPlaceholder')}
+                          value={signInEmail}
+                          onChange={(e) => setSignInEmail(e.target.value)}
+                          className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-text-primary mb-1 flex items-center justify-between">
+                          <span>{t('welcome.password')}</span>
+                          <button
+                            type="button"
+                            onClick={() => { setForgotMode(true); setForgotEmail(signInEmail); setSignInError(''); }}
+                            className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                          >
+                            {t('welcome.forgotPassword')}
+                          </button>
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          placeholder={t('welcome.passwordPlaceholder')}
+                          value={signInPassword}
+                          onChange={(e) => setSignInPassword(e.target.value)}
+                          className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+
+                      {selectedRole === 'class_captain' && (
+                        <p className="text-[11px] text-teal-700 bg-teal-50/70 border border-teal-200 p-2 rounded-xl">
+                          {t('welcome.captainLoginNote')}
+                        </p>
+                      )}
+                    </>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => { setMigrationMode(m => !m); setSignInError(''); }}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-text-primary cursor-pointer"
+                  >
+                    {migrationMode ? t('welcome.useEmailLogin') : t('welcome.useOldLogin')}
+                  </button>
 
                   <TurnstileWidget key={turnstileKey} onToken={setTurnstileToken} />
 
@@ -1043,152 +1094,34 @@ export const WelcomeScreen: React.FC = () => {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.phone')}</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="+880 1711-223344"
-                        value={teacherPhone}
-                        onChange={(e) => setTeacherPhone(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.officialEmail')}</label>
-                      <input
-                        type="email"
-                        placeholder="teacher@dpi.gov.bd"
-                        value={teacherEmail}
-                        onChange={(e) => setTeacherEmail(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
-                      />
-                    </div>
-                  </div>
-
-                  <SearchableCollegeSelect
-                    value={teacherCollege}
-                    onChange={(name) => setTeacherCollege(name)}
-                    label={t('welcome.college')}
-                    required
+                  <EmailVerificationSection
+                    email={teacherEmail}
+                    onEmailChange={(email) => { setTeacherEmail(email); setTeacherEmailVerified(false); }}
+                    verified={teacherEmailVerified}
+                    onVerified={() => setTeacherEmailVerified(true)}
                   />
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <SearchableDepartmentSelect
-                      value={teacherDepartment}
-                      onChange={(name) => setTeacherDepartment(name)}
-                      label={t('welcome.department')}
-                      required
-                    />
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1.5">{t('welcome.designation')}</label>
-                      <select
-                        value={teacherDesignation}
-                        onChange={(e) => setTeacherDesignation(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
-                      >
-                        {designationOptions.map(d => <option key={d} value={d}>{d}</option>)}
-                      </select>
-                    </div>
-                  </div>
-
-
-                  {/* Semesters Taught (Multi-select 1-8) & Regulation */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-text-primary mb-1">
-                        {t('welcome.semestersTaught')}
-                      </label>
-                      <div className="grid grid-cols-4 sm:grid-cols-8 gap-1">
-                        {([1, 2, 3, 4, 5, 6, 7, 8] as SemesterNumber[]).map(sem => {
-                          const isChecked = teacherSemesters.includes(sem);
-                          return (
-                            <button
-                              key={sem}
-                              type="button"
-                              onClick={() => toggleTeacherSemester(sem)}
-                              className={`py-1 text-xs font-bold rounded-lg border transition-colors ${
-                                isChecked
-                                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                              }`}
-                            >
-                              {sem}th
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">
-                        {t('welcome.regulation')}
-                      </label>
-                      <select
-                        value={teacherRegulation}
-                        onChange={(e) => setTeacherRegulation(e.target.value as CatalogRegulation)}
-                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-semibold"
-                      >
-                        <option value="2022">Probidhan 2022</option>
-                        <option value="2016">Probidhan 2016</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Teaching Subjects from Central Catalog */}
-                  <div>
-                    <CatalogSubjectSelect
-                      technology={teacherDepartment}
-                      regulation={teacherRegulation}
-                      onRegulationChange={(reg) => setTeacherRegulation(reg)}
-                      showRegulationSelector={false}
-                      semester={teacherSemesters}
-                      isMulti={true}
-                      selectedSubjects={teacherSubjectsList}
-                      onMultiSelect={(vals) => setTeacherSubjectsList(vals)}
-                      label={t('welcome.teachingSubjects')}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.assignedShift')}</label>
-                    <select
-                      value={teacherShift}
-                      onChange={(e) => setTeacherShift(e.target.value as Shift | 'Both')}
-                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
-                    >
-                      <option value="Morning">{t('welcome.shiftMorning')}</option>
-                      <option value="Day">{t('welcome.shiftDay')}</option>
-                      <option value="Both">{t('welcome.shiftBoth')}</option>
-                    </select>
-                  </div>
-
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.securityPinLabel')}</label>
+                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.passwordLabel')}</label>
                       <input
                         type="password"
                         required
-                        maxLength={6}
-                        inputMode="numeric"
-                        placeholder={t('welcome.choosePinPlaceholder')}
-                        value={teacherNewPin}
-                        onChange={(e) => setTeacherNewPin(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 text-center font-mono"
+                        placeholder={t('welcome.choosePasswordPlaceholder')}
+                        value={teacherSignUpPassword}
+                        onChange={(e) => setTeacherPassword(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.confirmPin')}</label>
+                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.confirmPasswordLabel')}</label>
                       <input
                         type="password"
                         required
-                        maxLength={6}
-                        inputMode="numeric"
-                        placeholder={t('welcome.reenterPinPlaceholder')}
-                        value={teacherConfirmPin}
-                        onChange={(e) => setTeacherConfirmPin(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 text-center font-mono"
+                        placeholder={t('welcome.reenterPasswordPlaceholder')}
+                        value={teacherSignUpConfirmPassword}
+                        onChange={(e) => setTeacherSignUpConfirmPassword(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                       />
                     </div>
                   </div>
@@ -1211,160 +1144,43 @@ export const WelcomeScreen: React.FC = () => {
                       type="text"
                       required
                       placeholder="e.g. Tanvir Ahmed"
-                      value={signUpData.name}
-                      onChange={(e) => setSignUpData({ ...signUpData, name: e.target.value })}
+                      value={signUpName}
+                      onChange={(e) => setSignUpName(e.target.value)}
                       className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.boardRollShort')}</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder={t('welcome.boardRollPlaceholderShort')}
-                        value={signUpData.boardRoll}
-                        onChange={(e) => setSignUpData({ ...signUpData, boardRoll: e.target.value })}
-                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.registrationNo')}</label>
-                      <input
-                        type="text"
-                        placeholder={t('welcome.registrationPlaceholder')}
-                        value={signUpData.regNumber}
-                        onChange={(e) => setSignUpData({ ...signUpData, regNumber: e.target.value })}
-                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-mono"
-                      />
-                      <p className="text-[11px] text-slate-500 mt-1">{t('welcome.registrationOptionalHint')}</p>
-                    </div>
-                  </div>
-
-                  {/* v1.0.50: the phone field is gone from signup —
-                      SMS verification is not done; an email + code
-                      verification section stands in its place. Phone
-                      stays editable in Profile Edit. */}
                   <EmailVerificationSection
-                    email={signUpData.email || ''}
-                    onEmailChange={email => {
-                      setSignUpData({ ...signUpData, email });
-                      setSignupEmailVerified(false);
-                    }}
+                    email={signUpEmail}
+                    onEmailChange={(email) => { setSignUpEmail(email); setSignupEmailVerified(false); }}
                     verified={signupEmailVerified}
                     onVerified={() => setSignupEmailVerified(true)}
                   />
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.securityPinLabel')}</label>
+                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.passwordLabel')}</label>
                       <input
                         type="password"
                         required
-                        maxLength={6}
-                        inputMode="numeric"
-                        placeholder={t('welcome.choosePinShortPlaceholder')}
-                        value={signUpPin}
-                        onChange={(e) => setSignUpPin(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 text-center font-mono"
+                        placeholder={t('welcome.choosePasswordPlaceholder')}
+                        value={signUpPassword}
+                        onChange={(e) => setSignUpPassword(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.confirmPin')}</label>
+                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.confirmPasswordLabel')}</label>
                       <input
                         type="password"
                         required
-                        maxLength={6}
-                        inputMode="numeric"
-                        placeholder={t('welcome.reenterPinPlaceholder')}
-                        value={signUpConfirmPin}
-                        onChange={(e) => setSignUpConfirmPin(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 text-center font-mono"
+                        placeholder={t('welcome.reenterPasswordPlaceholder')}
+                        value={signUpConfirmPassword}
+                        onChange={(e) => setSignUpConfirmPassword(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                       />
                     </div>
                   </div>
-
-                  <SearchableCollegeSelect
-                    value={signUpData.college || ''}
-                    onChange={(name) => setSignUpData({ ...signUpData, college: name })}
-                    label={t('welcome.college')}
-                    required
-                  />
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <SearchableDepartmentSelect
-                      value={signUpData.department || ''}
-                      onChange={(name) => setSignUpData({ ...signUpData, department: name })}
-                      label={t('welcome.department')}
-                      required
-                    />
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1.5">{t('welcome.semester')}</label>
-                      <select
-                        value={signUpData.semester}
-                        onChange={(e) => setSignUpData({ ...signUpData, semester: Number(e.target.value) as SemesterNumber })}
-                        className="w-full px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
-                      >
-                        {[1, 2, 3, 4, 5, 6, 7, 8].map(s => <option key={s} value={s}>{t('welcome.semester')} {s}</option>)}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.shift')}</label>
-                      <select
-                        value={signUpData.shift}
-                        onChange={(e) => {
-                          const nextShift = e.target.value as Shift;
-                          setSignUpData({
-                            ...signUpData,
-                            shift: nextShift,
-                            // Section ↔ shift rule (v1.0.41): a section
-                            // belongs to exactly one shift — when the shift
-                            // changes, move the section into the new shift.
-                            section: coerceSectionToShift(signUpData.section || 'A1', nextShift)
-                          });
-                        }}
-                        className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
-                      >
-                        <option value="Morning">{t('welcome.shiftMorningShort')}</option>
-                        <option value="Day">{t('welcome.shiftDayShort')}</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.section')}</label>
-                      <select
-                        value={signUpData.section}
-                        onChange={(e) => setSignUpData({ ...signUpData, section: e.target.value as Section })}
-                        className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
-                      >
-                        {sectionsForShift(signUpData.shift).map(sec => (
-                          <option key={sec} value={sec}>{sec}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-text-primary mb-1">{t('welcome.session')}</label>
-                      <select
-                        value={signUpData.session}
-                        onChange={(e) => setSignUpData({ ...signUpData, session: e.target.value })}
-                        className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
-                      >
-                        {SESSIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                      </select>
-                    </div>
-                  </div>
-
-                  {selectedRole === 'class_captain' && (
-                    <div className="p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 text-[11px] space-y-1">
-                      <p className="font-semibold flex items-center gap-1">
-                        <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
-                        {t('welcome.captainRegistrationTitle')}
-                      </p>
-                    </div>
-                  )}
                 </>
               )}
 
@@ -1377,23 +1193,19 @@ export const WelcomeScreen: React.FC = () => {
 
               {/* v1.0.50: registration stays disabled until the email
                   is verified — the hint says why. */}
-              {(selectedRole === 'student' || selectedRole === 'class_captain') && !signupEmailVerified && (
+              {!(selectedRole === 'teacher' ? teacherEmailVerified : signupEmailVerified) && (
                 <p className="text-[11px] text-slate-500 text-center">{t('welcome.verifyEmailToRegister')}</p>
               )}
 
               <button
                 type="submit"
-                disabled={isSubmitting || ((selectedRole === 'student' || selectedRole === 'class_captain') && !signupEmailVerified)}
+                disabled={isSubmitting || !(selectedRole === 'teacher' ? teacherEmailVerified : signupEmailVerified)}
                 className={`w-full py-2.5 rounded-xl text-xs font-bold text-white shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:bg-slate-400 disabled:cursor-not-allowed ${
-                  selectedRole === 'teacher'
-                    ? 'bg-blue-600 hover:bg-blue-700'
-                    : selectedRole === 'class_captain'
-                      ? 'bg-teal-600 hover:bg-teal-700'
-                      : 'bg-blue-600 hover:bg-blue-700'
+                  'bg-blue-600 hover:bg-blue-700'
                 }`}
               >
                 {isSubmitting && <LiquidFillLoader size={18} />}
-                <span>{isSubmitting ? t('welcome.registering') : selectedRole === 'teacher' ? t('welcome.completeTeacherRegistration') : selectedRole === 'class_captain' ? t('welcome.completeCaptainRegistration') : t('welcome.completeStudentRegistration')}</span>
+                <span>{isSubmitting ? t('welcome.registering') : selectedRole === 'teacher' ? t('welcome.completeTeacherRegistration') : t('welcome.completeStudentRegistration')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </form>
