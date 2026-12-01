@@ -903,6 +903,23 @@ initializeAdminProvisioning();
 const serverSessions = new Map<string, ServerSession>();
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
+// v1.0.54: grace window for the just-rotated token, on the session
+// refresh path ONLY. After a migration login the ProfileSetupGate's
+// mount-time refresh and the session effect's refresh fire in the same
+// commit, both presenting the login token; the first rotates it and
+// the second would 401 on the dead token — and the session effect
+// treats a 401 as a logout, bouncing the user back to sign-in. A
+// duplicate refresh inside the window returns the already-minted
+// session instead of minting a new one: no new session, no extended
+// TTL, no privilege change — the old token was valid moments ago and
+// only yields the token already minted for the same session. The
+// grace NEVER applies to other endpoints, and an entry whose current
+// session was revoked (password change/reset, admin revoke) resolves
+// to nothing and falls through to the fresh path (401 without
+// credentials). Entries are pruned on every refresh.
+const ROTATED_TOKEN_GRACE_MS = 30 * 1000;
+const rotatedSessionTokens = new Map<string, { newToken: string; expiresAt: number }>();
+
 // Student login failure tracking (mirrors the admin/teacher lockout: 5
 // failed attempts -> 15 minute lockout). In-memory like the teacher
 // lockout; keyed by student id once the account is found, otherwise by
@@ -2192,7 +2209,41 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
     ) {
       const session = mintSession(existingSession.authMethod ?? (persistedStudent!.passwordHash ? 'password' : 'migration'));
       serverSessions.delete(existingSession.token); // rotate: the old token dies
+      // v1.0.54: keep the just-rotated token usable for one grace
+      // window on the refresh path only — a second refresh fired in
+      // the same commit (gate mount + session effect after a migration
+      // login) presents the old token and must get the already-minted
+      // session back instead of a 401 that logs the user out.
+      rotatedSessionTokens.set(existingSession.token, {
+        newToken: session.token,
+        expiresAt: Date.now() + ROTATED_TOKEN_GRACE_MS
+      });
       return sessionResponse(session);
+    }
+
+    // v1.0.54: the presented token may be the just-rotated one (see
+    // above). Return the already-minted session — nothing new is
+    // minted, and the session keeps its original expiry. A grace entry
+    // whose current session is gone (revoked by a password change,
+    // reset, or admin action) resolves to nothing and falls through to
+    // the fresh path below.
+    const presentedToken = extractBearerToken(req);
+    if (presentedToken) {
+      const grace = rotatedSessionTokens.get(presentedToken);
+      if (grace && Date.now() <= grace.expiresAt) {
+        const currentSession = serverSessions.get(grace.newToken);
+        if (
+          currentSession &&
+          currentSession.userId === sessionUserId &&
+          (currentSession.role === 'student' || currentSession.role === 'class_captain')
+        ) {
+          return sessionResponse(currentSession);
+        }
+      }
+      // Opportunistic prune of expired grace entries.
+      for (const [oldToken, entry] of rotatedSessionTokens) {
+        if (Date.now() > entry.expiresAt) rotatedSessionTokens.delete(oldToken);
+      }
     }
 
     // AU1 — fresh path: no valid token was presented, so credentials

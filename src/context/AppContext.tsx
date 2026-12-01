@@ -616,29 +616,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           invalidateStudentSession();
           return;
         }
-        const res = await apiFetch('/api/auth/session', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${tokenToPresent}`
-          },
-          body: JSON.stringify({
-            userId: userProfile.id,
-            role: userProfile.accountType,
-            name: userProfile.name,
-            email: userProfile.email,
-            college: userProfile.college,
-            department: userProfile.department,
-            boardRoll: userProfile.boardRoll,
-            classRoll: userProfile.boardRoll?.slice(-2) || '01',
-            regNumber: userProfile.regNumber,
-            semester: userProfile.semester,
-            shift: userProfile.shift,
-            section: userProfile.section
-          })
+        const { res, data } = await postSessionRefresh(tokenToPresent, {
+          userId: userProfile.id,
+          role: userProfile.accountType,
+          name: userProfile.name,
+          email: userProfile.email,
+          college: userProfile.college,
+          department: userProfile.department,
+          boardRoll: userProfile.boardRoll,
+          classRoll: userProfile.boardRoll?.slice(-2) || '01',
+          regNumber: userProfile.regNumber,
+          semester: userProfile.semester,
+          shift: userProfile.shift,
+          section: userProfile.section
         });
         if (cancelled) return;
-        const data = await res.json().catch(() => ({}));
         if (res.ok && data.success && data.sessionToken) {
           setAuthToken(data.sessionToken);
           // v1.0.52: a refreshed session carries the setup flags — apply
@@ -1249,6 +1241,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentTeacherProfile(prev => (prev ? { ...prev, emailVerified: true } : prev));
   };
 
+  // v1.0.54: dedupe concurrent session refreshes. After a migration
+  // login the gate's mount refresh and the session effect's refresh
+  // fire in the same commit with the same token; without dedupe the
+  // second request 401s on the rotated token (the server grace window
+  // now also covers this, but the duplicate request should never
+  // fire). Callers presenting a DIFFERENT token get their own request
+  // — sharing across tokens would hand one caller another session's
+  // answer. The in-flight entry clears on settle, so a later refresh
+  // always starts a fresh request.
+  const sessionRefreshInflight = useRef<{ token: string; promise: Promise<{ res: Response; data: any }> } | null>(null);
+  const postSessionRefresh = (
+    tokenToPresent: string,
+    body: Record<string, unknown>
+  ): Promise<{ res: Response; data: any }> => {
+    const inflight = sessionRefreshInflight.current;
+    if (inflight && inflight.token === tokenToPresent) return inflight.promise;
+    const promise = (async () => {
+      const res = await apiFetch('/api/auth/session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenToPresent}`
+        },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    })();
+    sessionRefreshInflight.current = { token: tokenToPresent, promise };
+    void promise.then(
+      () => { if (sessionRefreshInflight.current?.promise === promise) sessionRefreshInflight.current = null; },
+      () => { if (sessionRefreshInflight.current?.promise === promise) sessionRefreshInflight.current = null; }
+    );
+    return promise;
+  };
+
   // v1.0.52: re-run the session refresh and apply the setup flags.
   // The refresh path re-mints from the live account record, so the
   // flags reflect the latest emailVerified / profile state. Used by
@@ -1274,28 +1302,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         applyGateFlags(meData);
         return true;
       }
-      const res = await apiFetch('/api/auth/session', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${tokenToUse}`
-        },
-        body: JSON.stringify({
-          userId: userProfile.id,
-          role: userProfile.accountType,
-          name: userProfile.name,
-          email: userProfile.email,
-          college: userProfile.college,
-          department: userProfile.department,
-          boardRoll: userProfile.boardRoll,
-          classRoll: userProfile.boardRoll?.slice(-2) || '01',
-          regNumber: userProfile.regNumber,
-          semester: userProfile.semester,
-          shift: userProfile.shift,
-          section: userProfile.section
-        })
+      const { res, data } = await postSessionRefresh(tokenToUse, {
+        userId: userProfile.id,
+        role: userProfile.accountType,
+        name: userProfile.name,
+        email: userProfile.email,
+        college: userProfile.college,
+        department: userProfile.department,
+        boardRoll: userProfile.boardRoll,
+        classRoll: userProfile.boardRoll?.slice(-2) || '01',
+        regNumber: userProfile.regNumber,
+        semester: userProfile.semester,
+        shift: userProfile.shift,
+        section: userProfile.section
       });
-      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success || !data.sessionToken) return false;
       setAuthToken(data.sessionToken);
       applyGateFlags(data);
