@@ -52,6 +52,19 @@ export const SettingsScreen: React.FC = () => {
 
   const platformInfo = nativeService.getPlatformInfo();
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  // v1.0.49 — enabling Class Routine Reminder asks for notification
+  // permission first (Android 13+ needs it; on the web the browser
+  // asks). If the user denies it, the toggle still saves, but the
+  // app says so honestly — the reminder cannot fire without it.
+  const handleRoutineAlertsToggle = async () => {
+    const next = !notifications.routineAlerts;
+    updateNotifications({ routineAlerts: next });
+    if (next) {
+      const granted = await nativeService.requestNotificationPermission();
+      if (!granted) showToast(t('settings.reminderPermissionDenied'));
+    }
+  };
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [deleteQueued, setDeleteQueued] = useState(false);
@@ -231,7 +244,7 @@ export const SettingsScreen: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => updateNotifications({ routineAlerts: !notifications.routineAlerts })}
+            onClick={handleRoutineAlertsToggle}
             className={`w-11 h-6 flex items-center rounded-full p-1 transition-colors ${
               notifications.routineAlerts ? 'bg-brand-blue' : 'bg-slate-300'
             }`}

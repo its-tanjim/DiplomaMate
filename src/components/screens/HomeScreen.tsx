@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { apiFetch } from '../../services/apiClient';
-import { formatTime12h } from '../../data/shiftScheduleUtils';
+import { formatTime12h, parseTime12hToMinutes } from '../../data/shiftScheduleUtils';
+import { classesForDay, pickNextClass, weekdayOf } from '../../utils/nextClass';
+import { Capacitor } from '@capacitor/core';
 import { 
   CalendarDays, 
   FileText, 
@@ -23,9 +25,10 @@ import {
   BookOpen,
   ArrowUpRight,
   PhoneCall,
-  Briefcase
+  Briefcase,
+  X
 } from 'lucide-react';
-import { BtebOfficialNotice, ScreenType, WeekDay } from '../../types';
+import { BtebOfficialNotice, RoutinePeriod, ScreenType, WeekDay } from '../../types';
 import { Modal } from '../common/Modal';
 
 const BTEB_HOME_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
@@ -44,9 +47,27 @@ export const HomeScreen: React.FC = () => {
     addAnnouncement,
     switchAccountType,
     isTeacherContactUnlocked,
+    notifications,
     jobs
   } = useApp();
   const { t } = useLanguage();
+
+  // v1.0.49 — live clock for Today's Next Class: the card used to
+  // show the first period of a hardcoded Saturday all day. It now
+  // re-computes every 30s (and on focus/return) from the real day
+  // and the real time.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => setNowMs(Date.now());
+    const timer = window.setInterval(tick, 30_000);
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
 
   // Class Captain Notice Modal state
   const [showNoticeModal, setShowNoticeModal] = useState(false);
@@ -118,22 +139,76 @@ export const HomeScreen: React.FC = () => {
     };
   }, []);
 
-  // Find next class or today's classes strictly for the student's academic group (never use an unfiltered global fallback)
-  const todayName: WeekDay = 'Saturday'; // Default realistic academic day in polytechnic
-  const matchingGroupRoutines = routine.filter(
-    r =>
-      (r.publication_status === 'published' || !r.publication_status) &&
-      r.shift === userProfile.shift &&
-      r.section === userProfile.section &&
-      Number(r.semester) === Number(userProfile.semester)
-  );
-  const todayClasses = matchingGroupRoutines.filter(r => r.day === todayName);
-  const nextClass =
-    todayClasses.length > 0
-      ? todayClasses[0]
-      : matchingGroupRoutines.length > 0
-        ? matchingGroupRoutines[0]
-        : null;
+  // v1.0.49 — live Next Class (pure helper, unit-tested in
+  // scripts/test_v1049.ts): the real weekday from the device date
+  // (academic days Saturday–Thursday; Friday has no classes) and the
+  // next period whose END is still in the future — the current period
+  // counts as "now". When nothing is left today, the next academic
+  // day's first class is shown, labelled with that day. Recomputed
+  // from `nowMs`, which ticks every 30s (see above).
+  const cohort = {
+    shift: userProfile.shift,
+    section: userProfile.section,
+    semester: Number(userProfile.semester)
+  };
+  const nextClass = pickNextClass(routine, cohort, nowMs);
+  const todayName = weekdayOf(new Date(nowMs));
+  // The dashboard Routine card shows how many classes today has.
+  const todayClasses = todayName === 'Friday' ? [] : classesForDay(routine, cohort, todayName);
+  const nowMinutes = new Date(nowMs).getHours() * 60 + new Date(nowMs).getMinutes();
+  const dayLabel = (d: WeekDay): string =>
+    ({
+      Saturday: t('routine.daySaturday'),
+      Sunday: t('routine.daySunday'),
+      Monday: t('routine.dayMonday'),
+      Tuesday: t('routine.dayTuesday'),
+      Wednesday: t('routine.dayWednesday'),
+      Thursday: t('routine.dayThursday')
+    })[d];
+
+  // v1.0.49 — profile completeness (same checklist as ProfileScreen):
+  // any missing item shows the banner until it is filled.
+  const missingProfileItems: string[] =
+    accountType === 'student' || accountType === 'class_captain'
+      ? [
+          ...(!(userProfile.regNumber || '').trim() ? [t('profile.missingRegNumber')] : []),
+          ...(!(userProfile.phone || '').trim() ? [t('profile.missingPhone')] : []),
+          ...(!(userProfile.email || '').trim() ? [t('profile.missingEmail')] : []),
+          ...(!(userProfile.enrolledSubjects || []).length ? [t('profile.missingSubjects')] : []),
+        ]
+      : [];
+
+  // v1.0.49 — web starting-soon alert: on the web there is no
+  // background delivery, so while the app is open a class that starts
+  // within the lead time shows an in-app banner (and a Web
+  // Notification when permission was granted). Native gets the real
+  // LocalNotification from the reminder scheduler instead.
+  const leadMinutes = notifications.routineLeadMinutes ?? 30;
+  let startingSoonPeriod: RoutinePeriod | null = null;
+  if (nextClass && nextClass.isToday && !nextClass.isOngoing) {
+    const minsToStart =
+      parseTime12hToMinutes(nextClass.period.startTime, userProfile.shift) - nowMinutes;
+    if (minsToStart > 0 && minsToStart <= leadMinutes) startingSoonPeriod = nextClass.period;
+  }
+  const [soonDismissedKey, setSoonDismissedKey] = useState('');
+  const soonNotifiedRef = useRef('');
+  useEffect(() => {
+    if (Capacitor.isNativePlatform() || !startingSoonPeriod) return;
+    const key = `${new Date(nowMs).toDateString()}:${startingSoonPeriod.id}`;
+    if (soonNotifiedRef.current === key) return;
+    soonNotifiedRef.current = key;
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification(
+          t('reminders.classStartingIn').replace('{minutes}', String(leadMinutes)),
+          { body: `${startingSoonPeriod.subjectName} · ${formatTime12h(startingSoonPeriod.startTime)}` }
+        );
+      } catch {
+        // Some browsers block notifications without a user gesture.
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startingSoonPeriod?.id]);
 
   const pendingAssignments = assignments.filter(a => a.status === 'Pending');
   const activeReminders = reminders.filter(r => !r.isCompleted);
@@ -241,30 +316,84 @@ export const HomeScreen: React.FC = () => {
         </div>
       )}
 
-      {/* Up Next Class Alert Banner */}
+      {/* v1.0.49 — profile incomplete banner (students/captains only):
+          any missing item (reg, phone, email, subjects) shows here
+          until it is filled; tapping opens Profile. */}
+      {missingProfileItems.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setActiveScreen('profile')}
+          className="w-full text-left dm-card p-4 border-amber-200 bg-amber-50 flex items-center justify-between gap-3 cursor-pointer"
+        >
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-text-primary">{t('home.profileIncomplete')}</p>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {t('home.profileIncompleteDesc')} {missingProfileItems.join(' · ')}
+            </p>
+          </div>
+          <span className="shrink-0 text-xs font-semibold text-brand-blue">{t('home.completeNow')}</span>
+        </button>
+      )}
+
+      {/* v1.0.49 — class starting soon (web only; native gets a real
+          system notification from the reminder scheduler). */}
+      {!Capacitor.isNativePlatform() &&
+        startingSoonPeriod &&
+        soonDismissedKey !== `${new Date(nowMs).toDateString()}:${startingSoonPeriod.id}` && (
+          <div className="dm-card p-4 border-blue-200 bg-blue-50 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-text-primary">
+                {t('reminders.classStartingIn').replace('{minutes}', String(leadMinutes))}
+              </p>
+              <p className="text-xs text-slate-600 mt-0.5">
+                {startingSoonPeriod.subjectName} · {formatTime12h(startingSoonPeriod.startTime)}
+                {startingSoonPeriod.room ? ` · ${t('home.room')} ${startingSoonPeriod.room}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSoonDismissedKey(`${new Date(nowMs).toDateString()}:${startingSoonPeriod.id}`)}
+              className="shrink-0 p-2 rounded-lg text-slate-500 hover:bg-blue-100 transition-colors cursor-pointer"
+              aria-label={t('common.close')}
+            >
+              <X aria-hidden="true" className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+      {/* Up Next Class Alert Banner — v1.0.49: live. The current period
+          shows as "Now", the next one as "Next"; when nothing is left
+          today (or it is Friday) the next academic day's first class
+          is shown instead. */}
       {nextClass && (
         <div className="dm-card p-4 sm:p-5">
           <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
             <div className="flex items-center gap-1.5 font-medium text-brand-blue">
               <Clock aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>{t('home.todaysNextClass')} · {formatTime12h(nextClass.startTime)} - {formatTime12h(nextClass.endTime)}</span>
+              <span>{nextClass.isToday ? t('home.todaysNextClass') : t('home.noClassesToday')} · {formatTime12h(nextClass.period.startTime)} - {formatTime12h(nextClass.period.endTime)}</span>
             </div>
-            <span className="text-slate-400 text-[11px]">{t('home.period')} #{nextClass.periodNumber}</span>
+            <span className="text-slate-400 text-[11px]">
+              {nextClass.isToday
+                ? nextClass.isOngoing
+                  ? t('home.now')
+                  : t('home.next')
+                : dayLabel(nextClass.day)} · {t('home.period')} #{nextClass.period.periodNumber}
+            </span>
           </div>
 
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="font-bold text-sm sm:text-base text-text-primary">
-                {nextClass.subjectName}
+                {nextClass.period.subjectName}
               </h3>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 mt-1">
                 <span className="inline-flex items-center gap-1">
                   <User aria-hidden="true" className="w-3.5 h-3.5 text-slate-400" />
-                  {nextClass.teacherName}
+                  {nextClass.period.teacherName}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <MapPin aria-hidden="true" className="w-3.5 h-3.5 text-slate-400" />
-                  {nextClass.room}
+                  {nextClass.period.room}
                 </span>
               </div>
             </div>

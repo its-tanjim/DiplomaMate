@@ -45,6 +45,7 @@ import {
   resolveStrictTechnology
 } from '../data/mockData';
 import { nativeService } from '../services/nativeService';
+import { rescheduleRoutineReminders } from '../services/routineReminderService';
 
 // Student authentication result (login rework): a login can succeed
 // outright, or pause for an SMS code (when SMS verification is enabled).
@@ -211,6 +212,8 @@ interface AppContextType {
 
   // Student profile fields (B1): save name/phone/session/regulation/
   // shift/section (+ subjects, notifications) via PATCH /api/me/profile.
+  // v1.0.49: boardRoll + regNumber are editable under the shared
+  // 3-edit identity budget (server-enforced).
   updateStudentProfileFields: (fields: {
     name?: string;
     phone?: string;
@@ -220,6 +223,8 @@ interface AppContextType {
     section?: Section;
     enrolledSubjects?: { code: string; name: string }[];
     notifications?: NotificationPreferences;
+    boardRoll?: string;
+    regNumber?: string;
   }) => Promise<{ success: boolean; message: string }>;
   
   // Settings
@@ -3126,6 +3131,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     section?: Section;
     enrolledSubjects?: { code: string; name: string }[];
     notifications?: NotificationPreferences;
+    boardRoll?: string;
+    regNumber?: string;
   }): Promise<{ success: boolean; message: string }> => {
     const tokenToUse = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
     if (!tokenToUse) {
@@ -3158,12 +3165,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...(fields.shift !== undefined ? { shift: fields.shift } : {}),
         ...(fields.section !== undefined ? { section: fields.section } : {}),
         ...(fields.enrolledSubjects !== undefined ? { enrolledSubjects: fields.enrolledSubjects } : {}),
+        ...(fields.boardRoll !== undefined ? { boardRoll: fields.boardRoll } : {}),
+        ...(fields.regNumber !== undefined ? { regNumber: fields.regNumber } : {}),
         ...(typeof saved.name === 'string' ? { name: saved.name } : {}),
         ...(typeof saved.phone === 'string' ? { phone: saved.phone } : {}),
         ...(typeof saved.session === 'string' ? { session: saved.session } : {}),
         ...(typeof saved.semester === 'number' ? { semester: saved.semester as StudentProfile['semester'] } : {}),
         ...(typeof saved.shift === 'string' ? { shift: saved.shift as Shift } : {}),
         ...(typeof saved.section === 'string' ? { section: saved.section as Section } : {}),
+        ...(typeof saved.boardRoll === 'string' ? { boardRoll: saved.boardRoll } : {}),
+        ...(typeof saved.regNumber === 'string' ? { regNumber: saved.regNumber } : {}),
+        ...(typeof saved.identityEditCount === 'number' ? { identityEditCount: saved.identityEditCount } : {}),
         ...(Array.isArray(saved.enrolledSubjects)
           ? { enrolledSubjects: saved.enrolledSubjects as { code: string; name: string }[] }
           : {})
@@ -3214,6 +3226,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
     }, 600);
   };
+
+  // v1.0.49 — real class routine reminders: whenever the session is
+  // live, the routine data changes, the teacher's routine semester
+  // changes, or the reminder settings change, cancel today's pending
+  // period alerts and schedule fresh ones. Depends on
+  // `allStoredRoutines` (state, stable identity) rather than the
+  // derived `routine` array, which is rebuilt on every render.
+  // Native only — on the web Home shows the in-app starting-soon
+  // alert instead. Assignment/announcement reminders are untouched.
+  useEffect(() => {
+    if (!authToken) return;
+    if (userProfile.accountType !== 'student' && userProfile.accountType !== 'class_captain' && userProfile.accountType !== 'teacher') return;
+    rescheduleRoutineReminders({
+      routine,
+      shift: userProfile.shift,
+      section: userProfile.section,
+      semester: userProfile.semester,
+      leadMinutes: notifications.routineLeadMinutes ?? 30,
+      enabled: notifications.routineAlerts
+    }).catch(err => console.warn('Routine reminder reschedule failed:', err));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken, userProfile.accountType, allStoredRoutines, selectedRoutineSemester, userProfile.shift, userProfile.section, userProfile.semester, notifications.routineAlerts, notifications.routineLeadMinutes]);
 
   const getShiftSchedule = (shift: Shift): ShiftScheduleConfig => {
     return shiftSchedules[shift] || buildDefaultShiftScheduleConfig(shift, { scopeKey: 'default' });

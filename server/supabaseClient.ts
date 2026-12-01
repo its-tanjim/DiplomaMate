@@ -405,6 +405,10 @@ export interface StudentRow {
   // preferences object — all written by PATCH /api/me/profile.
   academic_session: string | null;
   regulation: string | null;
+  // Added by supabase-identity-edit-count-v1.0.49.sql; null until that
+  // ALTER is run. How many of the 3 shared identity edits (reg
+  // number, board roll, section, shift) the student has used.
+  identity_edit_count: number | null;
   notification_preferences: unknown | null;
   failed_pin_attempts: number | null;
   lockout_until: string | null;
@@ -672,6 +676,11 @@ export function toStudent(row: StudentRow): EnrolledStudent {
     // which applyStudentSession treats as "no server value" and keeps
     // the saved local selection instead of wiping it.
     enrolledSubjects: parseEnrolledSubjects(row.enrolled_subjects),
+    // identity_edit_count is added by
+    // supabase-identity-edit-count-v1.0.49.sql. Until that ALTER runs
+    // the column is absent and this is undefined (= 0 edits used);
+    // the JSON store stays the record of the count until then.
+    identityEditCount: row.identity_edit_count ?? undefined,
     // academic_session / regulation / notification_preferences are
     // added by supabase-audit-batch-v1.0.29.sql. EnrolledStudent (src)
     // carries no such fields, so they ride as an extension (same
@@ -1293,6 +1302,15 @@ export async function updateStudentById(
     currentPatch = patchWithoutConsent;
     ({ data, error } = await runUpdate(currentPatch));
   }
+  if (error && 'identity_edit_count' in currentPatch && isMissingColumnError(error, 'identity_edit_count')) {
+    // The supabase-identity-edit-count-v1.0.49.sql ALTER has not been
+    // run yet: retry without the column so the rest of the patch still
+    // applies; the edit count then stays JSON-store only until the
+    // ALTER runs (the lock still works from the JSON store).
+    const { identity_edit_count: _droppedEditCount, ...patchWithoutEditCount } = currentPatch;
+    currentPatch = patchWithoutEditCount;
+    ({ data, error } = await runUpdate(currentPatch));
+  }
   throwIfError(error, 'updateStudentById');
   return data ? toStudent(data as StudentRow) : null;
 }
@@ -1364,6 +1382,10 @@ export async function insertStudent(student: EnrolledStudent): Promise<EnrolledS
     failed_pin_attempts: 0,
     lockout_until: null,
     is_registered_account: student.isRegisteredAccount ?? false,
+    // v1.0.49 identity-edit budget: new registrations start at 0.
+    // Added by supabase-identity-edit-count-v1.0.49.sql; the retry
+    // below drops it when that ALTER has not been run yet.
+    identity_edit_count: student.identityEditCount ?? 0,
     auth_user_id: null,
     created_at: student.createdAt ?? new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -1418,6 +1440,15 @@ export async function insertStudent(student: EnrolledStudent): Promise<EnrolledS
       ...rowWithoutProfile
     } = insertRow;
     insertRow = rowWithoutProfile;
+    ({ data, error } = await client.from('students').insert(insertRow).select('*').single());
+  }
+  if (error && isMissingColumnError(error, 'identity_edit_count')) {
+    // The supabase-identity-edit-count-v1.0.49.sql ALTER has not been
+    // run yet: retry without the column so the registration still
+    // lands; the count then starts JSON-store only (0) until the SQL
+    // runs.
+    const { identity_edit_count: _droppedEditCount, ...rowWithoutEditCount } = insertRow;
+    insertRow = rowWithoutEditCount;
     ({ data, error } = await client.from('students').insert(insertRow).select('*').single());
   }
   throwIfError(error, 'insertStudent');

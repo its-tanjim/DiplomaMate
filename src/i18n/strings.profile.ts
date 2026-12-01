@@ -25,6 +25,22 @@ export const profileStrings: { en: Record<string, string>; bn: Record<string, st
     'profile.registrationNumber': 'Registration Number',
     'profile.rollRegNote':
       'Board roll and registration number cannot be changed — one board roll has one account. Contact the admin if yours is wrong.',
+    // v1.0.49 — identity-edit budget (registration number, board
+    // roll, section, shift share 3 edits) + profile completeness.
+    'profile.invalidRegNumber': 'Registration number must be 6–12 digits.',
+    'profile.invalidBoardRoll': 'Board roll must be 4–8 digits.',
+    'profile.identityEditsLeft': '{left} edits left',
+    'profile.identityLocked':
+      'Registration number, board roll, section and shift are locked — you have used all 3 identity edits. Contact the admin to change them.',
+    'profile.identityEditNote':
+      'Registration number, board roll, section and shift share 3 edits in total. Each save that changes any of them uses 1 edit.',
+    'profile.completeProfile': 'Complete your profile',
+    'profile.missingDetails': 'These details are still missing:',
+    'profile.missingRegNumber': 'Registration number',
+    'profile.missingPhone': 'Phone number',
+    'profile.missingEmail': 'Email address',
+    'profile.missingSubjects': 'Enrolled subjects',
+    'profile.addMissing': 'Add',
     'profile.regulation': 'Regulation',
     'profile.regShort': 'Reg',
     'profile.reg2022': '2022 Reg',
@@ -76,6 +92,10 @@ export const profileStrings: { en: Record<string, string>; bn: Record<string, st
 
     // ---- Reminders ----
     'reminders.title': 'Academic Reminders',
+    // v1.0.49 — real class routine reminder (native notification +
+    // web in-app alert when a class is about to start).
+    'reminders.classStartingIn': 'Class starting in {minutes} minutes',
+    'reminders.classStartingBody': '{subject} starts at {time} — {teacher} in {room}',
     'reminders.newReminder': 'New Reminder',
     'reminders.catAll': 'All',
     'reminders.catExam': 'Exam',
@@ -408,6 +428,22 @@ export const profileStrings: { en: Record<string, string>; bn: Record<string, st
     'profile.registrationNumber': 'রেজিস্ট্রেশন নম্বর',
     'profile.rollRegNote':
       'বোর্ড রোল ও রেজিস্ট্রেশন নম্বর পরিবর্তন করা যায় না — একটি বোর্ড রোলে একটি অ্যাকাউন্ট। আপনারটি ভুল হলে অ্যাডমিনের সঙ্গে যোগাযোগ করুন।',
+    // v1.0.49 — পরিচয়-সম্পাদনা বাজেট (রেজিস্ট্রেশন নম্বর, বোর্ড
+    // রোল, সেকশন, শিফট মিলিয়ে মোট ৩টি সম্পাদনা) + প্রোফাইল সম্পূর্ণতা।
+    'profile.invalidRegNumber': 'রেজিস্ট্রেশন নম্বর ৬–১২ সংখ্যার হতে হবে।',
+    'profile.invalidBoardRoll': 'বোর্ড রোল ৪–৮ সংখ্যার হতে হবে।',
+    'profile.identityEditsLeft': '{left}টি সম্পাদনা বাকি',
+    'profile.identityLocked':
+      'রেজিস্ট্রেশন নম্বর, বোর্ড রোল, সেকশন ও শিফট লক হয়ে গেছে — আপনার ৩টি পরিচয়-সম্পাদনাই শেষ। পরিবর্তন করতে অ্যাডমিনের সঙ্গে যোগাযোগ করুন।',
+    'profile.identityEditNote':
+      'রেজিস্ট্রেশন নম্বর, বোর্ড রোল, সেকশন ও শিফট মিলিয়ে মোট ৩টি সম্পাদনা করা যায়। যেকোনো একটিতে পরিবর্তন করলে ১টি সম্পাদনা খরচ হবে।',
+    'profile.completeProfile': 'প্রোফাইল সম্পূর্ণ করুন',
+    'profile.missingDetails': 'এই তথ্যগুলো এখনো বাকি আছে:',
+    'profile.missingRegNumber': 'রেজিস্ট্রেশন নম্বর',
+    'profile.missingPhone': 'ফোন নম্বর',
+    'profile.missingEmail': 'ইমেইল ঠিকানা',
+    'profile.missingSubjects': 'ভর্তি হওয়া বিষয়',
+    'profile.addMissing': 'যোগ করুন',
     'profile.regulation': 'প্রবিধান',
     'profile.regShort': 'প্রবিধান',
     'profile.reg2022': '২০২২ প্রবিধান',
@@ -459,6 +495,10 @@ export const profileStrings: { en: Record<string, string>; bn: Record<string, st
 
     // ---- Reminders ----
     'reminders.title': 'একাডেমিক রিমাইন্ডার',
+    // v1.0.49 — আসল ক্লাস রুটিন রিমাইন্ডার (নেটিভ নোটিফিকেশন +
+    // ওয়েবে অ্যাপ-খোলা অবস্থায় ইন-অ্যাপ সতর্কতা)।
+    'reminders.classStartingIn': '{minutes} মিনিটে ক্লাস শুরু হচ্ছে',
+    'reminders.classStartingBody': '{subject} {time}-এ শুরু — {teacher}, {room}',
     'reminders.newReminder': 'নতুন রিমাইন্ডার',
     'reminders.catAll': 'সব',
     'reminders.catExam': 'পরীক্ষা',

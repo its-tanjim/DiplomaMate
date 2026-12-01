@@ -7,6 +7,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { RoutinePeriod, NoteItem } from '../types';
+import { formatTime12h } from '../data/shiftScheduleUtils';
 
 export interface NativePlatformInfo {
   isNative: boolean;
@@ -110,25 +111,34 @@ class NativeService {
   }
 
   /**
-   * Schedules a native notification for an upcoming period
+   * Schedules a native notification for an upcoming period.
+   * v1.0.49: the old version fired a 5s sample alert with a random id
+   * and had no callers. It now schedules at a real date (the caller
+   * passes period start − lead time) with a caller-supplied stable id
+   * so rescheduling replaces instead of duplicating. Times in the
+   * body are 12-hour, matching the app's display format.
    */
   async schedulePeriodAlert(
-    period: RoutinePeriod, 
-    leadMinutes: number = 15
+    period: RoutinePeriod,
+    leadMinutes: number = 15,
+    atDate?: Date,
+    notificationId?: number
   ): Promise<boolean> {
-    const title = `🔔 Class in ${leadMinutes}m: ${period.subjectName}`;
-    const body = `Period #${period.periodNumber} (${period.startTime} - ${period.endTime}) with ${period.teacherName} in ${period.room}`;
+    const fireAt = atDate ?? new Date(Date.now() + leadMinutes * 60_000);
+    if (fireAt.getTime() <= Date.now()) return false;
+    const title = `Class in ${leadMinutes}m: ${period.subjectName}`;
+    const body = `Period #${period.periodNumber} (${formatTime12h(period.startTime)} - ${formatTime12h(period.endTime)}) with ${period.teacherName} in ${period.room}`;
 
     if (Capacitor.isNativePlatform()) {
       try {
         await LocalNotifications.schedule({
           notifications: [
             {
-              id: Math.abs(period.periodNumber * 10000 + Math.floor(Math.random() * 1000)),
+              id: notificationId ?? Math.abs(period.periodNumber * 10000 + Math.floor(Math.random() * 1000)),
               title,
               body,
               channelId: 'bteb_routine_alerts',
-              schedule: { at: new Date(Date.now() + 5000) }, // Trigger sample preview alert
+              schedule: { at: fireAt },
               extra: { periodId: period.id }
             }
           ]
@@ -139,6 +149,21 @@ class NativeService {
       }
     }
     return false;
+  }
+
+  /**
+   * Cancels previously scheduled local notifications by id.
+   * v1.0.49: the routine reminder scheduler cancels yesterday's /
+   * superseded period alerts before scheduling today's, so edits to
+   * the routine or the lead time never stack duplicates.
+   */
+  async cancelScheduledNotifications(ids: number[]): Promise<void> {
+    if (!Capacitor.isNativePlatform() || ids.length === 0) return;
+    try {
+      await LocalNotifications.cancel({ notifications: ids.map(id => ({ id })) });
+    } catch (err) {
+      console.warn('Local notification cancel error:', err);
+    }
   }
 
   /**

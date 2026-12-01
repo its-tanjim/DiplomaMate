@@ -35,6 +35,18 @@ import {
   Phone
 } from 'lucide-react';
 
+// Bangla digits → ASCII + strip spaces/dashes, same as the signup form,
+// so a roll/reg typed in Bangla digits validates and saves cleanly.
+const BANGLA_DIGIT_MAP: Record<string, string> = {
+  '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4',
+  '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9'
+};
+const normalizeDigits = (val: string): string =>
+  String(val || '')
+    .trim()
+    .replace(/[০-৯]/g, ch => BANGLA_DIGIT_MAP[ch] ?? ch)
+    .replace(/[\s\-_]+/g, '');
+
 // One details-grid cell: small light-blue icon tile + grey label + bold value.
 // The cell surface uses the theme token (bg-surface) so dark mode stays
 // readable; the icon tile follows the existing bg-blue-50 pattern.
@@ -71,6 +83,35 @@ export const ProfileScreen: React.FC = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<StudentProfile>(userProfile);
   const [isSavingEmail, setIsSavingEmail] = useState(false);
+
+  // v1.0.49 profile completeness: registration number, phone, email
+  // and enrolled subjects. Any missing item shows the banner + the
+  // checklist below until everything is filled (students/captains
+  // only — teachers have their own setup flow).
+  const missingProfileItems: { key: string; label: string }[] =
+    accountType === 'student' || accountType === 'class_captain'
+      ? [
+          ...(!(userProfile.regNumber || '').trim()
+            ? [{ key: 'regNumber', label: t('profile.missingRegNumber') }]
+            : []),
+          ...(!(userProfile.phone || '').trim()
+            ? [{ key: 'phone', label: t('profile.missingPhone') }]
+            : []),
+          ...(!(userProfile.email || '').trim()
+            ? [{ key: 'email', label: t('profile.missingEmail') }]
+            : []),
+          ...(!(userProfile.enrolledSubjects || []).length
+            ? [{ key: 'subjects', label: t('profile.missingSubjects') }]
+            : []),
+        ]
+      : [];
+
+  // v1.0.49 identity-edit budget (server-enforced): registration
+  // number, board roll, section and shift share 3 edits in total.
+  // The client only gates the form; the server counts and locks.
+  const identityEditsUsed = userProfile.identityEditCount ?? 0;
+  const identityEditsLeft = Math.max(0, 3 - identityEditsUsed);
+  const identityLocked = identityEditsLeft === 0;
 
   // B17 — My Attendance (student view, GET /api/attendance/mine).
   // Read-only: the student's own marks as recorded by their teachers.
@@ -134,8 +175,12 @@ export const ProfileScreen: React.FC = () => {
     }
 
     // The profile to keep locally once every server save succeeds.
+    // Rolls/regs are normalized to ASCII digits so a value typed in
+    // Bangla digits never stays raw in the local profile.
     const profileToSave: StudentProfile = {
       ...formData,
+      boardRoll: normalizeDigits(formData.boardRoll || ''),
+      regNumber: normalizeDigits(formData.regNumber || ''),
       accountType: userProfile.accountType
     };
 
@@ -195,6 +240,8 @@ export const ProfileScreen: React.FC = () => {
       shift?: Shift;
       section?: Section;
       enrolledSubjects?: { code: string; name: string }[];
+      boardRoll?: string;
+      regNumber?: string;
     } = {};
     if ((formData.name || '').trim() !== (userProfile.name || '').trim()) profilePatch.name = (formData.name || '').trim();
     if ((formData.phone || '').trim() !== (userProfile.phone || '').trim()) profilePatch.phone = (formData.phone || '').trim();
@@ -204,6 +251,26 @@ export const ProfileScreen: React.FC = () => {
     if (formData.shift !== userProfile.shift) profilePatch.shift = formData.shift;
     if (formData.section !== userProfile.section) profilePatch.section = formData.section;
     if (subjectsChanged) profilePatch.enrolledSubjects = newSubjects;
+    // v1.0.49 identity fields: board roll + registration number are
+    // editable under the shared 3-edit budget (server-enforced). The
+    // client only checks the format; the lock and uniqueness live on
+    // the server, so a stale count can never bypass the lock.
+    const cleanBoardRoll = normalizeDigits(formData.boardRoll || '');
+    const cleanRegNumber = normalizeDigits(formData.regNumber || '');
+    if (cleanBoardRoll !== normalizeDigits(userProfile.boardRoll || '')) {
+      if (!/^\d{4,8}$/.test(cleanBoardRoll)) {
+        showToast(t('profile.invalidBoardRoll'));
+        return;
+      }
+      profilePatch.boardRoll = cleanBoardRoll;
+    }
+    if (cleanRegNumber !== normalizeDigits(userProfile.regNumber || '')) {
+      if (cleanRegNumber && !/^\d{6,12}$/.test(cleanRegNumber)) {
+        showToast(t('profile.invalidRegNumber'));
+        return;
+      }
+      profilePatch.regNumber = cleanRegNumber;
+    }
 
     if (Object.keys(profilePatch).length > 0) {
       if (!authToken) {
@@ -352,24 +419,29 @@ export const ProfileScreen: React.FC = () => {
               <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.btebBoardRoll')}</label>
               <input
                 type="text"
-                readOnly
-                aria-readonly="true"
+                readOnly={identityLocked}
+                aria-readonly={identityLocked}
                 value={formData.boardRoll}
-                className="w-full px-3 py-2 text-sm bg-slate-100 border border-slate-200 rounded-lg text-text-primary cursor-not-allowed"
+                onChange={(e) => setFormData({ ...formData, boardRoll: e.target.value })}
+                className={`w-full px-3 py-2 text-sm border rounded-lg text-text-primary ${identityLocked ? 'bg-slate-100 border-slate-200 cursor-not-allowed' : 'bg-slate-50 border-slate-200'}`}
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.registrationNo')}</label>
               <input
                 type="text"
-                readOnly
-                aria-readonly="true"
+                readOnly={identityLocked}
+                aria-readonly={identityLocked}
                 value={formData.regNumber}
-                className="w-full px-3 py-2 text-sm bg-slate-100 border border-slate-200 rounded-lg text-text-primary cursor-not-allowed"
+                onChange={(e) => setFormData({ ...formData, regNumber: e.target.value })}
+                placeholder={t('profile.missingRegNumber')}
+                className={`w-full px-3 py-2 text-sm border rounded-lg text-text-primary ${identityLocked ? 'bg-slate-100 border-slate-200 cursor-not-allowed' : 'bg-slate-50 border-slate-200'}`}
               />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500">{t('profile.rollRegNote')}</p>
+          <p className="text-[11px] text-slate-500">
+            {identityLocked ? t('profile.identityLocked') : `${t('profile.identityEditNote')} ${t('profile.identityEditsLeft').replace('{left}', String(identityEditsLeft))}`}
+          </p>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div>
@@ -397,8 +469,9 @@ export const ProfileScreen: React.FC = () => {
               <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.section')}</label>
               <select
                 value={formData.section}
+                disabled={identityLocked}
                 onChange={(e) => setFormData({ ...formData, section: e.target.value as Section })}
-                className="w-full px-2 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
+                className="w-full px-2 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary disabled:bg-slate-100 disabled:cursor-not-allowed"
               >
                 {['A1', 'B1', 'A2', 'B2'].map(sec => <option key={sec} value={sec}>{sec}</option>)}
               </select>
@@ -407,8 +480,9 @@ export const ProfileScreen: React.FC = () => {
               <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.shift')}</label>
               <select
                 value={formData.shift}
+                disabled={identityLocked}
                 onChange={(e) => setFormData({ ...formData, shift: e.target.value as Shift })}
-                className="w-full px-2 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
+                className="w-full px-2 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-text-primary disabled:bg-slate-100 disabled:cursor-not-allowed"
               >
                 <option value="Morning">{t('profile.morning')}</option>
                 <option value="Day">{t('profile.day')}</option>
@@ -521,6 +595,30 @@ export const ProfileScreen: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* v1.0.49 — Complete your profile: any missing item (reg,
+              phone, email, subjects) shows here until it is filled. */}
+          {missingProfileItems.length > 0 && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-2">
+              <div className="flex items-center gap-2">
+                <Info aria-hidden="true" className="w-4 h-4 text-amber-600" />
+                <h3 className="text-sm font-bold text-text-primary">{t('profile.completeProfile')}</h3>
+              </div>
+              <p className="text-xs text-slate-600">{t('profile.missingDetails')}</p>
+              <div className="flex flex-wrap gap-2">
+                {missingProfileItems.map(item => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={openEditProfile}
+                    className="text-xs font-semibold bg-surface border border-amber-300 text-amber-800 px-2.5 py-1.5 rounded-lg hover:bg-amber-100 transition-colors cursor-pointer"
+                  >
+                    {item.label} · {t('profile.addMissing')}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Grid of Profile Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
