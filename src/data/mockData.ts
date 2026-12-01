@@ -198,6 +198,11 @@ export interface EnrolledStudent {
   // section and shift share 3 edits in total. The server counts and
   // locks at 3; existing users start at 0 (undefined = 0).
   identityEditCount?: number;
+  // v1.0.50 — email verification: true only after the address was
+  // proved with a Resend verification code (signup) or a Google
+  // sign-in to the same address. Undefined = unverified (all accounts
+  // created before v1.0.50).
+  emailVerified?: boolean;
 }
 
 // No seeded students (compliance audit 2026-11-26, §6 item 1).

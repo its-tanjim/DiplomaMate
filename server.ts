@@ -523,6 +523,25 @@ const aiRateLimiter = createRateLimiter({
   message: 'Too many document scans. Please wait a few minutes and try again.'
 });
 
+// v1.0.50 — email verification code sends: 5 / hour per email address
+// and 10 / hour per client IP, so one address (or one network) cannot
+// be spammed with codes and the Resend quota cannot be burned.
+const emailCodeSendEmailLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  key: (req) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    return `emailcode:${String(body.email || '').trim().toLowerCase() || 'unknown'}`;
+  },
+  message: 'Too many verification codes sent to this email. Please try again in an hour.'
+});
+const emailCodeSendIpLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  key: (req) => `emailcodeip:${getClientIp(req)}`,
+  message: 'Too many verification codes sent from this network. Please try again in an hour.'
+});
+
 // ---------------------------------------------------------------------------
 // Global authentication for mutating API routes.
 // Every POST/PUT/PATCH/DELETE under /api requires a valid session, except
@@ -564,6 +583,8 @@ const PUBLIC_MUTATING_ROUTES = new Set([
   'POST /api/students/register',
   'POST /api/students/sms/verify', // login step, challenge-authenticated internally
   'POST /api/students/sms/resend', // login step, challenge-authenticated internally
+  'POST /api/auth/email/send-code', // v1.0.50: email verification, rate-limited + code-checked internally
+  'POST /api/auth/email/verify-code', // v1.0.50: email verification, rate-limited + code-checked internally
   'POST /api/auth/google', // Google ID-token verification, server-side
   'POST /api/auth/facebook', // Facebook token verification, server-side
   'POST /api/auth/session',
@@ -1252,6 +1273,95 @@ async function sendSms(phone: string, message: string): Promise<boolean> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// EMAIL VERIFICATION (v1.0.50) — Resend verification codes.
+// Signup requires a verified email (no account without one), and
+// existing users verify theirs from Profile Edit. The code itself is
+// NEVER stored or logged in plain text — only its SHA-256 hash — and
+// the code + hash are transient: they live in the JSON store
+// (academicStore.emailVerifications), so a deploy/restart invalidates
+// unredeemed codes and the user just resends. The permanent proof
+// (student.emailVerified) lives on the student record instead.
+// ---------------------------------------------------------------------------
+const EMAIL_CODE_TTL_MS = 10 * 60 * 1000;
+const EMAIL_CODE_MAX_ATTEMPTS = 5;
+const EMAIL_VERIFIED_WINDOW_MS = 60 * 60 * 1000;
+
+interface EmailVerificationRecord {
+  email: string;
+  codeHash: string;
+  expiresAt: number;
+  attempts: number;
+  verifiedAt: number | null;
+  verifiedUntil: number | null;
+}
+
+function hashEmailCode(code: string): string {
+  return crypto.createHash('sha256').update(code).digest('hex');
+}
+
+function maskEmail(email: string): string {
+  const [local, domain] = String(email || '').split('@');
+  if (!domain) return '***';
+  const head = (local || '').slice(0, 2);
+  return `${head}***@${domain}`;
+}
+
+function isValidEmailFormat(email: string): boolean {
+  return Boolean(email) && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function pruneEmailVerifications(): void {
+  const now = Date.now();
+  for (const [key, record] of Object.entries(academicStore.emailVerifications)) {
+    if (record.expiresAt <= now && (record.verifiedUntil === null || record.verifiedUntil <= now)) {
+      delete academicStore.emailVerifications[key];
+    }
+  }
+}
+
+// A verification counts as fresh for signup / an email change while
+// its 60-minute window after a successful code check is still open.
+function getFreshEmailVerification(email: string): EmailVerificationRecord | undefined {
+  const record = academicStore.emailVerifications[String(email || '').trim().toLowerCase()];
+  if (!record || record.verifiedUntil === null || record.verifiedUntil <= Date.now()) return undefined;
+  return record;
+}
+
+function isResendConfigured(): boolean {
+  return Boolean((process.env.RESEND_API_KEY || '').trim());
+}
+
+async function sendVerificationEmail(email: string, code: string): Promise<boolean> {
+  const apiKey = (process.env.RESEND_API_KEY || '').trim();
+  if (!apiKey) return false;
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        from: 'DiplomaMate <verify@diplomamate.online>',
+        to: [email],
+        subject: 'Your DiplomaMate verification code',
+        text: `Your DiplomaMate verification code is ${code}. It expires in 10 minutes. Do not share it with anyone.`,
+        html: `<p>Your DiplomaMate verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. Do not share it with anyone.</p>`
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) {
+      console.error('[EmailVerify] Resend request failed:', response.status);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('[EmailVerify] Resend request error:', err);
+    return false;
+  }
+}
+
 // NOTE (item 7, 2026-11-24): the one-time PIN-setup token flow is REMOVED.
 // Roll+registration-number used to mint a token that let anyone set a PIN
 // on an account — a hijack hole. There is no self-service PIN setup any
@@ -1288,6 +1398,11 @@ export interface ServerTeacher {
   pinHashVersion?: number;
   failedPinAttempts: number;
   lockoutUntil: number | null;
+  // v1.0.50 — email verification (same meaning as EnrolledStudent).
+  // Teachers verify a changed email through the same code flow as
+  // students (PATCH /api/me/email); there is no teacher_accounts
+  // column for it, so it lives in the JSON store only.
+  emailVerified?: boolean;
   createdAt: string;
   adminNotes?: string;
   isRegisteredAccount?: boolean;
@@ -2162,6 +2277,102 @@ app.post('/api/students/sms/resend', authRateLimiter, authIpRateLimiter, async (
 });
 
 /**
+ * 2B3a. SEND EMAIL VERIFICATION CODE (`POST /api/auth/email/send-code`)
+ * v1.0.50 — public, rate-limited (5/hour per email, 10/hour per IP).
+ * Issues a 6-digit code for signup or an email change and sends it via
+ * Resend. The code is never stored or logged in plain text — only its
+ * SHA-256 hash. If RESEND_API_KEY is unset the endpoint answers 503:
+ * there is deliberately NO path that creates an account without a
+ * verified email when the service is unconfigured — signup cannot
+ * proceed until the key is set on the server. The response never
+ * reveals whether the email already has an account.
+ */
+app.post('/api/auth/email/send-code', emailCodeSendEmailLimiter, emailCodeSendIpLimiter, async (req: Request, res: Response) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!isValidEmailFormat(email)) {
+    return res.status(400).json({ success: false, error: 'Please enter a valid email address.' });
+  }
+  if (!isResendConfigured()) {
+    return res.status(503).json({ success: false, error: 'Email verification is not set up yet. Please try again later.' });
+  }
+  const code = String(crypto.randomInt(100000, 1000000)); // AU9: crypto RNG, not Math.random()
+  pruneEmailVerifications();
+  academicStore.emailVerifications[email] = {
+    email,
+    codeHash: hashEmailCode(code),
+    expiresAt: Date.now() + EMAIL_CODE_TTL_MS,
+    attempts: 0,
+    verifiedAt: null,
+    verifiedUntil: null
+  };
+  saveAcademicStore(academicStore);
+  const sent = await sendVerificationEmail(email, code);
+  if (!sent) {
+    delete academicStore.emailVerifications[email];
+    saveAcademicStore(academicStore);
+    return res.status(503).json({ success: false, error: 'Could not send the verification code. Please try again.' });
+  }
+  console.log(`[EmailVerify] Code sent to ${maskEmail(email)}`);
+  return res.status(200).json({
+    success: true,
+    message: 'A verification code was sent to your email.',
+    maskedEmail: maskEmail(email)
+  });
+});
+
+/**
+ * 2B3b. VERIFY EMAIL CODE (`POST /api/auth/email/verify-code`)
+ * v1.0.50 — public, rate-limited by the auth limiters. Checks the
+ * code hash + 10-minute expiry + 5-attempt cap. Wrong and expired
+ * codes answer with the SAME generic message (indistinguishable);
+ * an exhausted code answers 429 and tells the user to request a new
+ * one. On success the email counts as verified for 60 minutes to
+ * finish signup or an email change, and the code itself is invalidated.
+ */
+app.post('/api/auth/email/verify-code', authRateLimiter, authIpRateLimiter, (req: Request, res: Response) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const code = String(req.body?.code || '').trim();
+  if (!isValidEmailFormat(email) || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ success: false, error: 'The code is incorrect or has expired. Please request a new code.' });
+  }
+  const record = academicStore.emailVerifications[email];
+  if (!record) {
+    return res.status(400).json({ success: false, error: 'The code is incorrect or has expired. Please request a new code.' });
+  }
+  if (Date.now() > record.expiresAt) {
+    delete academicStore.emailVerifications[email];
+    saveAcademicStore(academicStore);
+    return res.status(400).json({ success: false, error: 'The code is incorrect or has expired. Please request a new code.' });
+  }
+  if (record.attempts >= EMAIL_CODE_MAX_ATTEMPTS) {
+    delete academicStore.emailVerifications[email];
+    saveAcademicStore(academicStore);
+    return res.status(429).json({ success: false, error: 'Too many wrong codes. Please request a new code.' });
+  }
+  let matches = false;
+  try {
+    matches = crypto.timingSafeEqual(Buffer.from(hashEmailCode(code), 'utf8'), Buffer.from(record.codeHash, 'utf8'));
+  } catch {
+    matches = false;
+  }
+  if (!matches) {
+    record.attempts += 1;
+    if (record.attempts >= EMAIL_CODE_MAX_ATTEMPTS) {
+      delete academicStore.emailVerifications[email];
+      saveAcademicStore(academicStore);
+      return res.status(429).json({ success: false, error: 'Too many wrong codes. Please request a new code.' });
+    }
+    saveAcademicStore(academicStore);
+    return res.status(400).json({ success: false, error: 'The code is incorrect or has expired. Please request a new code.' });
+  }
+  record.codeHash = '';
+  record.verifiedAt = Date.now();
+  record.verifiedUntil = Date.now() + EMAIL_VERIFIED_WINDOW_MS;
+  saveAcademicStore(academicStore);
+  return res.status(200).json({ success: true, email, verified: true });
+});
+
+/**
  * Helper: resolve a social (Google/Facebook) sign-in to an existing
  * registered student by verified email. Linking happens by email only —
  * there is no separate social-account table yet, so an account must exist
@@ -2263,6 +2474,23 @@ app.post('/api/auth/google', authRateLimiter, authIpRateLimiter, async (req: Req
       return res.status(resolved.status || 401).json({ success: false, error: resolved.error });
     }
     const student = resolved.student;
+    // v1.0.50: Google already proved ownership of this address — when
+    // the Google email exactly matches the matched account's email, the
+    // account's email counts as verified from this sign-in on.
+    if (
+      (student.email || '').trim().toLowerCase() === (payload.email || '').trim().toLowerCase() &&
+      student.emailVerified !== true
+    ) {
+      student.emailVerified = true;
+      saveAcademicStore(academicStore);
+      if (isSupabaseConfigured()) {
+        try {
+          await updateStudentById(student.id, { email_verified: true });
+        } catch (err) {
+          console.warn('[Google] email_verified dual-write failed, continuing with JSON store:', err);
+        }
+      }
+    }
     // R8: session role derived server-side from the account, as in
     // POST /api/students/login — body.role is ignored for the decision.
     const role: AccountType =
@@ -7820,6 +8048,12 @@ interface PersistentAcademicStore {
     endorsedAt: string;
     comments: string;
   }>;
+  // v1.0.50 — email verification codes (transient, 10 min). Keyed by
+  // normalized email. Codes live in the JSON store, so a Render
+  // deploy/restart invalidates unredeemed codes and the user just
+  // resends — the permanent emailVerified flag lives on the student
+  // record instead (JSON + Postgres dual-write).
+  emailVerifications: Record<string, EmailVerificationRecord>;
 }
 
 const ACADEMIC_STORE_FILE = path.join(DATA_DIR, 'academic-store.json');
@@ -8000,7 +8234,8 @@ function buildInitialAcademicStore(): PersistentAcademicStore {
     adminPinLockout: { failedAttempts: 0, lockedUntil: null },
     adminPinGateWasEnabled: false,
     studentLoginFailures: {},
-    pendingTeacherEndorsements: {}
+    pendingTeacherEndorsements: {},
+    emailVerifications: {}
   };
 }
 
@@ -8157,6 +8392,30 @@ function loadAcademicStore(): PersistentAcademicStore {
             const count = Number(v.count) || 0;
             const lockoutUntil = typeof v.lockoutUntil === 'number' ? v.lockoutUntil : null;
             if (count > 0) out[key] = { count, lockoutUntil };
+          }
+          return out;
+        })(),
+        // v1.0.50: reload email verification records (validated shape
+        // only; fully stale records — code expired and no live
+        // verification window — are dropped on load).
+        emailVerifications: (() => {
+          const raw = parsed.emailVerifications;
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+          const out: Record<string, EmailVerificationRecord> = {};
+          for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+            if (typeof key !== 'string' || !value || typeof value !== 'object') continue;
+            const v = value as Partial<EmailVerificationRecord>;
+            if (typeof v.codeHash !== 'string' || typeof v.expiresAt !== 'number') continue;
+            const verifiedUntil = typeof v.verifiedUntil === 'number' ? v.verifiedUntil : null;
+            if (v.expiresAt <= Date.now() && (verifiedUntil === null || verifiedUntil <= Date.now())) continue;
+            out[key] = {
+              email: typeof v.email === 'string' ? v.email : key,
+              codeHash: v.codeHash,
+              expiresAt: v.expiresAt,
+              attempts: Math.max(0, Number(v.attempts) || 0),
+              verifiedAt: typeof v.verifiedAt === 'number' ? v.verifiedAt : null,
+              verifiedUntil
+            };
           }
           return out;
         })()
@@ -8510,6 +8769,17 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
     return res.status(400).json({ success: false, error: `Section ${section} belongs to the ${shift === 'Morning' ? 'Day' : 'Morning'} shift, not ${shift}.` });
   }
 
+  // v1.0.50: email is REQUIRED at signup and must be verified first.
+  // The check is server-side only — a client-side "verified" flag is
+  // never trusted. The verification record is consumed on success.
+  const email = String(body.email || '').trim().toLowerCase();
+  if (!isValidEmailFormat(email)) {
+    return res.status(400).json({ success: false, error: 'A valid email address is required. Verify your email before creating an account.' });
+  }
+  if (!getFreshEmailVerification(email)) {
+    return res.status(400).json({ success: false, error: 'Please verify your email first. Request a verification code and enter it to continue.' });
+  }
+
   const existingByRoll = academicStore.students.find(student => student.boardRoll === boardRoll);
   // v1.0.49: an empty registration number never collides — the
   // duplicate-reg check is skipped when no reg was supplied, so two
@@ -8527,6 +8797,30 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
   // attempt — but only when a reg was actually supplied.
   if (existingByReg && (!existingByRoll || existingByRoll !== existingByReg)) {
     return res.status(409).json({ success: false, error: 'This roll or registration number is already associated with a different record.' });
+  }
+  // v1.0.50: one email = one account (same contract as PATCH
+  // /api/me/email). The email must not belong to another student, a
+  // teacher, or a Postgres-only account. The record being (re-)registered
+  // is exempt — it is the account being created.
+  const emailTakenByStudent = academicStore.students.some(
+    s => s.id !== existingByRoll?.id && (s.email || '').trim().toLowerCase() === email
+  );
+  const emailTakenByTeacher = Array.from(serverTeachers.values()).some(
+    t => (t.email || '').trim().toLowerCase() === email
+  );
+  if (emailTakenByStudent || emailTakenByTeacher) {
+    return res.status(409).json({ success: false, error: 'This email is already linked to another account.' });
+  }
+  if (isSupabaseConfigured()) {
+    try {
+      const pgStudent = await getStudentByEmail(email);
+      const pgTeacher = await getTeacherByEmail(email);
+      if ((pgStudent !== null && pgStudent.id !== existingByRoll?.id) || pgTeacher !== null) {
+        return res.status(409).json({ success: false, error: 'This email is already linked to another account.' });
+      }
+    } catch (err) {
+      console.warn('[StudentRegister] Supabase email uniqueness check failed, using JSON store only:', err);
+    }
   }
   if (existingByRoll) {
     if (deletedAccountIds.has(existingByRoll.id)) {
@@ -8548,6 +8842,10 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
     }
     existingByRoll.isRegisteredAccount = true;
     setStudentPin(existingByRoll, pin);
+    // v1.0.50: the verified email replaces whatever the unregistered
+    // record carried, and the account is verified from creation.
+    existingByRoll.email = email;
+    existingByRoll.emailVerified = true;
     // D7: consent dual-writes to Postgres with the rest of the
     // re-registration patch below (consent columns: phase-5 SQL).
     const reRegisterConsent = parseConsentFields(body);
@@ -8560,6 +8858,8 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
       account_type: existingByRoll.accountType,
       captain_verification_status: existingByRoll.captainVerificationStatus,
       is_registered_account: true,
+      email,
+      email_verified: true,
       pin_hash: existingByRoll.pinHash ?? null,
       pin_salt: existingByRoll.pinSalt ?? null,
       pin_hash_version: existingByRoll.pinHashVersion ?? null,
@@ -8573,6 +8873,9 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
           }
         : {})
     }, 'StudentRegister');
+    // v1.0.50: the verification record is one-time — consume it so
+    // the same code cannot mint a second account.
+    delete academicStore.emailVerifications[email];
     saveAcademicStore(academicStore);
     return res.status(200).json({
       success: true,
@@ -8584,7 +8887,8 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
   const account: EnrolledStudent = {
     id: `std_${crypto.randomUUID()}`,
     name,
-    email: String(body.email || '').trim(),
+    email,
+    emailVerified: true,
     classRoll: String(body.classRoll || boardRoll.slice(-2)),
     boardRoll,
     regNumber,
@@ -8627,6 +8931,9 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
     }
   }
   academicStore.students.push(account);
+  // v1.0.50: the verification record is one-time — consume it so the
+  // same code cannot mint a second account.
+  delete academicStore.emailVerifications[email];
   saveAcademicStore(academicStore);
   return res.status(201).json({
     success: true,
@@ -9180,15 +9487,16 @@ app.get('/api/me/deletion-request/status', requireAuth, (req: Request, res: Resp
 
 /**
  * Update the session's own email address (`PATCH /api/me/email`).
- * Registration email is optional, so an account created without one has
- * no way to gain one later without this endpoint — and Google sign-in
- * links by verified email (resolveSocialStudent), so an email-less
- * account can never use it. Email only: roll, registration number,
- * name and college cannot be changed here. The email must be unique
- * across all student and teacher accounts (case-insensitive) — a
- * duplicate is a 409, because one email must belong to exactly one
- * account. Dual-writes to Supabase like the other write routes; a
- * Postgres failure never blocks the JSON write.
+ * v1.0.50: email is required + verified at signup, and changing it
+ * here must go through the same send-code/verify-code flow — this
+ * endpoint never marks an email verified on its own. A changed email
+ * needs a fresh verification record (verified within the last 60
+ * minutes); the no-op branch (same address) flips an unverified
+ * address to verified when a fresh record exists for it. The email
+ * must be unique across all student and teacher accounts
+ * (case-insensitive) — a duplicate is a 409, because one email must
+ * belong to exactly one account. Dual-writes to Supabase like the
+ * other write routes; a Postgres failure never blocks the JSON write.
  */
 app.patch('/api/me/email', requireAuth, async (req: Request, res: Response) => {
   try {
@@ -9208,8 +9516,16 @@ app.patch('/api/me/email', requireAuth, async (req: Request, res: Response) => {
     if (!account) {
       return res.status(404).json({ success: false, error: 'Account not found.' });
     }
-    // No-op when the email is unchanged (case-insensitive).
+    // No-op when the email is unchanged (case-insensitive) — except
+    // v1.0.50: the same address with a fresh verification record flips
+    // an unverified address to verified.
     if ((account.email || '').toLowerCase() === normalized) {
+      if (account.emailVerified !== true && getFreshEmailVerification(normalized)) {
+        account.emailVerified = true;
+        saveAcademicStore(academicStore);
+        await persistEmailToSupabase(session.userId, isTeacher, { email: account.email || '', email_verified: true }, 'EmailVerify');
+        return res.status(200).json({ success: true, email: account.email || '', emailVerified: true });
+      }
       return res.status(200).json({ success: true, email: account.email || '' });
     }
     const takenByStudent = academicStore.students.some(
@@ -9237,12 +9553,19 @@ app.patch('/api/me/email', requireAuth, async (req: Request, res: Response) => {
     if (takenByStudent || takenByTeacher || takenInPostgres) {
       return res.status(409).json({ success: false, error: 'This email is already linked to another account.' });
     }
+    // v1.0.50: a changed email must be verified first (same
+    // send-code/verify-code flow as signup) — the endpoint never marks
+    // an email verified on its own.
+    if (!getFreshEmailVerification(normalized)) {
+      return res.status(400).json({ success: false, error: 'Please verify this email first — request a verification code and enter it.' });
+    }
     account.email = email;
+    account.emailVerified = true;
     session.email = email;
     appendSystemAudit('email_updated', account.id, account.name, `Email changed to ${email}`, session.userId);
     saveAcademicStore(academicStore);
-    await persistEmailToSupabase(session.userId, isTeacher, { email }, 'EmailUpdate');
-    return res.status(200).json({ success: true, email });
+    await persistEmailToSupabase(session.userId, isTeacher, { email, email_verified: true }, 'EmailUpdate');
+    return res.status(200).json({ success: true, email, emailVerified: true });
   } catch (error) {
     console.error('Update email error:', error);
     return res.status(500).json({ success: false, error: 'Could not update your email. Please try again.' });
@@ -14717,13 +15040,14 @@ async function persistCaptainStudentToSupabase(
 async function persistEmailToSupabase(
   accountId: string,
   isTeacher: boolean,
-  patch: { email: string },
+  patch: { email: string; email_verified?: boolean },
   logTag: string
 ): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
     const updated = isTeacher
-      ? await updateTeacherById(accountId, patch)
+      // Teachers have no email_verified column — only the email rides.
+      ? await updateTeacherById(accountId, { email: patch.email })
       : await updateStudentById(accountId, patch);
     if (!updated) {
       console.warn(`[${logTag}] Account ${accountId} not found in Postgres; email kept in JSON store only.`);

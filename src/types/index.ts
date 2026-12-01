@@ -103,6 +103,10 @@ export interface StudentProfile {
   // section and shift share 3 edits in total; the server counts and
   // locks at 3. Existing users start at 0 (undefined = 0).
   identityEditCount?: number;
+  // v1.0.50 — email verification: true only after the address was
+  // proved with a Resend verification code (signup / Profile Edit) or
+  // a Google sign-in to the same address. Undefined = unverified.
+  emailVerified?: boolean;
 }
 
 export interface CaptainApplication {

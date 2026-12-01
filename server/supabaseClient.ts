@@ -409,6 +409,10 @@ export interface StudentRow {
   // ALTER is run. How many of the 3 shared identity edits (reg
   // number, board roll, section, shift) the student has used.
   identity_edit_count: number | null;
+  // Added by supabase-email-verified-v1.0.50.sql; null until that ALTER
+  // is run. Whether the student's email was proved with a Resend
+  // verification code (or a Google sign-in to the same address).
+  email_verified: boolean | null;
   notification_preferences: unknown | null;
   failed_pin_attempts: number | null;
   lockout_until: string | null;
@@ -681,6 +685,11 @@ export function toStudent(row: StudentRow): EnrolledStudent {
     // the column is absent and this is undefined (= 0 edits used);
     // the JSON store stays the record of the count until then.
     identityEditCount: row.identity_edit_count ?? undefined,
+    // email_verified is added by supabase-email-verified-v1.0.50.sql.
+    // Until that ALTER runs the column is absent and this is
+    // undefined (= unverified); the JSON store stays the record of
+    // verification until then.
+    emailVerified: row.email_verified ?? undefined,
     // academic_session / regulation / notification_preferences are
     // added by supabase-audit-batch-v1.0.29.sql. EnrolledStudent (src)
     // carries no such fields, so they ride as an extension (same
@@ -1311,6 +1320,15 @@ export async function updateStudentById(
     currentPatch = patchWithoutEditCount;
     ({ data, error } = await runUpdate(currentPatch));
   }
+  if (error && 'email_verified' in currentPatch && isMissingColumnError(error, 'email_verified')) {
+    // The supabase-email-verified-v1.0.50.sql ALTER has not been run
+    // yet: retry without the column so the rest of the patch still
+    // applies; verification then stays JSON-store only until the ALTER
+    // runs (signup still works from the JSON store).
+    const { email_verified: _droppedEmailVerified, ...patchWithoutEmailVerified } = currentPatch;
+    currentPatch = patchWithoutEmailVerified;
+    ({ data, error } = await runUpdate(currentPatch));
+  }
   throwIfError(error, 'updateStudentById');
   return data ? toStudent(data as StudentRow) : null;
 }
@@ -1386,6 +1404,11 @@ export async function insertStudent(student: EnrolledStudent): Promise<EnrolledS
     // Added by supabase-identity-edit-count-v1.0.49.sql; the retry
     // below drops it when that ALTER has not been run yet.
     identity_edit_count: student.identityEditCount ?? 0,
+    // v1.0.50 email verification: new registrations are always
+    // verified (the register handler requires it). Added by
+    // supabase-email-verified-v1.0.50.sql; the retry below drops it
+    // when that ALTER has not been run yet.
+    email_verified: student.emailVerified ?? false,
     auth_user_id: null,
     created_at: student.createdAt ?? new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -1449,6 +1472,14 @@ export async function insertStudent(student: EnrolledStudent): Promise<EnrolledS
     // runs.
     const { identity_edit_count: _droppedEditCount, ...rowWithoutEditCount } = insertRow;
     insertRow = rowWithoutEditCount;
+    ({ data, error } = await client.from('students').insert(insertRow).select('*').single());
+  }
+  if (error && isMissingColumnError(error, 'email_verified')) {
+    // The supabase-email-verified-v1.0.50.sql ALTER has not been run
+    // yet: retry without the column so the registration still lands;
+    // verification then stays JSON-store only until the SQL runs.
+    const { email_verified: _droppedEmailVerified, ...rowWithoutEmailVerified } = insertRow;
+    insertRow = rowWithoutEmailVerified;
     ({ data, error } = await client.from('students').insert(insertRow).select('*').single());
   }
   throwIfError(error, 'insertStudent');

@@ -16,6 +16,7 @@ import {
 import { SearchableCollegeSelect } from '../common/SearchableCollegeSelect';
 import { SearchableDepartmentSelect } from '../common/SearchableDepartmentSelect';
 import { CatalogSubjectSelect } from '../common/CatalogSubjectSelect';
+import { EmailVerificationSection } from '../EmailVerificationSection';
 import { 
   Edit3, 
   ShieldCheck, 
@@ -83,6 +84,10 @@ export const ProfileScreen: React.FC = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<StudentProfile>(userProfile);
   const [isSavingEmail, setIsSavingEmail] = useState(false);
+  // v1.0.50: whether the email in the open edit form was verified with
+  // a code in this session. Seeded from the saved profile when the form
+  // opens; cleared whenever the address is edited.
+  const [editEmailVerified, setEditEmailVerified] = useState(false);
 
   // v1.0.49 profile completeness: registration number, phone, email
   // and enrolled subjects. Any missing item shows the banner + the
@@ -97,9 +102,14 @@ export const ProfileScreen: React.FC = () => {
           ...(!(userProfile.phone || '').trim()
             ? [{ key: 'phone', label: t('profile.missingPhone') }]
             : []),
+          // v1.0.50: email counts as complete ONLY when verified — a
+          // missing address shows "Email address", an unverified one
+          // shows "Verify your email".
           ...(!(userProfile.email || '').trim()
             ? [{ key: 'email', label: t('profile.missingEmail') }]
-            : []),
+            : !userProfile.emailVerified
+              ? [{ key: 'emailVerify', label: t('profile.missingEmailVerify') }]
+              : []),
           ...(!(userProfile.enrolledSubjects || []).length
             ? [{ key: 'subjects', label: t('profile.missingSubjects') }]
             : []),
@@ -174,6 +184,17 @@ export const ProfileScreen: React.FC = () => {
       return;
     }
 
+    // v1.0.50: a changed email must be verified with a code in this
+    // session before it can be saved (the server re-checks). Other
+    // fields save freely — an unchanged, unverified email never blocks
+    // them; it is verified through the PATCH below only when the user
+    // verified it here.
+    if (emailChanged && newEmail && !editEmailVerified) {
+      showToast(t('profile.errEmailNotVerified'));
+      return;
+    }
+    const verifyExistingEmail = !emailChanged && newEmail && !userProfile.emailVerified && editEmailVerified;
+
     // The profile to keep locally once every server save succeeds.
     // Rolls/regs are normalized to ASCII digits so a value typed in
     // Bangla digits never stays raw in the local profile.
@@ -184,7 +205,7 @@ export const ProfileScreen: React.FC = () => {
       accountType: userProfile.accountType
     };
 
-    if (emailChanged) {
+    if (emailChanged || verifyExistingEmail) {
       // Email is one of the two profile fields that live on the server
       // (it is what Google sign-in links by), so a changed email goes
       // through PATCH /api/me/email.
@@ -207,12 +228,15 @@ export const ProfileScreen: React.FC = () => {
         const data = await res.json().catch(() => ({} as { error?: string; email?: string }));
         if (!res.ok) {
           // Server rejected the email (invalid / already used by another
-          // account): keep the old email and leave the form open so the
+          // account / not verified): keep the old email and leave the form open so the
           // user can fix it.
           showToast(data?.error || t('profile.emailSaveFailed'));
           return;
         }
         profileToSave.email = data.email || newEmail;
+        // v1.0.50: the server only accepts this PATCH with a fresh
+        // verification, so the saved email is verified from now on.
+        profileToSave.emailVerified = true;
       } catch {
         // Network failure: keep the new email locally and say the
         // server save did not happen.
@@ -298,6 +322,10 @@ export const ProfileScreen: React.FC = () => {
       setActiveScreen('teacher_setup');
     } else {
       setFormData(userProfile);
+      // v1.0.50: seed the form's verification state from the saved
+      // profile — an already-verified address shows as verified until
+      // it is edited.
+      setEditEmailVerified(userProfile.emailVerified === true);
       setIsEditing(true);
     }
   };
@@ -534,17 +562,21 @@ export const ProfileScreen: React.FC = () => {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-text-primary mb-1">{t('profile.emailAddress')}</label>
-            <input
-              type="email"
-              value={formData.email || ''}
-              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              placeholder="you@gmail.com"
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-text-primary"
-            />
-            <p className="text-[11px] text-slate-500 mt-1">{t('profile.emailHint')}</p>
-          </div>
+          {/* v1.0.50: the email field carries the code verification —
+              a changed address must be verified here before saving,
+              and an unverified saved address can be verified here. */}
+          <EmailVerificationSection
+            email={formData.email || ''}
+            onEmailChange={email => {
+              setFormData({ ...formData, email });
+              if (email.trim().toLowerCase() !== (userProfile.email || '').trim().toLowerCase()) {
+                setEditEmailVerified(false);
+              }
+            }}
+            verified={editEmailVerified}
+            onVerified={() => setEditEmailVerified(true)}
+          />
+          <p className="text-[11px] text-slate-500 mt-1">{t('profile.emailHint')}</p>
 
           <div className="flex gap-2 pt-2 border-t border-slate-100">
             <button
@@ -655,6 +687,11 @@ export const ProfileScreen: React.FC = () => {
               value={
                 <span className="break-all">
                   {userProfile.email || t('profile.noEmail')}
+                  {userProfile.email && !userProfile.emailVerified && (
+                    <span className="block text-[11px] font-semibold text-amber-600">
+                      {t('profile.emailNotVerified')}
+                    </span>
+                  )}
                 </span>
               }
               Icon={Mail}
