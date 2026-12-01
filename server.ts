@@ -2091,6 +2091,12 @@ app.post('/api/students/login', authRateLimiter, authIpRateLimiter, async (req: 
 
   clearStudentLoginFailure(lockoutKey);
 
+  // v1.0.51: heal a skewed emailVerified flag (JSON says verified,
+  // Postgres row does not — the email_verified column was missing when
+  // the row was written). Runs after the PIN check so failed logins
+  // never trigger a Postgres write.
+  await healEmailVerifiedFromJson(student);
+
   // SMS code verification (only when the feature flag is on). When the
   // flag is on but no provider is configured, login FAILS with a clear
   // error — it never silently skips SMS.
@@ -2474,6 +2480,10 @@ app.post('/api/auth/google', authRateLimiter, authIpRateLimiter, async (req: Req
       return res.status(resolved.status || 401).json({ success: false, error: resolved.error });
     }
     const student = resolved.student;
+    // v1.0.51: heal a skewed emailVerified flag (JSON says verified,
+    // Postgres row does not). The v1.0.50 Google-proof block below then
+    // becomes a no-op for an already-healed record.
+    await healEmailVerifiedFromJson(student);
     // v1.0.50: Google already proved ownership of this address — when
     // the Google email exactly matches the matched account's email, the
     // account's email counts as verified from this sign-in on.
@@ -17155,6 +17165,49 @@ async function persistStudentUpdateToSupabase(
     reportSupabaseDivergence(logTag, `Supabase write failed, continuing with JSON store: ${err instanceof Error ? err.message : String(err)}`);
     console.warn(`[${logTag}] Supabase write failed, continuing with JSON store:`, err);
   }
+}
+
+/**
+ * v1.0.51 — heal a skewed emailVerified flag, ONE WAY ONLY (true -> true).
+ *
+ * Root cause (live bug, reported 2026-12-02): registration sets
+ * emailVerified=true in the JSON store and dual-writes
+ * email_verified:true to Postgres, but the email_verified column did
+ * not exist on live yet (the supabase-email-verified-v1.0.50.sql ALTER
+ * had not been run), so the PGRST204 missing-column grace in
+ * updateStudentById / insertStudent silently dropped the flag and the
+ * Postgres row was created without it. Login reads Postgres first,
+ * toStudent() maps the missing column to undefined, and the client
+ * treats undefined as unverified — so an account verified at signup
+ * shows "Not verified" on Profile and the Home banner asks to verify
+ * again.
+ *
+ * When the JSON-store record says verified but the Postgres-resolved
+ * record does not, persist email_verified=true to Postgres (best
+ * effort — dropped again while the column is missing, logged only,
+ * never fails the request) and mark the returned record verified, so
+ * this response already shows Verified without a second verification.
+ * Healing only ever ADDS verification; nothing here can un-verify an
+ * account (a JSON record that is missing or unverified never changes
+ * the returned record). The helper is general — any student whose JSON
+ * record says verified but whose Postgres row does not — never a
+ * one-account special case.
+ *
+ * LIMIT: the heal needs the JSON record. After a server restart the
+ * JSON store is reseeded from the repo file, so an account whose JSON
+ * record is gone can only be fixed by running the
+ * supabase-email-verified-v1.0.50.sql ALTER and verifying once via
+ * Profile Edit (the verify flow then persists the flag to Postgres).
+ * The fresh-register insert already carries email_verified:true
+ * (insertStudent maps it), so once the column exists every future
+ * signup lands verified in Postgres with no heal needed.
+ */
+async function healEmailVerifiedFromJson(student: EnrolledStudent | null): Promise<void> {
+  if (!student || student.emailVerified === true) return;
+  const jsonRecord = academicStore.students.find((account) => account.id === student.id);
+  if (!jsonRecord || jsonRecord.emailVerified !== true) return;
+  student.emailVerified = true;
+  await persistStudentUpdateToSupabase(student.id, { email_verified: true }, 'EmailVerifyHeal');
 }
 
 /**
