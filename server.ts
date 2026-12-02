@@ -7813,6 +7813,16 @@ app.get('/api/results/lookup', async (req: Request, res: Response) => {
  * - Upstream base URL is overridable via RESULT_ZONE_BASE_URL (default
  *   https://btebresultszone.com); used by the v1.0.57 harness to prove
  *   the upstream-failure path. No new env var is needed in production.
+ * - Cloudflare Worker proxy (RESULT_ZONE_PROXY_URL, default
+ *   https://rz-proxy.diplomamate.online; empty disables it): tried FIRST
+ *   because Render's egress gets HTTP 403 from Result Zone while a
+ *   Worker fetch gets 200 (live 2026-12-02). A proxy non-200 or fetch
+ *   failure is a TRANSPORT failure — the direct fetch is tried next,
+ *   never a not_found. Only a 200 with success:false / no Diploma entry
+ *   is a genuine not_found. The proxy must return the upstream JSON
+ *   verbatim: the rz-probe diagnostic envelope ({upstreamStatus, ok,
+ *   bytes, head} — head truncated to 500 chars) is NOT a passthrough
+ *   and cannot stand in for the proxy.
  * - Ground-truth quirks found live (do NOT "fix" these — they are the
  *   source's real shapes): a subject's `type` can be "T,P" (examined as
  *   theory + practical); a passed semester's gazette entry OMITS
@@ -7833,6 +7843,15 @@ const resultZoneLookupLimiter = createRateLimiter({
 
 const RESULT_ZONE_BASE_URL = (process.env.RESULT_ZONE_BASE_URL || 'https://btebresultszone.com').replace(/\/+$/, '');
 const RESULT_ZONE_UPSTREAM_TIMEOUT_MS = 20000;
+// Cloudflare Worker proxy for Result Zone (default
+// https://rz-proxy.diplomamate.online; empty string disables the proxy,
+// direct only). Render's egress gets HTTP 403 from Result Zone directly
+// while a Worker fetch gets 200 (proven live 2026-12-02), so the proxy
+// is tried FIRST and the direct fetch is the fallback. The proxy must
+// return the upstream JSON body VERBATIM (same shape as a direct fetch);
+// it is our own public subdomain — no key, no auth header. No env var
+// is needed in production (the default is baked in).
+const RESULT_ZONE_PROXY_URL = (process.env.RESULT_ZONE_PROXY_URL ?? 'https://rz-proxy.diplomamate.online').replace(/\/+$/, '');
 const RESULT_ZONE_POSITIVE_CACHE_MS = 24 * 60 * 60 * 1000;
 const RESULT_ZONE_NOT_FOUND_CACHE_MS = 60 * 60 * 1000;
 
@@ -8002,6 +8021,109 @@ function validateResultZoneResult(raw: unknown, requestedRoll: number): ResultZo
   };
 }
 
+type ResultZoneUpstreamOutcome =
+  | { kind: 'payload'; payload: ResultZoneCacheEntry['payload'] }
+  | { kind: 'transport' };
+
+// One upstream attempt-set against a single base URL (the Cloudflare
+// Worker proxy, or Result Zone directly). Owns the 429 / fetch-failure
+// retry (once, after a 2s backoff) for THAT upstream. Returns a final
+// payload when the upstream answered 200 (available:true, genuine
+// not_found, or ambiguous — all fail-closed as before), or 'transport'
+// when the upstream is unusable (non-200 after the retry, fetch failure,
+// unreadable JSON) so the caller can try the next upstream. A proxy
+// non-200 is NEVER a not_found — only a 200 with success:false / no
+// Diploma entry is.
+async function fetchResultZoneFrom(baseUrl: string, label: string, roll: number): Promise<ResultZoneUpstreamOutcome> {
+  const key = String(roll);
+  // Result Zone's API rate-limits bursts (HTTP 429 seen after a few
+  // rapid lookups, and the sandbox shares an egress IP): retry once
+  // after a short backoff, for 429s and for transient fetch failures.
+  // Still fail-closed — a second failure returns 'transport', never
+  // partial data.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const url = `${baseUrl}/api/student-results?roll=${roll}&curriculumId=diploma_in_engineering`;
+      const res = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          // Referer/Origin always name the Result Zone results page —
+          // what a browser on the site would send. For the proxy this
+          // matters if the Worker forwards headers: the upstream then
+          // sees a same-origin navigation from the site's own results
+          // page (the same lesson as the CareerJet Referer fix).
+          Referer: `${RESULT_ZONE_BASE_URL}/results/${roll}?curriculumId=diploma_in_engineering`,
+          Origin: RESULT_ZONE_BASE_URL,
+          'Accept-Language': 'en-US,en;q=0.9',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+        },
+        signal: AbortSignal.timeout(RESULT_ZONE_UPSTREAM_TIMEOUT_MS)
+      });
+      if (res.status === 429 && attempt === 0) {
+        console.warn(`[Result Zone] roll=${roll} via ${label} upstream HTTP 429 — retrying once after backoff.`);
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      if (!res.ok) {
+        console.warn(`[Result Zone] roll=${roll} via ${label} upstream HTTP ${res.status} — transport failure, no result from this upstream.`);
+        return { kind: 'transport' };
+      }
+      const body = await res.json().catch(() => null) as { success?: unknown; data?: unknown; error?: unknown } | null;
+      if (!body || typeof body !== 'object') {
+        console.warn(`[Result Zone] roll=${roll} via ${label} upstream returned unreadable JSON — transport failure.`);
+        return { kind: 'transport' };
+      }
+      if (body.success !== true || !Array.isArray(body.data)) {
+        // The API answers {success:false, error:"No results found"} for
+        // rolls with no Diploma result — a clean not-found, not an error.
+        const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
+        resultZoneCache.set(key, { at: Date.now(), payload });
+        return { kind: 'payload', payload };
+      }
+      // The curriculum filter is requested, but NEVER trust it blindly:
+      // one board roll exists in several BTEB exams (roll 843902 once
+      // showed an HSC/BMT result in the app). Accept only entries that
+      // echo this roll AND diploma_in_engineering. Zero matches = not
+      // found; more than one matching entry = ambiguous, fail closed.
+      const matches = (body.data as unknown[]).filter(
+        (e) => !!e && typeof e === 'object' && (e as Record<string, unknown>).roll === roll &&
+          (e as Record<string, unknown>).curriculumId === 'diploma_in_engineering'
+      );
+      if (matches.length === 0) {
+        console.warn(`[Result Zone] roll=${roll} via ${label} upstream returned no Diploma entry — treating as not found.`);
+        const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
+        resultZoneCache.set(key, { at: Date.now(), payload });
+        return { kind: 'payload', payload };
+      }
+      if (matches.length > 1) {
+        console.warn(`[Result Zone] roll=${roll} via ${label} upstream returned ${matches.length} Diploma entries — ambiguous, no result returned.`);
+        return { kind: 'payload', payload: { available: false, reason: 'ambiguous' } };
+      }
+      const parsed = validateResultZoneResult(matches[0], roll);
+      if (!parsed) {
+        console.warn(`[Result Zone] roll=${roll} via ${label} upstream entry failed strict validation — no result returned.`);
+        const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
+        resultZoneCache.set(key, { at: Date.now(), payload });
+        return { kind: 'payload', payload };
+      }
+      const payload: ResultZoneCacheEntry['payload'] = { available: true, result: parsed };
+      resultZoneCache.set(key, { at: Date.now(), payload });
+      console.info(`[Result Zone] roll=${roll} via ${label} upstream ${res.status} parse=ok semesters=${parsed.semesterResults.length} failedNow=${parsed.currentFailedSubjects.length}`);
+      return { kind: 'payload', payload };
+    } catch (err: any) {
+      const kind = err?.name === 'TimeoutError' ? 'timeout' : (err?.name || 'fetch-error');
+      if (attempt === 0) {
+        console.warn(`[Result Zone] roll=${roll} via ${label} upstream fetch failed (${kind}) — retrying once after backoff.`);
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      console.warn(`[Result Zone] roll=${roll} via ${label} upstream fetch failed (${kind}) — transport failure.`);
+      return { kind: 'transport' };
+    }
+  }
+  return { kind: 'transport' };
+}
+
 async function fetchResultZoneResult(roll: number): Promise<ResultZoneCacheEntry['payload']> {
   const key = String(roll);
   const cached = resultZoneCache.get(key);
@@ -8013,91 +8135,18 @@ async function fetchResultZoneResult(roll: number): Promise<ResultZoneCacheEntry
   const inflight = resultZoneInflight.get(key);
   if (inflight) return inflight;
   const task = (async (): Promise<ResultZoneCacheEntry['payload']> => {
-    // Result Zone's API rate-limits bursts (HTTP 429 seen after a few
-    // rapid lookups, and the sandbox shares an egress IP): retry once
-    // after a short backoff, for 429s and for transient fetch failures.
-    // Still fail-closed — a second failure returns available:false,
-    // never partial data.
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const url = `${RESULT_ZONE_BASE_URL}/api/student-results?roll=${roll}&curriculumId=diploma_in_engineering`;
-        const res = await fetch(url, {
-          headers: {
-            Accept: 'application/json',
-            // Render's egress gets HTTP 403 from the upstream while the
-            // sandbox IP passes (live 2026-12-02) — same lesson as the
-            // CareerJet Referer fix (2026-11-29): send the headers a real
-            // browser on the site would send, so the request looks like a
-            // navigation from the site's own results page.
-            Referer: `${RESULT_ZONE_BASE_URL}/results/${roll}?curriculumId=diploma_in_engineering`,
-            Origin: RESULT_ZONE_BASE_URL,
-            'Accept-Language': 'en-US,en;q=0.9',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
-          },
-          signal: AbortSignal.timeout(RESULT_ZONE_UPSTREAM_TIMEOUT_MS)
-        });
-        if (res.status === 429 && attempt === 0) {
-          console.warn(`[Result Zone] roll=${roll} upstream HTTP 429 — retrying once after backoff.`);
-          await new Promise((r) => setTimeout(r, 2000));
-          continue;
-        }
-        if (!res.ok) {
-          console.warn(`[Result Zone] roll=${roll} upstream HTTP ${res.status} — no result returned.`);
-          return { available: false, reason: 'upstream_unavailable' };
-        }
-        const body = await res.json().catch(() => null) as { success?: unknown; data?: unknown; error?: unknown } | null;
-        if (!body || typeof body !== 'object') {
-          console.warn(`[Result Zone] roll=${roll} upstream returned unreadable JSON — no result returned.`);
-          return { available: false, reason: 'upstream_unavailable' };
-        }
-        if (body.success !== true || !Array.isArray(body.data)) {
-          // The API answers {success:false, error:"No results found"} for
-          // rolls with no Diploma result — a clean not-found, not an error.
-          const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
-          resultZoneCache.set(key, { at: Date.now(), payload });
-          return payload;
-        }
-        // The curriculum filter is requested, but NEVER trust it blindly:
-        // one board roll exists in several BTEB exams (roll 843902 once
-        // showed an HSC/BMT result in the app). Accept only entries that
-        // echo this roll AND diploma_in_engineering. Zero matches = not
-        // found; more than one matching entry = ambiguous, fail closed.
-        const matches = (body.data as unknown[]).filter(
-          (e) => !!e && typeof e === 'object' && (e as Record<string, unknown>).roll === roll &&
-            (e as Record<string, unknown>).curriculumId === 'diploma_in_engineering'
-        );
-        if (matches.length === 0) {
-          console.warn(`[Result Zone] roll=${roll} upstream returned no Diploma entry — treating as not found.`);
-          const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
-          resultZoneCache.set(key, { at: Date.now(), payload });
-          return payload;
-        }
-        if (matches.length > 1) {
-          console.warn(`[Result Zone] roll=${roll} upstream returned ${matches.length} Diploma entries — ambiguous, no result returned.`);
-          return { available: false, reason: 'ambiguous' };
-        }
-        const parsed = validateResultZoneResult(matches[0], roll);
-        if (!parsed) {
-          console.warn(`[Result Zone] roll=${roll} upstream entry failed strict validation — no result returned.`);
-          const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
-          resultZoneCache.set(key, { at: Date.now(), payload });
-          return payload;
-        }
-        const payload: ResultZoneCacheEntry['payload'] = { available: true, result: parsed };
-        resultZoneCache.set(key, { at: Date.now(), payload });
-        console.info(`[Result Zone] roll=${roll} upstream ${res.status} parse=ok semesters=${parsed.semesterResults.length} failedNow=${parsed.currentFailedSubjects.length}`);
-        return payload;
-      } catch (err: any) {
-        const kind = err?.name === 'TimeoutError' ? 'timeout' : (err?.name || 'fetch-error');
-        if (attempt === 0) {
-          console.warn(`[Result Zone] roll=${roll} upstream fetch failed (${kind}) — retrying once after backoff.`);
-          await new Promise((r) => setTimeout(r, 2000));
-          continue;
-        }
-        console.warn(`[Result Zone] roll=${roll} upstream fetch failed (${kind}) — no result returned.`);
-        return { available: false, reason: 'upstream_unavailable' };
-      }
+    // Proxy FIRST: Render's egress gets HTTP 403 from Result Zone
+    // directly while a Cloudflare Worker fetch gets 200 (proven live
+    // 2026-12-02). A proxy transport failure falls back to the direct
+    // fetch — never a not_found. Only when BOTH upstreams are unusable
+    // is the lookup upstream_unavailable.
+    if (RESULT_ZONE_PROXY_URL) {
+      const viaProxy = await fetchResultZoneFrom(RESULT_ZONE_PROXY_URL, 'proxy', roll);
+      if (viaProxy.kind === 'payload') return viaProxy.payload;
+      console.warn(`[Result Zone] roll=${roll} proxy transport failure — falling back to direct fetch.`);
     }
+    const viaDirect = await fetchResultZoneFrom(RESULT_ZONE_BASE_URL, 'direct', roll);
+    if (viaDirect.kind === 'payload') return viaDirect.payload;
     return { available: false, reason: 'upstream_unavailable' };
   })();
   resultZoneInflight.set(key, task);
