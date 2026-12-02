@@ -8248,8 +8248,8 @@ app.get('/api/results/result-zone', resultZoneLookupLimiter, async (req: Request
  *   Render's IP outright): result.bteb.gov.bd has NOT been proven to
  *   block Render yet, so direct is tried first. The proxy
  *   (BTEB_OFFICIAL_PROXY_URL, default
- *   https://diplomamate-rz-proxy.its-tanjim-06.workers.dev, empty
- *   disables it) forwards /api/bteb-public/* to /api/public/* with
+ *   https://rz-proxy.diplomamate.online — the workers.dev URL hangs on
+ *   POST /result, proven 2026-12-02 — empty disables it) forwards /api/bteb-public/* to /api/public/* with
  *   Origin: https://result.bteb.gov.bd and returns the upstream body
  *   verbatim (verified live 2026-12-02). A proxy non-200 / fetch
  *   failure is a TRANSPORT failure, never a not_found or captcha error.
@@ -8286,12 +8286,14 @@ const btebOfficialCurriculumsLimiter = createRateLimiter({
 const BTEB_OFFICIAL_BASE_URL = (process.env.BTEB_OFFICIAL_BASE_URL || 'https://result.bteb.gov.bd').replace(/\/+$/, '');
 const BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS = 20000;
 // Cloudflare Worker proxy for the Official BTEB portal (default
-// https://diplomamate-rz-proxy.its-tanjim-06.workers.dev; empty string
+// https://rz-proxy.diplomamate.online; empty string
 // disables it). The Worker forwards /api/bteb-public/* to the portal's
 // /api/public/* with Origin: https://result.bteb.gov.bd and returns the
-// upstream body verbatim (verified live 2026-12-02). Tried only when the
+// upstream body verbatim (verified live 2026-12-02). The zone URL is the
+// default because the workers.dev URL HANGS on POST /result (>45s, proven
+// 2026-12-02) while the zone URL answers in ~4s. Tried only when the
 // direct fetch is unusable; a proxy non-200 is a transport failure.
-const BTEB_OFFICIAL_PROXY_URL = (process.env.BTEB_OFFICIAL_PROXY_URL ?? 'https://diplomamate-rz-proxy.its-tanjim-06.workers.dev').replace(/\/+$/, '');
+const BTEB_OFFICIAL_PROXY_URL = (process.env.BTEB_OFFICIAL_PROXY_URL ?? 'https://rz-proxy.diplomamate.online').replace(/\/+$/, '');
 const BTEB_OFFICIAL_CURRICULUMS_CACHE_MS = 24 * 60 * 60 * 1000;
 
 type BtebOfficialSubject = {
