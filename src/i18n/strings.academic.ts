@@ -217,6 +217,11 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.gazettePromoted': 'Promoted to the next semester',
     'results.gazettePublished': 'Published',
     'results.gazetteGpa': 'GPA',
+    // ---- v1.0.63: GPA-history summary for semesters with no full card ----
+    'results.gazettePreviousSemesters': 'Previous semesters',
+    'results.gazetteReferred': 'Referred',
+    'results.gazetteGpaHistoryNote':
+      'GPA from the gazette record — full subject details for these semesters are not indexed yet.',
     'results.gazetteTheory': 'Theory',
     'results.gazettePractical': 'Practical',
     'results.gazetteDiplomaOnly': 'Shown for Diploma in Engineering only — never HSC, BMT or SSC.',
@@ -582,6 +587,11 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.gazettePromoted': 'পরের সেমিস্টারে উত্তীর্ণ',
     'results.gazettePublished': 'প্রকাশিত',
     'results.gazetteGpa': 'GPA',
+    // ---- v1.0.63: GPA-history summary for semesters with no full card ----
+    'results.gazettePreviousSemesters': 'আগের সেমিস্টারগুলো',
+    'results.gazetteReferred': 'রেফার্ড',
+    'results.gazetteGpaHistoryNote':
+      'গেজেট রেকর্ড থেকে GPA — এই সেমিস্টারগুলোর পূর্ণ বিষয়ভিত্তিক বিবরণ এখনো ইনডেক্স করা হয়নি।',
     'results.gazetteTheory': 'তত্ত্বীয়',
     'results.gazettePractical': 'ব্যবহারিক',
     'results.gazetteDiplomaOnly': 'শুধু Diploma in Engineering-এর ফলাফল দেখানো হচ্ছে — HSC, BMT বা SSC নয়।',

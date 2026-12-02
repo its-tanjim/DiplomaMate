@@ -59,6 +59,8 @@ type GazetteSemester = {
   status: string;
   gpa?: number;
   promoted?: boolean;
+  /** GPA ladder as printed (semester -> GPA or 'ref'). v1.0.63. */
+  gpaBySemester?: { [semester: number]: number | 'ref' };
   publications: GazettePublication[];
 };
 type GazetteResult = {
@@ -761,6 +763,45 @@ export const BTEBResultsScreen: React.FC = () => {
             </div>
           );
         })}
+
+        {/* Previous semesters — compact GPA history (v1.0.63). Only for
+            semesters with NO full card above: their own gazette is not
+            indexed yet, but the latest gazette's GPA ladder proves the
+            student sat them. Shown only from what the ladder says —
+            a GPA + Passed, or Referred — never an invented GPA. */}
+        {view.gpaHistory.length > 0 && (
+          <div className="dm-card p-4 sm:p-5 space-y-3">
+            <h3 className="font-bold text-base text-text-primary">
+              {t('results.gazettePreviousSemesters')}
+            </h3>
+            <ul className="divide-y divide-slate-100">
+              {view.gpaHistory.map((row) => (
+                <li key={row.semester} className="py-2 flex items-center justify-between gap-2 first:pt-0 last:pb-0">
+                  <span className="text-sm font-semibold text-text-primary">
+                    {formatOrdinal(row.semester)} {t('results.semesterWord')}
+                  </span>
+                  {row.status === 'referred' ? (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-extrabold">
+                      {t('results.gazetteReferred')}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-extrabold">
+                        {t('results.gazetteGpa')} {typeof row.gpa === 'number' ? row.gpa.toFixed(2) : '—'}
+                      </span>
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                        {t('results.gazettePassed')}
+                      </span>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              {t('results.gazetteGpaHistoryNote')}
+            </p>
+          </div>
+        )}
 
         {/* Footer: credit */}
         <div className="space-y-2">

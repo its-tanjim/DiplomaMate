@@ -134,7 +134,8 @@ import {
   ensureGazetteStoreReady,
   getGazetteBuildState,
   lookupGazetteRoll,
-  startGazetteIndexBuild
+  startGazetteIndexBuild,
+  startGazetteSubsetBuild
 } from './server/gazetteIndexer';
 // Phase 4 route migrations 1–8: GET /api/communities, /recommended,
 // /api/roster, POST /api/students/login (read half), the captain list /
@@ -7994,8 +7995,35 @@ app.get('/api/results/gazette', gazetteLookupLimiter, async (req: Request, res: 
  * ~159k rows. Returns immediately; the build runs in the background
  * (watch the [Gazette Index] log lines, or poll GET
  * /api/results/gazette for a known roll).
+ *
+ * v1.0.63 — CHUNKED backfill: pass `{ "files": ["<Drive file ID>", ...] }`
+ * to index ONLY those manifest files (max 12 per call — one exam
+ * session). Prefer Drive file IDs: fileNames REPEAT across exams, so
+ * a fileName resolves to the NEWEST manifest entry with that name —
+ * fine for the Nov 2026 chunk, wrong for older exams. Each chunk
+ * touches only its own rolls, so the live index keeps serving and the
+ * free-tier server never holds the whole 400-600k-roll backfill in
+ * memory. Files the TS extractor cannot parse correctly
+ * (requiresLayoutText) are skipped, never indexed wrong — watch the
+ * log for the skip list. Run chunks newest exam first, rescrutiny
+ * files after their main exam files.
  */
 app.post('/api/admin/gazette/backfill', requireSystemAdmin, (req: Request, res: Response) => {
+  const files = (req.body as { files?: unknown } | undefined)?.files;
+  if (Array.isArray(files) && files.length > 0) {
+    const names = files.map((f) => String(f).trim()).filter(Boolean);
+    if (names.length === 0) {
+      return res.status(400).json({ success: false, error: 'files must be a non-empty list of Drive file IDs (preferred — fileNames repeat across exams) or manifest file names.' });
+    }
+    if (names.length > 12) {
+      return res.status(400).json({
+        success: false,
+        error: `Too many files in one chunk (${names.length}) — split into exam-session chunks of at most 12 files so the server never holds the whole backfill in memory.`
+      });
+    }
+    void startGazetteSubsetBuild(names);
+    return res.status(200).json({ success: true, started: true, mode: 'subset', files: names, status: getGazetteBuildState().status });
+  }
   void startGazetteIndexBuild();
   return res.status(200).json({ success: true, started: true, status: getGazetteBuildState().status });
 });
