@@ -74,17 +74,9 @@ interface AppContextType {
   setActiveScreen: (screen: ScreenType) => void;
   isLoggedIn: boolean;
   // v1.0.52: login is email + password. `login(profile, pin)` is gone.
-  // authenticateStudentMigration is the roll+PIN path for password-less
-  // (pre-v1.0.52) accounts only — it lands in the forced-setup gate.
   authenticateStudent: (
     email: string,
     password: string,
-    role: 'student' | 'class_captain',
-    turnstile?: TurnstileProof
-  ) => Promise<StudentAuthResult>;
-  authenticateStudentMigration: (
-    boardRoll: string,
-    pin: string,
     role: 'student' | 'class_captain',
     turnstile?: TurnstileProof
   ) => Promise<StudentAuthResult>;
@@ -125,11 +117,8 @@ interface AppContextType {
   // Teacher Authentication & Institutional Faculty State
   currentTeacherProfile: TeacherProfile | null;
   teachersList: TeacherProfile[];
-  // v1.0.52: teacher login is email + password. teacherLoginMigration
-  // is the phone/email + PIN path for password-less (pre-v1.0.52)
-  // teachers only — it lands in the forced-setup gate.
+  // v1.0.52: teacher login is email + password.
   teacherLogin: (email: string, password: string, turnstile?: TurnstileProof) => Promise<{ success: boolean; message: string; teacher?: TeacherProfile }>;
-  teacherLoginMigration: (phoneOrEmail: string, pin: string, turnstile?: TurnstileProof) => Promise<{ success: boolean; message: string; teacher?: TeacherProfile }>;
   teacherRegister: (data: any, turnstile?: TurnstileProof) => Promise<{ success: boolean; message: string; teacher?: TeacherProfile }>;
   updateTeacherProfile: (profileUpdates: Partial<TeacherProfile>, contactDetails?: { room?: string; consultingHours?: string }) => Promise<{ success: boolean; message: string }>;
   adminVerifyTeacher: (teacherId: string, status: 'Verified' | 'Rejected', adminNotes?: string) => Promise<boolean>;
@@ -1104,9 +1093,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true, message: 'Signed in successfully.' };
   };
 
-  // v1.0.52: login is email + password. authenticateStudentMigration is
-  // the roll+PIN path for password-less (pre-v1.0.52) accounts only —
-  // it lands in the forced-setup gate (needsSetup), never in the app.
+  // v1.0.52: login is email + password.
   const authenticateStudent = async (
     email: string,
     password: string,
@@ -1136,34 +1123,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           name: data.name
         };
       }
-      if (!response.ok || !data.success || !data.account || !data.sessionToken || !data.session) {
-        return { success: false, message: data.error || 'Student authentication failed.' };
-      }
-      return applyStudentSession(data);
-    } catch {
-      return { success: false, message: 'Could not connect to the student authentication server.' };
-    }
-  };
-
-  const authenticateStudentMigration = async (
-    boardRoll: string,
-    pin: string,
-    role: 'student' | 'class_captain',
-    turnstile?: TurnstileProof
-  ): Promise<StudentAuthResult> => {
-    try {
-      const response = await apiFetch('/api/students/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          boardRoll,
-          pin,
-          role,
-          turnstileToken: turnstile?.token || undefined,
-          turnstileEnabled: turnstile?.enabled || false
-        })
-      });
-      const data = await response.json();
       if (!response.ok || !data.success || !data.account || !data.sessionToken || !data.session) {
         return { success: false, message: data.error || 'Student authentication failed.' };
       }
@@ -1559,9 +1518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // TEACHER AUTHENTICATION & MANAGEMENT
-  // v1.0.52: teacher login is email + password. teacherLoginMigration
-  // is the phone/email + PIN path for password-less (pre-v1.0.52)
-  // teachers only — it lands in the forced-setup gate.
+  // v1.0.52: teacher login is email + password.
   const applyTeacherSession = (data: any): { success: boolean; message: string; teacher?: TeacherProfile } => {
     const teacher: TeacherProfile = {
       ...data.teacher,
@@ -1631,32 +1588,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         body: JSON.stringify({
           email,
           password,
-          turnstileToken: turnstile?.token || undefined,
-          turnstileEnabled: turnstile?.enabled || false
-        })
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        return { success: false, message: data.error || 'Authentication failed' };
-      }
-      return applyTeacherSession(data);
-    } catch (e) {
-      return { success: false, message: 'Could not connect to faculty authentication server.' };
-    }
-  };
-
-  const teacherLoginMigration = async (
-    phoneOrEmail: string,
-    pin: string,
-    turnstile?: TurnstileProof
-  ): Promise<{ success: boolean; message: string; teacher?: TeacherProfile }> => {
-    try {
-      const response = await apiFetch('/api/teachers/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phoneOrEmail,
-          pin,
           turnstileToken: turnstile?.token || undefined,
           turnstileEnabled: turnstile?.enabled || false
         })
@@ -3815,7 +3746,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveScreen,
         isLoggedIn,
         authenticateStudent,
-        authenticateStudentMigration,
         setPassword,
         changePassword,
         refreshSessionFlags,
@@ -3841,7 +3771,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentTeacherProfile,
         teachersList,
         teacherLogin,
-        teacherLoginMigration,
         teacherRegister,
         updateTeacherProfile,
         adminVerifyTeacher,

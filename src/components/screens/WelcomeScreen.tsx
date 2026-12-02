@@ -107,13 +107,11 @@ const ConsentCheckbox: React.FC<{ checked: boolean; onChange: (v: boolean) => vo
 export const WelcomeScreen: React.FC = () => {
   const {
     authenticateStudent,
-    authenticateStudentMigration,
     applyStudentSession,
     verifySmsCode,
     resendSmsCode,
     socialLogin,
     teacherLogin,
-    teacherLoginMigration,
     teacherRegister,
     requestPasswordReset,
     resetPassword,
@@ -124,16 +122,12 @@ export const WelcomeScreen: React.FC = () => {
   const [tab, setTab] = useState<'signin' | 'signup'>('signin');
   const [selectedRole, setSelectedRole] = useState<AccountType>('student');
 
-  // Sign In Form State — v1.0.52: email + password. The migration
-  // toggle shows the old Board Roll + PIN (students) / phone + PIN
-  // (teachers) fields for accounts created before v1.0.52.
+  // Sign In Form State — v1.0.52: email + password. (v1.0.55: the
+  // old Board Roll + PIN migration toggle was removed — there are no
+  // pre-v1.0.52 accounts left. "Forgot password?" is the way in for
+  // any account that has not set a password yet.)
   const [signInEmail, setSignInEmail] = useState('');
   const [signInPassword, setSignInPassword] = useState('');
-  const [migrationMode, setMigrationMode] = useState(false);
-  const [signInRoll, setSignInRoll] = useState('');
-  const [signInPin, setSignInPin] = useState('');
-  const [teacherPhoneOrEmail, setTeacherPhoneOrEmail] = useState('');
-  const [teacherPin, setTeacherPin] = useState('');
   const [teacherPassword, setTeacherPassword] = useState('');
   const [signInError, setSignInError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -187,10 +181,9 @@ export const WelcomeScreen: React.FC = () => {
   const [teacherSignUpConfirmPassword, setTeacherSignUpConfirmPassword] = useState('');
   const [teacherEmailVerified, setTeacherEmailVerified] = useState(false);
 
-  // v1.0.52: sign-in is email + password. migrationMode is the
-  // one-time path for accounts created before v1.0.52 (Board Roll +
-  // PIN for students, phone/email + PIN for teachers) — it lands in
-  // the forced-setup gate, where the account sets a password.
+  // v1.0.52: sign-in is email + password. (v1.0.55: the old
+  // Board Roll + PIN migration path was removed — no pre-v1.0.52
+  // accounts remain.)
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setSignInError('');
@@ -198,18 +191,6 @@ export const WelcomeScreen: React.FC = () => {
 
     try {
       if (selectedRole === 'teacher') {
-        if (migrationMode) {
-          if (!teacherPhoneOrEmail.trim() || !teacherPin.trim()) {
-            setSignInError(t('welcome.errMigrationRollPin'));
-            return;
-          }
-          const res = await teacherLoginMigration(teacherPhoneOrEmail.trim(), teacherPin.trim(), turnstileProof);
-          resetTurnstile();
-          if (!res.success) {
-            setSignInError(res.message);
-          }
-          return;
-        }
         if (!teacherEmail.trim() || !teacherPassword) {
           setSignInError(t('welcome.errTeacherCredentials'));
           return;
@@ -220,37 +201,6 @@ export const WelcomeScreen: React.FC = () => {
           setSignInError(res.message);
         }
       } else {
-        if (migrationMode) {
-          const cleanRoll = normalizeDigits(signInRoll);
-          const cleanPin = normalizeDigits(signInPin);
-          if (!cleanRoll || !cleanPin) {
-            setSignInError(t('welcome.errMigrationRollPin'));
-            return;
-          }
-          if (!/^\d{4,8}$/.test(cleanRoll)) {
-            setSignInError(t('welcome.errRollInvalid'));
-            return;
-          }
-          if (!/^\d{4,6}$/.test(cleanPin)) {
-            setSignInError(t('welcome.errPinInvalid'));
-            return;
-          }
-          const result = await authenticateStudentMigration(cleanRoll, cleanPin, selectedRole === 'class_captain' ? 'class_captain' : 'student', turnstileProof);
-          resetTurnstile();
-          if (result.requiresSmsVerification && result.smsChallengeId) {
-            setSmsChallenge({
-              id: result.smsChallengeId,
-              maskedPhone: result.maskedPhone,
-              name: result.name
-            });
-            setSmsCode('');
-            return;
-          }
-          if (!result.success) {
-            setSignInError(result.message);
-          }
-          return;
-        }
         const cleanEmail = signInEmail.trim().toLowerCase();
         if (!cleanEmail || !signInPassword) {
           setSignInError(t('welcome.errEmailPassword'));
@@ -685,7 +635,7 @@ export const WelcomeScreen: React.FC = () => {
             </div>
           )}
 
-          {/* SIGN IN — email + password, with SMS-code, forgot-password and migration (old roll+PIN) steps */}
+          {/* SIGN IN — email + password, with SMS-code and forgot-password steps */}
           {tab === 'signin' && (
             <>
               {forgotMode ? (
@@ -841,42 +791,6 @@ export const WelcomeScreen: React.FC = () => {
               ) : (
                 <form onSubmit={handleSignIn} className="space-y-3.5">
                   {selectedRole === 'teacher' ? (
-                    migrationMode ? (
-                      <>
-                        <p className="text-[11px] text-slate-500 bg-blue-50/60 border border-blue-100 p-2 rounded-xl">
-                          {t('welcome.migrationTeacherNote')}
-                        </p>
-                        <div>
-                          <label className="block text-xs font-semibold text-text-primary mb-1">
-                            {t('welcome.teacherPhoneEmail')}
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            placeholder="+880 1819-334455 or teacher@dpi.gov.bd"
-                            value={teacherPhoneOrEmail}
-                            onChange={(e) => setTeacherPhoneOrEmail(e.target.value)}
-                            className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold text-text-primary mb-1">
-                            {t('welcome.teacherPin')}
-                          </label>
-                          <input
-                            type="password"
-                            required
-                            maxLength={6}
-                            inputMode="numeric"
-                            placeholder={t('welcome.pinPlaceholder')}
-                            value={teacherPin}
-                            onChange={(e) => setTeacherPin(e.target.value)}
-                            className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 tracking-widest font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-                      </>
-                    ) : (
                       <>
                         <div>
                           <label className="block text-xs font-semibold text-text-primary mb-1">
@@ -917,48 +831,6 @@ export const WelcomeScreen: React.FC = () => {
                           {t('welcome.teacherPinNote')}
                         </p>
                       </>
-                    )
-                  ) : migrationMode ? (
-                    <>
-                      <p className="text-[11px] text-slate-500 bg-blue-50/60 border border-blue-100 p-2 rounded-xl">
-                        {t('welcome.migrationNote')}
-                      </p>
-                      <div>
-                        <label className="block text-xs font-semibold text-text-primary mb-1">
-                          {t('welcome.boardRoll')}
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          placeholder={t('welcome.boardRollPlaceholder')}
-                          value={signInRoll}
-                          onChange={(e) => setSignInRoll(e.target.value)}
-                          className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-text-primary mb-1">
-                          {t('welcome.pin')}
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          maxLength={6}
-                          inputMode="numeric"
-                          placeholder={t('welcome.pinPlaceholder')}
-                          value={signInPin}
-                          onChange={(e) => setSignInPin(e.target.value)}
-                          className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 tracking-widest font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      {selectedRole === 'class_captain' && (
-                        <p className="text-[11px] text-teal-700 bg-teal-50/70 border border-teal-200 p-2 rounded-xl">
-                          {t('welcome.captainLoginNote')}
-                        </p>
-                      )}
-                    </>
                   ) : (
                     <>
                       <div>
@@ -1004,13 +876,6 @@ export const WelcomeScreen: React.FC = () => {
                     </>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => { setMigrationMode(m => !m); setSignInError(''); }}
-                    className="text-[11px] font-semibold text-slate-500 hover:text-text-primary cursor-pointer"
-                  >
-                    {migrationMode ? t('welcome.useEmailLogin') : t('welcome.useOldLogin')}
-                  </button>
 
                   <TurnstileWidget key={turnstileKey} onToken={setTurnstileToken} />
 
