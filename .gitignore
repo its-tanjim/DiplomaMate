@@ -12,3 +12,7 @@ release/
 # BOOTSTRAP_TOKEN_FILE). A live admin-creation token must never reach
 # the public repo via `git add -A` on a fresh instance.
 data/.admin-bootstrap-token
+
+# v1.0.59: runtime-built gazette result index (Postgres JSON fallback).
+# Rebuilt from the board PDFs at boot; must never reach the public repo.
+data/gazette-index.json

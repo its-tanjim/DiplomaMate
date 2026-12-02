@@ -65,7 +65,7 @@ const EN: { title: string; updated: string; intro: string[]; sections: Section[]
     {
       h: '6. Third-party services',
       b: [
-        'BTEB Result Zone (btebresultszone.com) is a third-party site. Results shown from it are not verified by DiplomaMate. The official BTEB portal (result.bteb.gov.bd) is BTEB’s own site; you solve its own security check yourself.',
+        'BTEB results come only from BTEB’s own published gazettes (bteb.gov.bd), shown on DiplomaMate’s own result page. Gazettes publish GPA and referred subjects only — no subject marks and no CGPA.',
         'Job listings may link to outside sites (such as Careerjet, Bdjobs or BPSC). Those sites have their own terms and DiplomaMate is not responsible for them.',
         'Google / Facebook sign-in appears only if it is enabled in the app build. In the current live build neither button appears.',
         'Cloudflare Turnstile may check that you are not an automated bot when you sign in or sign up.',
@@ -183,7 +183,7 @@ const BN: typeof EN = {
     {
       h: '৬. তৃতীয় পক্ষের সেবা',
       b: [
-        'BTEB Result Zone (btebresultszone.com) একটি তৃতীয় পক্ষের সাইট। সেখান থেকে দেখানো রেজাল্ট DiplomaMate যাচাই করে না। অফিসিয়াল BTEB পোর্টাল (result.bteb.gov.bd) BTEB-এর নিজস্ব সাইট; এর নিরাপত্তা যাচাই আপনাকেই করতে হবে।',
+        'BTEB-এর ফলাফল শুধু BTEB-এর নিজস্ব প্রকাশিত গেজেট (bteb.gov.bd) থেকে আসে এবং DiplomaMate-এর নিজের ফলাফল পেজে দেখানো হয়। গেজেটে শুধু GPA ও রেফার্ড বিষয় প্রকাশিত হয় — বিষয়ভিত্তিক নম্বর ও CGPA থাকে না।',
         'চাকরির তালিকা বাইরের সাইটের (যেমন Careerjet, Bdjobs বা BPSC) লিংক দিতে পারে। ওই সাইটগুলোর নিজস্ব শর্ত আছে এবং DiplomaMate সেগুলোর জন্য দায়ী নয়।',
         'Google / Facebook সাইন-ইন তখনই দেখা যায় যখন অ্যাপের বিল্ডে তা চালু থাকে। বর্তমান লাইভ সংস্করণে কোনো বোতামই দেখা যায় না।',
         'সাইন-ইন বা সাইন-আপের সময় আপনি স্বয়ংক্রিয় বট নন তা যাচাই করতে Cloudflare Turnstile ব্যবহার হতে পারে।',

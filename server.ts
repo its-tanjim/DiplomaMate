@@ -126,6 +126,14 @@ import {
   validateResultJson,
   validateRosterJson
 } from './src/services/geminiClient';
+// v1.0.59: gazette-only results — the per-roll index built from the
+// board's public gazette PDFs (server/gazetteIndexer.ts).
+import {
+  getGazetteBuildState,
+  getGazetteResult,
+  isGazetteIndexReady,
+  startGazetteIndexBuild
+} from './server/gazetteIndexer';
 // Phase 4 route migrations 1–8: GET /api/communities, /recommended,
 // /api/roster, POST /api/students/login (read half), the captain list /
 // quota reads (GET /api/admin/management, GET /api/admin/accounts/:id),
@@ -363,7 +371,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
       "img-src 'self' data: blob: https:",
       "media-src 'self' blob: data:",
       `connect-src ${cspConnectSrc}`,
-      "frame-src 'self' https://btebresultszone.com https://result.bteb.gov.bd https://accounts.google.com https://www.facebook.com https://challenges.cloudflare.com",
+      "frame-src 'self' https://accounts.google.com https://www.facebook.com https://challenges.cloudflare.com",
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",
@@ -630,7 +638,6 @@ const PUBLIC_MUTATING_ROUTES = new Set([
   'POST /api/teachers/login',
   'POST /api/verification/teacher-approve', // PIN-authenticated internally
   'POST /api/results/group', // public result lookup
-  'POST /api/results/bteb-official' // v1.0.58: public result lookup, captcha-gated + rate-limited internally
 ]);
 
 function requireAuthForMutations(req: Request, res: Response, next: NextFunction) {
@@ -7763,9 +7770,8 @@ app.get('/api/results/lookup', async (req: Request, res: Response) => {
       rollNumber: rawRoll,
       externalUnavailable: true,
       manualVerificationRequired: true,
-      officialPortalUrl: 'https://result.bteb.gov.bd/result-search',
       error:
-        'This roll is not present in DiplomaMate’s imported official Gazette records. The official BTEB portal requires registration number, exam details, and a manual security check, so DiplomaMate cannot verify this result automatically. Open the official portal or ask an administrator to import the official result file.'
+        'This roll is not present in DiplomaMate’s imported official Gazette records. Ask an administrator to import the official Gazette result file for this examination.'
     });
   } catch (err: any) {
     const errorType = err instanceof Error ? err.name : 'UnknownError';
@@ -7778,1016 +7784,161 @@ app.get('/api/results/lookup', async (req: Request, res: Response) => {
 });
 
 /**
- * 9B-2. LIVE BTEB RESULT ZONE LOOKUP (`GET /api/results/result-zone`)
+ * 9B-2. GAZETTE-ONLY RESULT LOOKUP (`GET /api/results/gazette`)
  *
- * Renders a roll's result from BTEB Result Zone (btebresultszone.com) as
- * clean JSON so the app can show its OWN native result page instead of
- * opening the Result Zone portal in an iframe (v1.0.57).
+ * Renders a roll's result from the board's own published gazettes —
+ * the ONLY result source in v1.0.59. The server downloads the public
+ * gazette PDFs from Google Drive (or parses local PDFs from
+ * GAZETTE_SEED_DIR), extracts text with the in-repo pure-TS PDF
+ * extractor, parses them, and merges them into a per-roll index
+ * (server/gazetteIndexer.ts; Postgres table `gazette_results` with a
+ * JSON fallback to data/gazette-index.json). The index builds in the
+ * background at boot and never blocks or crashes it.
  *
- * How it works (verified against the live site 2026-12-02):
- * - Primary source is Result Zone's own JSON API:
- *   GET /api/student-results?roll=<roll>&curriculumId=diploma_in_engineering
- *   → {success:true, data:[{roll, curriculumId, regulation, institute,
- *   currentFailedSubjects, semesterResults, latestResults}]}. A plain
- *   server-side GET of the /results/<roll> HTML page returns a Next.js
- *   SPA shell with NO result data in it — a naive HTML scrape WILL NOT
- *   WORK. (The harness still fetches the RSC flight payload directly
- *   as its INDEPENDENT ground truth for the field-by-field diff.)
- * - One board roll exists in several BTEB exams: roll 843902 once
- *   showed an HSC (BMT) result in the app while Result Zone's own
- *   search showed Diploma in Engineering. The curriculum filter is
- *   therefore NEVER trusted blindly — the server accepts only entries
- *   that echo this roll AND curriculumId diploma_in_engineering, and
- *   fails closed on zero or multiple matching entries.
+ * This REPLACES the v1.0.57 Result Zone lookup and the v1.0.58
+ * Official BTEB portal lookup (both removed in v1.0.59): Result Zone
+ * 403s Render's server IP, and the official portal needs a
+ * human-solved captcha per lookup. The gazette path needs neither —
+ * roll only, no captcha, no reg number — and the data is the board's
+ * own published record.
  *
- * FAIL-CLOSED (the user's core demand — a wrong result must NEVER be
- * shown): the endpoint returns `available: true` ONLY when every required
- * field validates AND the cross-checks pass. Anything missing, malformed,
- * or inconsistent returns `available: false` with a reason and NO result
- * data — never partial, guessed, or placeholder data. The client falls
- * back to the existing Result Zone iframe viewer in that case.
- * - No CGPA is ever computed here: Result Zone does not publish a CGPA in
- *   this payload, and computing one from the (possibly partial) semester
- *   GPAs is PROVEN wrong — roll 542889's semesters 4-8 weight to 3.50
- *   while the site's own CGPA is 3.43 (semesters 1-3 are absent from the
- *   payload). Per-semester GPA is shown only when the source provides it.
- * - Upstream base URL is overridable via RESULT_ZONE_BASE_URL (default
- *   https://btebresultszone.com); used by the v1.0.57 harness to prove
- *   the upstream-failure path. No new env var is needed in production.
- * - Cloudflare Worker proxy (RESULT_ZONE_PROXY_URL, default
- *   https://diplomamate-rz-proxy.its-tanjim-06.workers.dev; empty
- *   disables it): tried FIRST because Render's egress gets HTTP 403
- *   from Result Zone while a Worker fetch gets 200 (live 2026-12-02).
- *   The workers.dev URL is used because Cloudflare's edge on OUR zone
- *   403s Render's datacenter IP too (proven live 2026-12-02: the
- *   zone-hosted https://rz-proxy.diplomamate.online also returned 403
- *   via proxy, while the same request via workers.dev returned 200);
- *   the zone URL stays live as a backup, switchable via the env var. A
- *   proxy non-200 or fetch failure is a TRANSPORT failure — the direct
- *   fetch is tried next, never a not_found. Only a 200 with
- *   success:false / no Diploma entry is a genuine not_found. The proxy
- *   must return the upstream JSON verbatim: the rz-probe diagnostic
- *   envelope ({upstreamStatus, ok, bytes, head} — head truncated to
- *   500 chars) is NOT a passthrough and cannot stand in for the proxy.
- * - Ground-truth quirks found live (do NOT "fix" these — they are the
- *   source's real shapes): a subject's `type` can be "T,P" (examined as
- *   theory + practical); a passed semester's gazette entry OMITS
- *   `failedSubjects` entirely (absent = zero failed) and carries a GPA
- *   instead; a `failedSubjects` entry can have `passed: true` (the
- *   subject was cleared in that gazette — only `currentFailedSubjects`
- *   is the true "yet to pass" list).
- * - In-memory cache: positive results 24h, not-found 1h (a newly
- *   published result can appear later); upstream failures are NOT cached.
- *   Concurrent lookups for the same roll share one upstream fetch.
+ * FAIL-CLOSED (same rule as v1.0.57/v1.0.58): the endpoint ALWAYS
+ * answers HTTP 200 {success:true, available, reason?, data?} and
+ * returns `available: true` ONLY when the roll is in the built index
+ * with a fully valid record. Anything else is available:false with a
+ * reason and NO result data — never partial, guessed, or placeholder
+ * data. Reasons: invalid_roll (not exactly 6 digits) / not_found /
+ * not_indexed (index not ready yet) / upstream_unavailable (index
+ * build failed). No CGPA is ever computed (gazettes publish no CGPA);
+ * no marks are ever shown (gazettes have none); subject names are
+ * empty strings — the client resolves codes from its own catalog.
+ * No lookup caching: every lookup reads the live in-memory index.
+ * Each semesterResults entry carries `promoted` (semesters 1-7
+ * unless the roll was dropped out in that gazette) and its
+ * publication carries `promotionType: 'promoted'` when promoted —
+ * the client badge for a FAILED-but-promoted semester (e.g. roll
+ * 843906 sem 3) depends on these flags.
  */
-const resultZoneLookupLimiter = createRateLimiter({
+const gazetteLookupLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 60,
-  key: (req) => `rzlookup:${getClientIp(req)}`,
+  key: (req) => `gazettelookup:${getClientIp(req)}`,
   message: 'Too many result lookups. Please wait a few minutes and try again.'
 });
 
-const RESULT_ZONE_BASE_URL = (process.env.RESULT_ZONE_BASE_URL || 'https://btebresultszone.com').replace(/\/+$/, '');
-const RESULT_ZONE_UPSTREAM_TIMEOUT_MS = 20000;
-// Cloudflare Worker proxy for Result Zone (default
-// https://diplomamate-rz-proxy.its-tanjim-06.workers.dev; empty string
-// disables the proxy, direct only). Render's egress gets HTTP 403 from
-// Result Zone directly while a Worker fetch gets 200 (proven live
-// 2026-12-02), so the proxy is tried FIRST and the direct fetch is the
-// fallback. The workers.dev URL is the default because Cloudflare's
-// edge on our own zone 403s Render's datacenter IP too — the
-// zone-hosted https://rz-proxy.diplomamate.online returned 403 via
-// proxy while the same request via workers.dev returned 200 (proven
-// live 2026-12-02); the zone URL stays live as a backup, switchable
-// via RESULT_ZONE_PROXY_URL. The proxy must return the upstream JSON
-// body VERBATIM (same shape as a direct fetch); it is our own Worker
-// — no key, no auth header. No env var is needed in production (the
-// default is baked in).
-const RESULT_ZONE_PROXY_URL = (process.env.RESULT_ZONE_PROXY_URL ?? 'https://diplomamate-rz-proxy.its-tanjim-06.workers.dev').replace(/\/+$/, '');
-const RESULT_ZONE_POSITIVE_CACHE_MS = 24 * 60 * 60 * 1000;
-const RESULT_ZONE_NOT_FOUND_CACHE_MS = 60 * 60 * 1000;
-
-type ResultZoneFailedSubject = {
-  subCode: number;
-  subName: string;
-  type: string;
-  originSemester: number;
-  passed: boolean;
-};
-type ResultZonePublication = {
-  date: string;
-  fileName?: string;
-  gpa?: number;
-  promotionType?: string;
-  republished?: boolean;
-  failedSubjects: ResultZoneFailedSubject[];
-};
-type ResultZoneSemester = {
-  semester: number;
-  status: string;
-  publications: ResultZonePublication[];
-};
-type ResultZoneResult = {
-  roll: number;
-  regulation: number;
-  curriculumId: string;
-  institute: { code?: number; district: string; name: string; districtBn?: string; nameBn?: string };
-  currentFailedSubjects: Omit<ResultZoneFailedSubject, 'passed'>[];
-  semesterResults: ResultZoneSemester[];
-};
-type ResultZoneCacheEntry = { at: number; payload: { available: boolean; reason?: string; result?: ResultZoneResult } };
-const resultZoneCache = new Map<string, ResultZoneCacheEntry>();
-const resultZoneInflight = new Map<string, Promise<ResultZoneCacheEntry['payload']>>();
-
-function resultZoneNormalizeDate(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const cleaned = raw.startsWith('$D') ? raw.slice(2) : raw;
-  const ms = Date.parse(cleaned);
-  if (!Number.isFinite(ms)) return null;
-  const d = new Date(ms);
-  if (d.getUTCFullYear() < 2000 || d.getUTCFullYear() > 2100) return null;
-  return d.toISOString();
-}
-
-function resultZoneIsValidSubject(value: unknown, requireFailed: boolean): value is ResultZoneFailedSubject {
-  if (!value || typeof value !== 'object') return false;
-  const s = value as Record<string, unknown>;
-  if (typeof s.subCode !== 'number' || !Number.isInteger(s.subCode) || s.subCode < 10000 || s.subCode > 99999) return false;
-  if (typeof s.subName !== 'string' || !s.subName.trim()) return false;
-  // Type is Theory / Practical — or BOTH ("T,P": e.g. 25911 Mathematics-I
-  // is examined as theory + practical). Any comma combination of T/P.
-  if (typeof s.type !== 'string' || !s.type.split(',').every((part) => part === 'T' || part === 'P')) return false;
-  if (typeof s.originSemester !== 'number' || !Number.isInteger(s.originSemester) || s.originSemester < 1 || s.originSemester > 8) return false;
-  if (typeof s.passed !== 'boolean') return false;
-  if (requireFailed && s.passed !== false) return false;
-  return true;
-}
-
-// Strict validation of one parsed `"result"` object. Returns the cleaned
-// result (only validated fields) or null when anything is off.
-function validateResultZoneResult(raw: unknown, requestedRoll: number): ResultZoneResult | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const o = raw as Record<string, unknown>;
-  if (o.roll !== requestedRoll) return null;
-  if (o.curriculumId !== 'diploma_in_engineering') return null;
-  if (typeof o.regulation !== 'number' || ![2010, 2016, 2022].includes(o.regulation)) return null;
-
-  const inst = o.institute as Record<string, unknown> | null;
-  if (!inst || typeof inst !== 'object') return null;
-  if (typeof inst.name !== 'string' || !inst.name.trim()) return null;
-  if (typeof inst.district !== 'string' || !inst.district.trim()) return null;
-  if (inst.code !== undefined && (typeof inst.code !== 'number' || !Number.isInteger(inst.code) || inst.code <= 0)) return null;
-
-  if (!Array.isArray(o.currentFailedSubjects)) return null;
-  for (const f of o.currentFailedSubjects) {
-    if (!resultZoneIsValidSubject(f, true)) return null;
+app.get('/api/results/gazette', gazetteLookupLimiter, async (req: Request, res: Response) => {
+  const rawRoll = normalizeBtebRollDigits(String(req.query.roll || ''));
+  // Fail-closed contract: malformed rolls, missing results, and index
+  // problems ALL answer 200 with available:false. This endpoint never
+  // returns partial or guessed result data.
+  if (!rawRoll || !/^\d{6}$/.test(rawRoll)) {
+    return res.status(200).json({ success: true, available: false, reason: 'invalid_roll', source: 'bteb_gazette' });
   }
-  const currentFailed = (o.currentFailedSubjects as ResultZoneFailedSubject[]).map((f) => ({
-    subCode: f.subCode,
-    subName: f.subName.trim(),
-    type: f.type,
-    originSemester: f.originSemester
-  }));
-
-  if (!Array.isArray(o.semesterResults) || o.semesterResults.length === 0) return null;
-  const seenSemesters = new Set<number>();
-  const semesterResults: ResultZoneSemester[] = [];
-  for (const entry of o.semesterResults) {
-    if (!entry || typeof entry !== 'object') return null;
-    const sem = entry as Record<string, unknown>;
-    if (typeof sem.semester !== 'number' || !Number.isInteger(sem.semester) || sem.semester < 1 || sem.semester > 8) return null;
-    if (seenSemesters.has(sem.semester)) return null;
-    seenSemesters.add(sem.semester);
-    if (typeof sem.status !== 'string' || !sem.status.trim()) return null;
-    if (!Array.isArray(sem.results) || sem.results.length === 0) return null;
-    const publications: ResultZonePublication[] = [];
-    for (const pub of sem.results) {
-      if (!pub || typeof pub !== 'object') return null;
-      const p = pub as Record<string, unknown>;
-      const date = resultZoneNormalizeDate(p.date);
-      if (!date) return null;
-      if (p.semester !== sem.semester) return null;
-      // failedSubjects is OPTIONAL on a publication: a passed semester's
-      // gazette entry carries a GPA and omits the list entirely (absent
-      // means zero failed subjects). When present it must be a valid array.
-      if (p.failedSubjects !== undefined && !Array.isArray(p.failedSubjects)) return null;
-      const failedList = (p.failedSubjects as unknown[] | undefined) || [];
-      for (const f of failedList) {
-        if (!resultZoneIsValidSubject(f, false)) return null;
+  try {
+    if (!isGazetteIndexReady()) {
+      const buildState = getGazetteBuildState();
+      const reason = buildState.status === 'failed' ? 'upstream_unavailable' : 'not_indexed';
+      return res.status(200).json({ success: true, available: false, reason, source: 'bteb_gazette' });
+    }
+    const record = getGazetteResult(rawRoll);
+    if (!record) {
+      return res.status(200).json({ success: true, available: false, reason: 'not_found', source: 'bteb_gazette' });
+    }
+    // Shape mirrors the old Result Zone response so the client result
+    // layout can be reused. currentFailedSubjects: every subject
+    // still failed in the LATEST semester's gazette entry (the gazette
+    // lists failed-current + referred-previous subjects together, so
+    // the latest list IS the still-failed list). originSemester is the
+    // earliest semester whose gazette first named the subject.
+    const firstSeenSemester = new Map<string, number>();
+    for (const sem of record.semesters) {
+      for (const s of sem.referredSubjects) {
+        if (!firstSeenSemester.has(s.subCode)) firstSeenSemester.set(s.subCode, sem.semester);
       }
-      if (p.gpa !== undefined && (typeof p.gpa !== 'number' || !Number.isFinite(p.gpa) || p.gpa < 0 || p.gpa > 4)) return null;
-      if (p.promotionType !== undefined && (typeof p.promotionType !== 'string' || !p.promotionType.trim())) return null;
-      if (p.republished !== undefined && typeof p.republished !== 'boolean') return null;
-      const publication: ResultZonePublication = {
-        date,
-        failedSubjects: (failedList as ResultZoneFailedSubject[]).map((f) => ({
-          subCode: f.subCode,
-          subName: f.subName.trim(),
-          type: f.type,
-          originSemester: f.originSemester,
-          passed: f.passed
+    }
+    const latestSem = record.semesters[record.semesters.length - 1];
+    const currentFailedSubjects = latestSem.referredSubjects.map((s) => ({
+      originSemester: firstSeenSemester.get(s.subCode) ?? latestSem.semester,
+      subCode: Number(s.subCode),
+      subName: '',
+      type: s.type,
+      passed: false
+    }));
+    const semesterResults = record.semesters.map((sem) => {
+      // Promoted to the next semester: semesters 1-7 unless the roll
+      // was dropped out in that gazette (the indexer's `promoted`
+      // flag already encodes exactly that). The client shows its
+      // "Promoted to the next semester" badge from this flag — it is
+      // what makes a FAILED-but-promoted semester (e.g. roll 843906
+      // sem 3: referred yet promoted to sem 4) display the badge.
+      // Older JSON indexes written before v1.0.59 may lack the flag;
+      // derive it the same way as a fallback.
+      const promoted = typeof sem.promoted === 'boolean'
+        ? sem.promoted
+        : sem.semester >= 1 && sem.semester <= 7 && sem.status !== 'droppedOut';
+      const publication: {
+        publishedDate: string;
+        fileName: string;
+        gpa?: number;
+        promotionType?: string;
+        subjects: { subCode: number; subName: string; type: string; passed: boolean }[];
+      } = {
+        publishedDate: sem.publishedDate,
+        fileName: sem.fileName,
+        subjects: sem.referredSubjects.map((s) => ({
+          subCode: Number(s.subCode),
+          subName: '',
+          type: s.type,
+          passed: false
         }))
       };
-      if (typeof p.fileName === 'string' && p.fileName.trim()) publication.fileName = p.fileName;
-      if (typeof p.gpa === 'number') publication.gpa = p.gpa;
-      if (typeof p.promotionType === 'string' && p.promotionType.trim()) publication.promotionType = p.promotionType.trim();
-      if (typeof p.republished === 'boolean') publication.republished = p.republished;
-      publications.push(publication);
-    }
-    // Newest publication first (the site lists gazettes newest-first).
-    publications.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-    semesterResults.push({ semester: sem.semester, status: String(sem.status).trim(), publications });
-  }
-
-  // Cross-check: every currently-failed subject must appear (same code,
-  // name, type, origin semester, still failed) in some semester's LATEST
-  // publication. A subject cleared in a later gazette drops out of the
-  // current list even though older publications still name it — so this
-  // is a subset check, never an equality check.
-  const latestFailed = new Map<number, ResultZoneFailedSubject>();
-  for (const sem of semesterResults) {
-    for (const f of sem.publications[0].failedSubjects) {
-      if (!f.passed) latestFailed.set(f.subCode, f);
-    }
-  }
-  for (const f of currentFailed) {
-    const match = latestFailed.get(f.subCode);
-    if (!match || match.subName !== f.subName || match.type !== f.type || match.originSemester !== f.originSemester) return null;
-  }
-
-  const institute: ResultZoneResult['institute'] = {
-    district: String(inst.district).trim(),
-    name: String(inst.name).trim()
-  };
-  if (typeof inst.code === 'number') institute.code = inst.code;
-  if (typeof inst.districtBn === 'string' && inst.districtBn.trim()) institute.districtBn = inst.districtBn;
-  if (typeof inst.nameBn === 'string' && inst.nameBn.trim()) institute.nameBn = inst.nameBn;
-
-  return {
-    roll: requestedRoll,
-    regulation: o.regulation as number,
-    curriculumId: 'diploma_in_engineering',
-    institute,
-    currentFailedSubjects: currentFailed,
-    semesterResults
-  };
-}
-
-type ResultZoneUpstreamOutcome =
-  | { kind: 'payload'; payload: ResultZoneCacheEntry['payload'] }
-  | { kind: 'transport' };
-
-// One upstream attempt-set against a single base URL (the Cloudflare
-// Worker proxy, or Result Zone directly). Owns the 429 / fetch-failure
-// retry (once, after a 2s backoff) for THAT upstream. Returns a final
-// payload when the upstream answered 200 (available:true, genuine
-// not_found, or ambiguous — all fail-closed as before), or 'transport'
-// when the upstream is unusable (non-200 after the retry, fetch failure,
-// unreadable JSON) so the caller can try the next upstream. A proxy
-// non-200 is NEVER a not_found — only a 200 with success:false / no
-// Diploma entry is.
-async function fetchResultZoneFrom(baseUrl: string, label: string, roll: number): Promise<ResultZoneUpstreamOutcome> {
-  const key = String(roll);
-  // Result Zone's API rate-limits bursts (HTTP 429 seen after a few
-  // rapid lookups, and the sandbox shares an egress IP): retry once
-  // after a short backoff, for 429s and for transient fetch failures.
-  // Still fail-closed — a second failure returns 'transport', never
-  // partial data.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const url = `${baseUrl}/api/student-results?roll=${roll}&curriculumId=diploma_in_engineering`;
-      const res = await fetch(url, {
-        headers: {
-          Accept: 'application/json',
-          // Referer/Origin always name the Result Zone results page —
-          // what a browser on the site would send. For the proxy this
-          // matters if the Worker forwards headers: the upstream then
-          // sees a same-origin navigation from the site's own results
-          // page (the same lesson as the CareerJet Referer fix).
-          Referer: `${RESULT_ZONE_BASE_URL}/results/${roll}?curriculumId=diploma_in_engineering`,
-          Origin: RESULT_ZONE_BASE_URL,
-          'Accept-Language': 'en-US,en;q=0.9',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
-        },
-        signal: AbortSignal.timeout(RESULT_ZONE_UPSTREAM_TIMEOUT_MS)
-      });
-      if (res.status === 429 && attempt === 0) {
-        console.warn(`[Result Zone] roll=${roll} via ${label} upstream HTTP 429 — retrying once after backoff.`);
-        await new Promise((r) => setTimeout(r, 2000));
-        continue;
-      }
-      if (!res.ok) {
-        console.warn(`[Result Zone] roll=${roll} via ${label} upstream HTTP ${res.status} — transport failure, no result from this upstream.`);
-        return { kind: 'transport' };
-      }
-      const body = await res.json().catch(() => null) as { success?: unknown; data?: unknown; error?: unknown } | null;
-      if (!body || typeof body !== 'object') {
-        console.warn(`[Result Zone] roll=${roll} via ${label} upstream returned unreadable JSON — transport failure.`);
-        return { kind: 'transport' };
-      }
-      if (body.success !== true || !Array.isArray(body.data)) {
-        // The API answers {success:false, error:"No results found"} for
-        // rolls with no Diploma result — a clean not-found, not an error.
-        const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
-        resultZoneCache.set(key, { at: Date.now(), payload });
-        return { kind: 'payload', payload };
-      }
-      // The curriculum filter is requested, but NEVER trust it blindly:
-      // one board roll exists in several BTEB exams (roll 843902 once
-      // showed an HSC/BMT result in the app). Accept only entries that
-      // echo this roll AND diploma_in_engineering. Zero matches = not
-      // found; more than one matching entry = ambiguous, fail closed.
-      const matches = (body.data as unknown[]).filter(
-        (e) => !!e && typeof e === 'object' && (e as Record<string, unknown>).roll === roll &&
-          (e as Record<string, unknown>).curriculumId === 'diploma_in_engineering'
-      );
-      if (matches.length === 0) {
-        console.warn(`[Result Zone] roll=${roll} via ${label} upstream returned no Diploma entry — treating as not found.`);
-        const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
-        resultZoneCache.set(key, { at: Date.now(), payload });
-        return { kind: 'payload', payload };
-      }
-      if (matches.length > 1) {
-        console.warn(`[Result Zone] roll=${roll} via ${label} upstream returned ${matches.length} Diploma entries — ambiguous, no result returned.`);
-        return { kind: 'payload', payload: { available: false, reason: 'ambiguous' } };
-      }
-      const parsed = validateResultZoneResult(matches[0], roll);
-      if (!parsed) {
-        console.warn(`[Result Zone] roll=${roll} via ${label} upstream entry failed strict validation — no result returned.`);
-        const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
-        resultZoneCache.set(key, { at: Date.now(), payload });
-        return { kind: 'payload', payload };
-      }
-      const payload: ResultZoneCacheEntry['payload'] = { available: true, result: parsed };
-      resultZoneCache.set(key, { at: Date.now(), payload });
-      console.info(`[Result Zone] roll=${roll} via ${label} upstream ${res.status} parse=ok semesters=${parsed.semesterResults.length} failedNow=${parsed.currentFailedSubjects.length}`);
-      return { kind: 'payload', payload };
-    } catch (err: any) {
-      const kind = err?.name === 'TimeoutError' ? 'timeout' : (err?.name || 'fetch-error');
-      if (attempt === 0) {
-        console.warn(`[Result Zone] roll=${roll} via ${label} upstream fetch failed (${kind}) — retrying once after backoff.`);
-        await new Promise((r) => setTimeout(r, 2000));
-        continue;
-      }
-      console.warn(`[Result Zone] roll=${roll} via ${label} upstream fetch failed (${kind}) — transport failure.`);
-      return { kind: 'transport' };
-    }
-  }
-  return { kind: 'transport' };
-}
-
-async function fetchResultZoneResult(roll: number): Promise<ResultZoneCacheEntry['payload']> {
-  const key = String(roll);
-  const cached = resultZoneCache.get(key);
-  if (cached) {
-    const ttl = cached.payload.available ? RESULT_ZONE_POSITIVE_CACHE_MS : RESULT_ZONE_NOT_FOUND_CACHE_MS;
-    if (Date.now() - cached.at < ttl) return cached.payload;
-    resultZoneCache.delete(key);
-  }
-  const inflight = resultZoneInflight.get(key);
-  if (inflight) return inflight;
-  const task = (async (): Promise<ResultZoneCacheEntry['payload']> => {
-    // Proxy FIRST: Render's egress gets HTTP 403 from Result Zone
-    // directly while a Cloudflare Worker fetch gets 200 (proven live
-    // 2026-12-02). A proxy transport failure falls back to the direct
-    // fetch — never a not_found. Only when BOTH upstreams are unusable
-    // is the lookup upstream_unavailable.
-    if (RESULT_ZONE_PROXY_URL) {
-      const viaProxy = await fetchResultZoneFrom(RESULT_ZONE_PROXY_URL, 'proxy', roll);
-      if (viaProxy.kind === 'payload') return viaProxy.payload;
-      console.warn(`[Result Zone] roll=${roll} proxy transport failure — falling back to direct fetch.`);
-    }
-    const viaDirect = await fetchResultZoneFrom(RESULT_ZONE_BASE_URL, 'direct', roll);
-    if (viaDirect.kind === 'payload') return viaDirect.payload;
-    return { available: false, reason: 'upstream_unavailable' };
-  })();
-  resultZoneInflight.set(key, task);
-  try {
-    return await task;
-  } finally {
-    resultZoneInflight.delete(key);
-  }
-}
-
-app.get('/api/results/result-zone', resultZoneLookupLimiter, async (req: Request, res: Response) => {
-  const rawRoll = normalizeBtebRollDigits(String(req.query.roll || ''));
-  // Fail-closed contract: malformed rolls, missing results, and upstream
-  // failures ALL answer 200 with available:false — the client falls back
-  // to the Result Zone iframe viewer. This endpoint never returns partial
-  // or guessed result data.
-  if (!rawRoll || !/^\d{4,8}$/.test(rawRoll)) {
-    return res.status(200).json({ success: true, available: false, reason: 'invalid_roll', source: 'btebresultszone.com' });
-  }
-  const roll = Number(rawRoll);
-  try {
-    const payload = await fetchResultZoneResult(roll);
-    if (!payload.available) {
-      return res.status(200).json({ success: true, available: false, reason: payload.reason || 'not_found', source: 'btebresultszone.com' });
-    }
-    return res.status(200).json({
-      success: true,
-      available: true,
-      source: 'btebresultszone.com',
-      fetchedAt: new Date().toISOString(),
-      result: payload.result
-    });
-  } catch (err: any) {
-    console.error(`[Result Zone] roll=${roll} lookup failed (${err?.name || 'UnknownError'}) — no result returned.`);
-    return res.status(200).json({ success: true, available: false, reason: 'upstream_unavailable', source: 'btebresultszone.com' });
-  }
-});
-
-/**
- * 9B-3. LIVE OFFICIAL BTEB RESULT LOOKUP (`/api/results/bteb-official/*`)
- *
- * Renders a student's result from the OFFICIAL BTEB portal
- * (result.bteb.gov.bd/result-search) on the app's own native result page
- * (v1.0.58). This is the board's own data — full marksheet + GPA/CGPA —
- * unlike Result Zone (v1.0.57), which only needs a roll.
- *
- * How it works (verified against the live portal's own frontend JS,
- * /assets/result-C1aOT_4Q.js, and its API, 2026-12-02):
- * - The portal's public API lives under /api/public (same-origin):
- *   GET /captcha → {image (base64 PNG data URI), question, token,
- *   expiresIn}; GET /curriculums → [{id, curriculumCode, curriculumName,
- *   totalSemesters, isActive, ...}] (Diploma-in-Engineering id 4, code
- *   "15" — code "14" is the Naval variant; see the diploma-group note
- *   below); GET /active-publications → {resultDayActive, options};
- *   POST /result with {curriculumCode, rollNo, regNo, semester, examYear,
- *   captchaToken, captchaAnswer} → {code, message, data}. A dummy POST
- *   returns {"code":"INVALID_INPUT"} — the endpoint is reachable and
- *   speaks JSON. The portal's own form validates: roll exactly 6
- *   digits; reg 6 or 10 digits; exam year 4 digits, 2000..current year;
- *   captcha answer non-empty. Error code CAPTCHA_INVALID means the
- *   security-check answer was wrong.
- * - The lookup needs a HUMAN-solved captcha per search: the server
- *   relays the captcha image + token to the app, the student reads the
- *   image and types the answer, the server forwards it. The server can
- *   NEVER solve the captcha itself.
- * - The response `data` shape (from the portal's own result-sheet
- *   rendering code): {student: {studentRoll, studentName, regNo,
- *   fatherName, motherName, dateOfBirth: {numeric}, studySession,
- *   curriculum: {code, name}, technology: {code, name}},
- *   semesters: [{semester, meta: {examYear}, institute: {code, name},
- *   resultRow: {student_type}, gpa: {status, gpa, cgpa, gpa1..gpa7},
- *   subjects: [{subjectCode, subjectName, fullMark, totalMark,
- *   creditHour, gradeLetter, gradePoint}], optionalSubjects: [...] }],
- *   marksVisible: boolean}. The portal renders semesters[0] only, and
- *   shows the CGPA ladder (gpa1..gpa7) + CGPA only on the FINAL semester
- *   (the plain Diploma-in-Engineering curriculum is 8 semesters). Marks
- *   show only when marksVisible.
- *
- * FAIL-CLOSED (same rule as v1.0.57): available:true ONLY when the
- * echoed roll + reg + semester match the request, the response
- * curriculum code EQUALS the code the student selected (default "15",
- * plain Diploma-in-Engineering), and every subject row validates.
- * Anything else returns available:false with a reason and NO result
- * data. NEVER compute a CGPA: only the cgpa the board itself returns
- * is shown (v1.0.57 proved computing one from partial GPAs wrong).
- * - Never log regNumber or captchaAnswer: logs carry roll + semester +
- *   exam year only.
- * - Upstream order is DIRECT first, Worker proxy fallback (the reverse
- *   of Result Zone, which is proxy-first because Result Zone 403s
- *   Render's IP outright): result.bteb.gov.bd has NOT been proven to
- *   block Render yet, so direct is tried first. The proxy
- *   (BTEB_OFFICIAL_PROXY_URL, default
- *   https://rz-proxy.diplomamate.online — the workers.dev URL hangs on
- *   POST /result, proven 2026-12-02 — empty disables it) forwards /api/bteb-public/* to /api/public/* with
- *   Origin: https://result.bteb.gov.bd and returns the upstream body
- *   verbatim (verified live 2026-12-02). A proxy non-200 / fetch
- *   failure is a TRANSPORT failure, never a not_found or captcha error.
- * - Cache: NONE for lookups, by design. A positive result is NOT
- *   cached for 24h (unlike Result Zone): every lookup carries a fresh
- *   single-use captcha, and the captcha is the only proof the request
- *   is human. Caching a positive would let a LATER lookup with a WRONG
- *   captcha return the cached result without ever checking the
- *   captcha — the harness caught exactly that (a wrong captcha after a
- *   valid lookup returned available:true). Concurrent identical
- *   lookups still share one upstream fetch (in-flight dedupe).
- *   Captchas are NEVER cached. Curriculums are cached 24h server-side
- *   (static list).
- */
-const btebOfficialCaptchaLimiter = createRateLimiter({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  key: (req) => `btebofficial-captcha:${getClientIp(req)}`,
-  message: 'Too many captcha requests. Please wait a few minutes and try again.'
-});
-const btebOfficialLookupLimiter = createRateLimiter({
-  windowMs: 15 * 60 * 1000,
-  max: 30,
-  key: (req) => `btebofficial-lookup:${getClientIp(req)}`,
-  message: 'Too many result lookups. Please wait a few minutes and try again.'
-});
-const btebOfficialCurriculumsLimiter = createRateLimiter({
-  windowMs: 15 * 60 * 1000,
-  max: 60,
-  key: (req) => `btebofficial-curriculums:${getClientIp(req)}`,
-  message: 'Too many requests. Please wait a few minutes and try again.'
-});
-
-const BTEB_OFFICIAL_BASE_URL = (process.env.BTEB_OFFICIAL_BASE_URL || 'https://result.bteb.gov.bd').replace(/\/+$/, '');
-const BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS = 20000;
-// Cloudflare Worker proxy for the Official BTEB portal (default
-// https://rz-proxy.diplomamate.online; empty string
-// disables it). The Worker forwards /api/bteb-public/* to the portal's
-// /api/public/* with Origin: https://result.bteb.gov.bd and returns the
-// upstream body verbatim (verified live 2026-12-02). The zone URL is the
-// default because the workers.dev URL HANGS on POST /result (>45s, proven
-// 2026-12-02) while the zone URL answers in ~4s. Tried only when the
-// direct fetch is unusable; a proxy non-200 is a transport failure.
-const BTEB_OFFICIAL_PROXY_URL = (process.env.BTEB_OFFICIAL_PROXY_URL ?? 'https://rz-proxy.diplomamate.online').replace(/\/+$/, '');
-const BTEB_OFFICIAL_CURRICULUMS_CACHE_MS = 24 * 60 * 60 * 1000;
-
-// Diploma curriculum group, from the portal's own frontend JS
-// (/assets/result-C1aOT_4Q.js, fetched live 2026-12-02): the diploma
-// examination group is diploma:["14","15","16","19","20","23","72",
-// "74","75","76"], and the portal POSTs the SELECTED curriculum's
-// code. The live curriculums list (GET /api/public/curriculums,
-// 2026-12-02) says code "14" is "Diploma-in-Engineering (Naval)" and
-// code "15" is plain "Diploma-in-Engineering" — '14' is NOT the plain
-// diploma. A regular polytechnic student looked up with '14' would
-// get not_found (best case) or another student's result if that roll
-// exists in the Naval curriculum (worst case). So the code is never
-// assumed: the client sends the code the student picked (default
-// "15"), the server sends exactly that code upstream, and the
-// validator requires the response to echo it.
-const BTEB_OFFICIAL_DIPLOMA_CURRICULUM_CODES = new Set(['14', '15', '16', '19', '20', '23', '72', '74', '75', '76']);
-const BTEB_OFFICIAL_DEFAULT_CURRICULUM_CODE = '15';
-
-type BtebOfficialSubject = {
-  subjectCode: string;
-  subjectName: string;
-  fullMark?: number;
-  totalMark?: number;
-  creditHour?: number;
-  gradeLetter: string;
-  gradePoint?: number;
-};
-type BtebOfficialSemesterResult = {
-  semester: number;
-  examYear?: number;
-  institute: { code: string; name: string };
-  status: string;
-  gpa?: number;
-  cgpa?: number;
-  gpaBySemester?: number[];
-  subjects: BtebOfficialSubject[];
-  optionalSubjects?: BtebOfficialSubject[];
-  studentType?: string;
-};
-type BtebOfficialResult = {
-  roll: string;
-  regNo: string;
-  studentName: string;
-  fatherName?: string;
-  motherName?: string;
-  dateOfBirth?: string;
-  studySession?: string;
-  curriculum: { code: string; name: string };
-  technology: { code: string; name: string };
-  semester: BtebOfficialSemesterResult;
-  marksVisible: boolean;
-};
-type BtebOfficialPayload = { available: boolean; reason?: string; result?: BtebOfficialResult };
-const btebOfficialInflight = new Map<string, Promise<BtebOfficialPayload>>();
-let btebOfficialCurriculumsCache: { at: number; data: unknown } | null = null;
-
-const BTEB_OFFICIAL_GRADE_LETTERS = new Set(['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'F']);
-
-function btebOfficialNum(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
-  return undefined;
-}
-
-function btebOfficialIsValidSubject(value: unknown): value is BtebOfficialSubject {
-  if (!value || typeof value !== 'object') return false;
-  const s = value as Record<string, unknown>;
-  if (typeof s.subjectCode !== 'string' || !s.subjectCode.trim()) return false;
-  if (typeof s.subjectName !== 'string' || !s.subjectName.trim()) return false;
-  if (typeof s.gradeLetter !== 'string' || !BTEB_OFFICIAL_GRADE_LETTERS.has(s.gradeLetter.trim().toUpperCase())) return false;
-  const fullMark = s.fullMark === undefined ? undefined : btebOfficialNum(s.fullMark);
-  if (s.fullMark !== undefined && (fullMark === undefined || fullMark < 0 || fullMark > 1000)) return false;
-  const totalMark = s.totalMark === undefined ? undefined : btebOfficialNum(s.totalMark);
-  if (s.totalMark !== undefined && (totalMark === undefined || totalMark < 0 || (fullMark !== undefined && totalMark > fullMark))) return false;
-  const creditHour = s.creditHour === undefined ? undefined : btebOfficialNum(s.creditHour);
-  if (s.creditHour !== undefined && (creditHour === undefined || creditHour < 0 || creditHour > 10)) return false;
-  const gradePoint = s.gradePoint === undefined ? undefined : btebOfficialNum(s.gradePoint);
-  if (s.gradePoint !== undefined && (gradePoint === undefined || gradePoint < 0 || gradePoint > 4)) return false;
-  return true;
-}
-
-function btebOfficialCleanSubject(value: unknown): BtebOfficialSubject {
-  const s = value as Record<string, unknown>;
-  const out: BtebOfficialSubject = {
-    subjectCode: String(s.subjectCode).trim(),
-    subjectName: String(s.subjectName).trim(),
-    gradeLetter: String(s.gradeLetter).trim().toUpperCase()
-  };
-  const fullMark = btebOfficialNum(s.fullMark);
-  if (fullMark !== undefined) out.fullMark = fullMark;
-  const totalMark = btebOfficialNum(s.totalMark);
-  if (totalMark !== undefined) out.totalMark = totalMark;
-  const creditHour = btebOfficialNum(s.creditHour);
-  if (creditHour !== undefined) out.creditHour = creditHour;
-  const gradePoint = btebOfficialNum(s.gradePoint);
-  if (gradePoint !== undefined) out.gradePoint = gradePoint;
-  return out;
-}
-
-// Strict validation of one parsed `data` object from POST /result.
-// Returns the cleaned result (only validated fields) or null.
-function validateBtebOfficialResult(
-  raw: unknown,
-  req: { roll: string; regNo: string; semester: number; examYear: number; curriculumCode: string }
-): BtebOfficialResult | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const o = raw as Record<string, unknown>;
-
-  const student = o.student as Record<string, unknown> | null;
-  if (!student || typeof student !== 'object') return null;
-  // Echo check: the result must be for THIS roll + reg, in the
-  // Diploma-in-Engineering curriculum. One board roll exists in
-  // several BTEB exams — never trust the filter blindly.
-  if (String(student.studentRoll ?? '') !== req.roll) return null;
-  if (String(student.regNo ?? '') !== req.regNo) return null;
-  if (typeof student.studentName !== 'string' || !student.studentName.trim()) return null;
-  const curriculum = student.curriculum as Record<string, unknown> | null;
-  if (!curriculum || typeof curriculum !== 'object') return null;
-  // The response must echo the curriculum the student selected — a
-  // roll can exist in several BTEB curricula, and code "14" is the
-  // Naval diploma, not the plain one.
-  if (String(curriculum.code ?? '') !== req.curriculumCode) return null;
-  if (typeof curriculum.name !== 'string' || !curriculum.name.trim()) return null;
-  const technology = student.technology as Record<string, unknown> | null;
-  if (!technology || typeof technology !== 'object') return null;
-  if (typeof technology.code !== 'string' || !technology.code.trim()) return null;
-  if (typeof technology.name !== 'string' || !technology.name.trim()) return null;
-
-  if (!Array.isArray(o.semesters) || o.semesters.length !== 1) return null;
-  const sem = o.semesters[0] as Record<string, unknown> | null;
-  if (!sem || typeof sem !== 'object') return null;
-  const semNum = btebOfficialNum(sem.semester);
-  if (semNum === undefined || !Number.isInteger(semNum) || semNum !== req.semester) return null;
-  const meta = sem.meta as Record<string, unknown> | null;
-  if (meta && meta.examYear !== undefined) {
-    const metaYear = btebOfficialNum(meta.examYear);
-    if (metaYear === undefined || metaYear !== req.examYear) return null;
-  }
-  const institute = sem.institute as Record<string, unknown> | null;
-  if (!institute || typeof institute !== 'object') return null;
-  if (typeof institute.code !== 'string' || !institute.code.trim()) return null;
-  if (typeof institute.name !== 'string' || !institute.name.trim()) return null;
-
-  const gpa = sem.gpa as Record<string, unknown> | null;
-  if (!gpa || typeof gpa !== 'object') return null;
-  if (typeof gpa.status !== 'string' || !gpa.status.trim()) return null;
-  const gpaVal = gpa.gpa === undefined ? undefined : btebOfficialNum(gpa.gpa);
-  if (gpa.gpa !== undefined && (gpaVal === undefined || gpaVal < 0 || gpaVal > 4)) return null;
-  const cgpaVal = gpa.cgpa === undefined ? undefined : btebOfficialNum(gpa.cgpa);
-  if (gpa.cgpa !== undefined && (cgpaVal === undefined || cgpaVal < 0 || cgpaVal > 4)) return null;
-  const gpaBySemester: number[] = [];
-  for (let n = 1; n <= 7; n += 1) {
-    const v = (gpa as Record<string, unknown>)[`gpa${n}`];
-    if (v === undefined || v === null || v === '') continue;
-    const num = btebOfficialNum(v);
-    if (num === undefined || num < 0 || num > 4) return null;
-    gpaBySemester.push(num);
-  }
-
-  if (!Array.isArray(sem.subjects) || sem.subjects.length === 0) return null;
-  for (const s of sem.subjects) {
-    if (!btebOfficialIsValidSubject(s)) return null;
-  }
-  const subjects = (sem.subjects as unknown[]).map(btebOfficialCleanSubject);
-  let optionalSubjects: BtebOfficialSubject[] | undefined;
-  if (sem.optionalSubjects !== undefined) {
-    if (!Array.isArray(sem.optionalSubjects)) return null;
-    for (const s of sem.optionalSubjects) {
-      if (!btebOfficialIsValidSubject(s)) return null;
-    }
-    optionalSubjects = (sem.optionalSubjects as unknown[]).map(btebOfficialCleanSubject);
-  }
-
-  const semesterResult: BtebOfficialSemesterResult = {
-    semester: semNum,
-    institute: { code: String(institute.code).trim(), name: String(institute.name).trim() },
-    status: String(gpa.status).trim(),
-    subjects
-  };
-  const metaYear = meta ? btebOfficialNum(meta.examYear) : undefined;
-  if (metaYear !== undefined) semesterResult.examYear = metaYear;
-  if (gpaVal !== undefined) semesterResult.gpa = gpaVal;
-  if (cgpaVal !== undefined) semesterResult.cgpa = cgpaVal;
-  if (gpaBySemester.length > 0) semesterResult.gpaBySemester = gpaBySemester;
-  if (optionalSubjects !== undefined) semesterResult.optionalSubjects = optionalSubjects;
-  const resultRow = sem.resultRow as Record<string, unknown> | null;
-  if (resultRow && typeof resultRow.student_type === 'string' && resultRow.student_type.trim()) {
-    semesterResult.studentType = resultRow.student_type.trim();
-  }
-
-  const result: BtebOfficialResult = {
-    roll: req.roll,
-    regNo: req.regNo,
-    studentName: String(student.studentName).trim(),
-    curriculum: { code: req.curriculumCode, name: String(curriculum.name).trim() },
-    technology: { code: String(technology.code).trim(), name: String(technology.name).trim() },
-    semester: semesterResult,
-    marksVisible: o.marksVisible === true
-  };
-  if (typeof student.fatherName === 'string' && student.fatherName.trim()) result.fatherName = student.fatherName.trim();
-  if (typeof student.motherName === 'string' && student.motherName.trim()) result.motherName = student.motherName.trim();
-  const dob = student.dateOfBirth as Record<string, unknown> | null;
-  if (dob && typeof dob.numeric === 'string' && dob.numeric.trim()) result.dateOfBirth = dob.numeric.trim();
-  if (typeof student.studySession === 'string' && student.studySession.trim()) result.studySession = student.studySession.trim();
-  return result;
-}
-
-type BtebOfficialUpstreamOutcome =
-  | { kind: 'payload'; payload: BtebOfficialPayload }
-  | { kind: 'transport' };
-
-// One upstream attempt-set against a single base (the portal directly, or
-// the Worker proxy). `path` differs: direct is /api/public/*, the proxy
-// is /api/bteb-public/*. Owns the 429 / fetch-failure retry (once, after
-// a 2s backoff) for THAT upstream. Returns a final payload on HTTP 200,
-// or 'transport' when the upstream is unusable (non-200 after the retry,
-// fetch failure, unreadable JSON) so the caller can try the next one.
-// A non-200 is NEVER a captcha error or a not_found.
-async function fetchBtebOfficialFrom(
-  baseUrl: string,
-  path: string,
-  label: string,
-  body: { roll: string; regNo: string; semester: number; examYear: number; captchaToken: string; captchaAnswer: string; curriculumCode: string }
-): Promise<BtebOfficialUpstreamOutcome> {
-  const logCtx = `roll=${body.roll} sem=${body.semester} year=${body.examYear}`;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const res = await fetch(`${baseUrl}${path}`, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          // The portal's own client is same-origin; the board answers
-          // POST /result with a bare 403 unless Origin is the portal
-          // itself. The Worker sets this too — sending it here as well
-          // costs nothing.
-          Origin: 'https://result.bteb.gov.bd',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
-        },
-        body: JSON.stringify({
-          curriculumCode: body.curriculumCode,
-          rollNo: body.roll,
-          regNo: body.regNo,
-          semester: body.semester,
-          examYear: body.examYear,
-          captchaToken: body.captchaToken,
-          captchaAnswer: body.captchaAnswer
-        }),
-        signal: AbortSignal.timeout(BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS)
-      });
-      if (res.status === 429 && attempt === 0) {
-        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream HTTP 429 — retrying once after backoff.`);
-        await new Promise((r) => setTimeout(r, 2000));
-        continue;
-      }
-      if (!res.ok) {
-        // A wrong captcha can come back as HTTP 403 WITH a JSON body
-        // {code:'CAPTCHA_INVALID'} (seen live 2026-12-02: the same
-        // fake captcha returned 200 once and 403 later — the portal's
-        // status for a failed captcha is not stable). A non-200 is
-        // still a transport failure — EXCEPT when the body itself
-        // names the captcha verdict, which is authoritative: the
-        // student must be told the answer was wrong (and get a fresh
-        // captcha), not "service unavailable".
-        const errBody = await res.json().catch(() => null) as { code?: unknown } | null;
-        if (errBody && typeof errBody === 'object' && errBody.code === 'CAPTCHA_INVALID') {
-          console.info(`[BTEB Official] ${logCtx} via ${label} captcha invalid (HTTP ${res.status}) — no result returned.`);
-          return { kind: 'payload', payload: { available: false, reason: 'captcha_invalid' } };
-        }
-        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream HTTP ${res.status} — transport failure, no result from this upstream.`);
-        return { kind: 'transport' };
-      }
-      const envelope = await res.json().catch(() => null) as { code?: unknown; message?: unknown; data?: unknown } | null;
-      if (!envelope || typeof envelope !== 'object') {
-        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream returned unreadable JSON — transport failure.`);
-        return { kind: 'transport' };
-      }
-      if (envelope.code === 'CAPTCHA_INVALID') {
-        console.info(`[BTEB Official] ${logCtx} via ${label} captcha invalid — no result returned.`);
-        return { kind: 'payload', payload: { available: false, reason: 'captcha_invalid' } };
-      }
-      if (envelope.code === 'INVALID_INPUT') {
-        // Our request was already validated server-side; an upstream
-        // INVALID_INPUT means the integration shape drifted. Log it
-        // loudly and treat it as an upstream problem, never as a user
-        // error — the client shows the generic fallback.
-        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream answered INVALID_INPUT for a validated request — integration drift, no result returned.`);
-        return { kind: 'payload', payload: { available: false, reason: 'upstream_unavailable' } };
-      }
-      const data = envelope.data as Record<string, unknown> | null;
-      if (!data || typeof data !== 'object' || !Array.isArray(data.semesters) || data.semesters.length === 0) {
-        console.info(`[BTEB Official] ${logCtx} via ${label} upstream returned no result — treating as not found.`);
-        return { kind: 'payload', payload: { available: false, reason: 'not_found' } };
-      }
-      if (data.semesters.length > 1) {
-        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream returned ${data.semesters.length} semester entries — ambiguous, no result returned.`);
-        return { kind: 'payload', payload: { available: false, reason: 'ambiguous' } };
-      }
-      const parsed = validateBtebOfficialResult(data, body);
-      if (!parsed) {
-        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream entry failed strict validation — no result returned.`);
-        return { kind: 'payload', payload: { available: false, reason: 'not_found' } };
-      }
-      const payload: BtebOfficialPayload = { available: true, result: parsed };
-      console.info(`[BTEB Official] ${logCtx} via ${label} upstream ${res.status} parse=ok subjects=${parsed.semester.subjects.length} gpa=${parsed.semester.gpa ?? 'n/a'}`);
-      return { kind: 'payload', payload };
-    } catch (err: any) {
-      const kind = err?.name === 'TimeoutError' ? 'timeout' : (err?.name || 'fetch-error');
-      if (attempt === 0) {
-        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream fetch failed (${kind}) — retrying once after backoff.`);
-        await new Promise((r) => setTimeout(r, 2000));
-        continue;
-      }
-      console.warn(`[BTEB Official] ${logCtx} via ${label} upstream fetch failed (${kind}) — transport failure.`);
-      return { kind: 'transport' };
-    }
-  }
-  return { kind: 'transport' };
-}
-
-async function fetchBtebOfficialResult(body: {
-  roll: string; regNo: string; semester: number; examYear: number; captchaToken: string; captchaAnswer: string; curriculumCode: string;
-}): Promise<BtebOfficialPayload> {
-  const key = `${body.roll}:${body.regNo}:${body.semester}:${body.examYear}:${body.curriculumCode}`;
-  // No positive-result cache (see 9B-3 header): the captcha is
-  // per-search, so a cached positive would let a wrong captcha return
-  // a result. Only concurrent identical lookups share one fetch.
-  const inflight = btebOfficialInflight.get(key);
-  if (inflight) return inflight;
-  const task = (async (): Promise<BtebOfficialPayload> => {
-    // DIRECT first: result.bteb.gov.bd has not been proven to block
-    // Render's egress (unlike Result Zone). The Worker proxy is the
-    // fallback — a proxy transport failure never becomes a not_found
-    // or a captcha error. Only when BOTH upstreams are unusable is
-    // the lookup upstream_unavailable.
-    const viaDirect = await fetchBtebOfficialFrom(BTEB_OFFICIAL_BASE_URL, '/api/public/result', 'direct', body);
-    if (viaDirect.kind === 'payload') return viaDirect.payload;
-    console.warn(`[BTEB Official] roll=${body.roll} sem=${body.semester} year=${body.examYear} direct transport failure — falling back to proxy.`);
-    if (BTEB_OFFICIAL_PROXY_URL) {
-      const viaProxy = await fetchBtebOfficialFrom(BTEB_OFFICIAL_PROXY_URL, '/api/bteb-public/result', 'proxy', body);
-      if (viaProxy.kind === 'payload') return viaProxy.payload;
-    }
-    return { available: false, reason: 'upstream_unavailable' };
-  })();
-  btebOfficialInflight.set(key, task);
-  try {
-    return await task;
-  } finally {
-    btebOfficialInflight.delete(key);
-  }
-}
-
-// GET /api/results/bteb-official/captcha — relay the portal's security
-// check image + token. NEVER cached: each captcha is single-use.
-// Direct first, Worker proxy fallback.
-app.get('/api/results/bteb-official/captcha', btebOfficialCaptchaLimiter, async (_req: Request, res: Response) => {
-  const attempts: Array<{ baseUrl: string; path: string; label: string }> = [
-    { baseUrl: BTEB_OFFICIAL_BASE_URL, path: '/api/public/captcha', label: 'direct' }
-  ];
-  if (BTEB_OFFICIAL_PROXY_URL) {
-    attempts.push({ baseUrl: BTEB_OFFICIAL_PROXY_URL, path: '/api/bteb-public/captcha', label: 'proxy' });
-  }
-  for (const attempt of attempts) {
-    try {
-      const upstream = await fetch(`${attempt.baseUrl}${attempt.path}`, {
-        headers: {
-          Accept: 'application/json',
-          Origin: 'https://result.bteb.gov.bd',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
-        },
-        signal: AbortSignal.timeout(BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS)
-      });
-      if (!upstream.ok) {
-        console.warn(`[BTEB Official] captcha via ${attempt.label} upstream HTTP ${upstream.status} — trying next.`);
-        continue;
-      }
-      const body = await upstream.json().catch(() => null) as { image?: unknown; token?: unknown; expiresIn?: unknown; question?: unknown } | null;
-      if (!body || typeof body.image !== 'string' || !body.image.startsWith('data:image/') || typeof body.token !== 'string' || !body.token) {
-        console.warn(`[BTEB Official] captcha via ${attempt.label} returned a malformed captcha — trying next.`);
-        continue;
-      }
-      const out: { image: string; token: string; expiresIn?: number; question?: string } = {
-        image: body.image,
-        token: body.token
+      if (typeof sem.gpa === 'number') publication.gpa = sem.gpa;
+      if (promoted) publication.promotionType = 'promoted';
+      return {
+        semester: sem.semester,
+        status: sem.status,
+        promoted,
+        gpa: typeof sem.gpa === 'number' ? sem.gpa : undefined,
+        gpaBySemester: sem.gpaBySemester,
+        publications: [publication]
       };
-      if (typeof body.expiresIn === 'number') out.expiresIn = body.expiresIn;
-      if (typeof body.question === 'string' && body.question) out.question = body.question;
-      return res.status(200).json({ success: true, ...out });
-    } catch (err: any) {
-      console.warn(`[BTEB Official] captcha via ${attempt.label} fetch failed (${err?.name || 'fetch-error'}) — trying next.`);
-    }
-  }
-  return res.status(200).json({ success: false, error: 'upstream_unavailable' });
-});
-
-// GET /api/results/bteb-official/curriculums — relay the curriculum
-// catalogue, cached 24h server-side (static list). Direct first,
-// Worker proxy fallback.
-app.get('/api/results/bteb-official/curriculums', btebOfficialCurriculumsLimiter, async (_req: Request, res: Response) => {
-  if (btebOfficialCurriculumsCache && Date.now() - btebOfficialCurriculumsCache.at < BTEB_OFFICIAL_CURRICULUMS_CACHE_MS) {
-    return res.status(200).json({ success: true, curriculums: btebOfficialCurriculumsCache.data });
-  }
-  const attempts: Array<{ baseUrl: string; path: string; label: string }> = [
-    { baseUrl: BTEB_OFFICIAL_BASE_URL, path: '/api/public/curriculums', label: 'direct' }
-  ];
-  if (BTEB_OFFICIAL_PROXY_URL) {
-    attempts.push({ baseUrl: BTEB_OFFICIAL_PROXY_URL, path: '/api/bteb-public/curriculums', label: 'proxy' });
-  }
-  for (const attempt of attempts) {
-    try {
-      const upstream = await fetch(`${attempt.baseUrl}${attempt.path}`, {
-        headers: {
-          Accept: 'application/json',
-          Origin: 'https://result.bteb.gov.bd',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
-        },
-        signal: AbortSignal.timeout(BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS)
-      });
-      if (!upstream.ok) {
-        console.warn(`[BTEB Official] curriculums via ${attempt.label} upstream HTTP ${upstream.status} — trying next.`);
-        continue;
-      }
-      const body = await upstream.json().catch(() => null) as unknown;
-      if (!Array.isArray(body) || body.length === 0) {
-        console.warn(`[BTEB Official] curriculums via ${attempt.label} returned a malformed list — trying next.`);
-        continue;
-      }
-      btebOfficialCurriculumsCache = { at: Date.now(), data: body };
-      return res.status(200).json({ success: true, curriculums: body });
-    } catch (err: any) {
-      console.warn(`[BTEB Official] curriculums via ${attempt.label} fetch failed (${err?.name || 'fetch-error'}) — trying next.`);
-    }
-  }
-  return res.status(200).json({ success: false, error: 'upstream_unavailable' });
-});
-
-// POST /api/results/bteb-official — the official lookup. Fail-closed:
-// invalid input, missing results, wrong captcha, and upstream failures
-// ALL answer 200 with available:false — the client shows the error and
-// keeps the Official BTEB iframe option. This endpoint never returns
-// partial or guessed result data, and never logs regNumber or
-// captchaAnswer.
-app.post('/api/results/bteb-official', btebOfficialLookupLimiter, async (req: Request, res: Response) => {
-  const body = (req.body || {}) as Record<string, unknown>;
-  const roll = typeof body.roll === 'string' ? body.roll.trim() : typeof body.roll === 'number' ? String(body.roll) : '';
-  const regNo = typeof body.regNumber === 'string' ? body.regNumber.trim() : typeof body.regNumber === 'number' ? String(body.regNumber) : '';
-  const semester = typeof body.semester === 'number' ? body.semester : Number(body.semester);
-  const examYear = typeof body.examYear === 'number' ? body.examYear : Number(body.examYear);
-  const captchaToken = typeof body.captchaToken === 'string' ? body.captchaToken : '';
-  const captchaAnswer = typeof body.captchaAnswer === 'string' ? body.captchaAnswer.trim() : '';
-  const currentYear = new Date().getFullYear();
-
-  // The portal's own form rules: roll exactly 6 digits; reg 6 or 10
-  // digits; exam year 4 digits, 2000..current year; semester 1-8.
-  const invalid =
-    !/^\d{6}$/.test(roll) ||
-    (!/^\d{6}$/.test(regNo) && !/^\d{10}$/.test(regNo)) ||
-    !Number.isInteger(semester) || semester < 1 || semester > 8 ||
-    !Number.isInteger(examYear) || examYear < 2000 || examYear > currentYear ||
-    !captchaToken || !captchaAnswer || captchaAnswer.length > 20;
-  // The client sends the curriculum the student picked (a code from
-  // the portal's diploma group). The old slug 'diploma-in-engineering'
-  // maps to the plain diploma code "15". Anything outside the diploma
-  // group is invalid_input — never sent upstream.
-  const rawCurriculumId = body.curriculumId === undefined ? undefined : String(body.curriculumId);
-  const curriculumCode = rawCurriculumId === undefined || rawCurriculumId === 'diploma-in-engineering'
-    ? BTEB_OFFICIAL_DEFAULT_CURRICULUM_CODE
-    : rawCurriculumId;
-  if (!BTEB_OFFICIAL_DIPLOMA_CURRICULUM_CODES.has(curriculumCode)) {
-    return res.status(200).json({ success: true, available: false, reason: 'invalid_input', source: 'result.bteb.gov.bd' });
-  }
-  if (invalid) {
-    return res.status(200).json({ success: true, available: false, reason: 'invalid_input', source: 'result.bteb.gov.bd' });
-  }
-  try {
-    const payload = await fetchBtebOfficialResult({ roll, regNo, semester, examYear, captchaToken, captchaAnswer, curriculumCode });
-    if (!payload.available) {
-      return res.status(200).json({ success: true, available: false, reason: payload.reason || 'not_found', source: 'result.bteb.gov.bd' });
-    }
+    });
+    const latestResults = {
+      semester: latestSem.semester,
+      status: latestSem.status,
+      promoted: typeof latestSem.promoted === 'boolean'
+        ? latestSem.promoted
+        : latestSem.semester >= 1 && latestSem.semester <= 7 && latestSem.status !== 'droppedOut',
+      gpa: typeof latestSem.gpa === 'number' ? latestSem.gpa : undefined,
+      publishedDate: latestSem.publishedDate,
+      fileName: latestSem.fileName,
+      failedSubjects: currentFailedSubjects
+    };
     return res.status(200).json({
       success: true,
       available: true,
-      source: 'result.bteb.gov.bd',
+      source: 'bteb_gazette',
       fetchedAt: new Date().toISOString(),
-      result: payload.result
+      data: {
+        roll: rawRoll,
+        curriculumId: 'diploma_in_engineering',
+        regulation: Number(record.regulation) || record.regulation,
+        institute: {
+          name: record.instituteName,
+          code: Number(record.instituteCode) || record.instituteCode,
+          district: record.district
+        },
+        currentFailedSubjects,
+        semesterResults,
+        latestResults
+      }
     });
   } catch (err: any) {
-    console.error(`[BTEB Official] roll=${roll} sem=${semester} year=${examYear} lookup failed (${err?.name || 'UnknownError'}) — no result returned.`);
-    return res.status(200).json({ success: true, available: false, reason: 'upstream_unavailable', source: 'result.bteb.gov.bd' });
+    console.error(`[Gazette Results] roll=${rawRoll} lookup failed (${err?.name || 'UnknownError'}) — no result returned.`);
+    return res.status(200).json({ success: true, available: false, reason: 'upstream_unavailable', source: 'bteb_gazette' });
   }
 });
+
 
 /**
  * 9C. POST GROUP RESULTS & STATISTICAL PERFORMANCE ANALYSIS
@@ -25466,6 +24617,14 @@ function runCareerjetAutoSync(reason: string): void {
 }
 
 setTimeout(() => runCareerjetAutoSync('boot'), 1000);
+
+// v1.0.59: gazette-only results — build the per-roll gazette index in
+// the background at boot (same pattern as the CareerJet auto-sync:
+// non-blocking, never crashes boot; lookups answer not_indexed until
+// the build finishes).
+setTimeout(() => {
+  void startGazetteIndexBuild();
+}, 1000);
 setInterval(() => runCareerjetAutoSync('scheduled'), CAREERJET_SYNC_INTERVAL_MS);
 
 /**
