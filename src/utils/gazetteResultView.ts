@@ -7,7 +7,9 @@
 //   published for this roll. Semesters below the latest one with no
 //   gazette record get NO card: the student sat them (gpaBySemester
 //   proves it) but their subject detail is not in the indexed exam, so
-//   showing them as "not yet graded" would be false.
+//   showing them as "not yet graded" would be false. They DO get a
+//   one-line GPA-history row each (GPA + Passed, or Referred) —
+//   only what the ladder actually says, never an invented GPA.
 // - A full subject list is shown only when the student's technology can
 //   be inferred from single-technology codes AND the regulation is 2022
 //   (the uploaded catalog is 2022-only). Otherwise the card shows only
@@ -50,11 +52,26 @@ export type GazetteViewSemester = {
   subjects: GazetteViewSubject[];
 };
 
+/**
+ * One row of the compact "Previous semesters" summary: a semester the
+ * gazette proves the student sat (its GPA ladder names it) but for
+ * which no full card exists, because its own gazette is not indexed
+ * yet. `gpa` present + 'passed' = passed with that GPA; 'referred'
+ * = the ladder says 'ref' for that semester. A semester absent from
+ * every ladder is never shown — no GPA is ever invented.
+ */
+export type GazetteGpaHistoryRow = {
+  semester: number;
+  gpa?: number;
+  status: 'passed' | 'referred';
+};
+
 export type GazetteResultView = {
   technologyName: string | null;
   fullListsAvailable: boolean;
   yetToPass: GazetteViewSubject[];
   semesters: GazetteViewSemester[];
+  gpaHistory: GazetteGpaHistoryRow[];
 };
 
 // Minimal structural input — the screen's GazetteResult satisfies this.
@@ -73,6 +90,8 @@ export type GazetteResultViewInput = {
     status: string;
     gpa?: number;
     promoted?: boolean;
+    /** GPA ladder as printed (semester -> GPA or 'ref'). */
+    gpaBySemester?: { [semester: number]: number | 'ref' };
     publications: Array<{
       publishedDate?: string;
       date?: string;
@@ -212,5 +231,34 @@ export function buildGazetteResultView(result: GazetteResultViewInput): GazetteR
     }
   }
 
-  return { technologyName, fullListsAvailable, yetToPass, semesters };
+  // Compact GPA history for semesters with NO card. The gazette's GPA
+  // ladder (carried on every semester entry) names earlier semesters
+  // even when their own gazettes are not indexed yet — e.g. roll
+  // 843906's only card is sem 3, but its ladder says gpa1 3.13 and
+  // gpa2 ref. Those two semesters get a one-line summary each, never
+  // a full card and never "not yet graded" (the student sat them).
+  // Ladders are merged with the latest entry winning per semester
+  // (a rescrutiny can clear an earlier 'ref' into a GPA).
+  const gpaHistory: GazetteGpaHistoryRow[] = [];
+  const cardSemesters = new Set(result.semesterResults.map((s) => s.semester));
+  const ladder = new Map<number, number | 'ref'>();
+  const bySemesterAsc = [...result.semesterResults].sort((a, b) => a.semester - b.semester);
+  for (const sem of bySemesterAsc) {
+    const map = sem.gpaBySemester;
+    if (!map) continue;
+    for (const [key, value] of Object.entries(map)) {
+      const n = Number(key);
+      if (!Number.isInteger(n) || n < 1 || n > 8) continue;
+      if (value !== 'ref' && typeof value !== 'number') continue;
+      ladder.set(n, value);
+    }
+  }
+  for (const sem of [...ladder.keys()].sort((a, b) => a - b)) {
+    if (cardSemesters.has(sem)) continue;
+    const value = ladder.get(sem);
+    if (value === 'ref') gpaHistory.push({ semester: sem, status: 'referred' });
+    else if (typeof value === 'number') gpaHistory.push({ semester: sem, gpa: value, status: 'passed' });
+  }
+
+  return { technologyName, fullListsAvailable, yetToPass, semesters, gpaHistory };
 }
