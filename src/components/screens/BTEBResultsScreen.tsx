@@ -44,7 +44,41 @@ import {
   BtebFailedSubjectDetail
 } from '../../types';
 
-type MainViewMode = 'search' | 'statement' | 'result-zone' | 'official-bteb';
+type MainViewMode = 'search' | 'statement' | 'result-zone' | 'result-zone-native' | 'official-bteb';
+
+// v1.0.57 — native BTEB Result Zone result, as returned (validated) by
+// GET /api/results/result-zone. Only fields the server validated are
+// present; there is deliberately NO cgpa — Result Zone does not publish
+// one in this payload and computing it from partial semester GPAs is
+// proven wrong (roll 542889: 3.50 computed vs the site's 3.43).
+type ResultZoneNativeSubject = {
+  subCode: number;
+  subName: string;
+  type: string;
+  originSemester: number;
+  passed: boolean;
+};
+type ResultZoneNativePublication = {
+  date: string;
+  fileName?: string;
+  gpa?: number;
+  promotionType?: string;
+  republished?: boolean;
+  failedSubjects: ResultZoneNativeSubject[];
+};
+type ResultZoneNativeSemester = {
+  semester: number;
+  status: string;
+  publications: ResultZoneNativePublication[];
+};
+type ResultZoneNativeResult = {
+  roll: number;
+  regulation: number;
+  curriculumId: string;
+  institute: { code?: number; district: string; name: string; districtBn?: string; nameBn?: string };
+  currentFailedSubjects: Omit<ResultZoneNativeSubject, 'passed'>[];
+  semesterResults: ResultZoneNativeSemester[];
+};
 type WorkspaceTab = 'individual' | 'group' | 'batches';
 type GroupSortField = 'roll_asc' | 'roll_desc' | 'gpa_desc' | 'gpa_asc' | 'status';
 type GroupStatusFilter = 'ALL' | 'PASSED' | 'REFERRED' | 'NOT_FOUND';
@@ -114,6 +148,9 @@ export const BTEBResultsScreen: React.FC = () => {
   // View state: 'search' or 'statement' (Native results page)
   const [viewMode, setViewMode] = useState<MainViewMode>('search');
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('individual');
+
+  // v1.0.57 — native Result Zone result for the 'result-zone-native' view.
+  const [zoneNativeResult, setZoneNativeResult] = useState<ResultZoneNativeResult | null>(null);
 
   // Search input state
   const [rollInput, setRollInput] = useState<string>(userProfile.boardRoll || '');
@@ -238,6 +275,43 @@ export const BTEBResultsScreen: React.FC = () => {
     setZoneUrl(buildResultZoneUrl(targetRoll));
     setIsZoneFrameLoading(true);
     setViewMode('result-zone');
+  };
+
+  // v1.0.57 — try the NATIVE Result Zone page first: our server fetches the
+  // roll's result from BTEB Result Zone and returns validated JSON, which
+  // the app renders on its own result page. Returns true only when the
+  // server answered available:true with a complete, validated result.
+  // ANY failure (not found, upstream blocked, network error, malformed
+  // payload) returns false and the caller falls back to the iframe viewer
+  // — the user always sees a correct result or the old view, never a
+  // wrong or half-built native page.
+  const tryOpenNativeResultZone = async (roll: string): Promise<boolean> => {
+    const targetRoll = normalizeRollInput(roll || '');
+    if (!targetRoll || !/^\d{4,8}$/.test(targetRoll)) return false;
+    try {
+      const params = new URLSearchParams({ roll: targetRoll });
+      const { data } = await requestResultLookup(`/api/results/result-zone?${params.toString()}`);
+      if (!data || data.available !== true || !data.result) return false;
+      const r = data.result as ResultZoneNativeResult;
+      if (r.roll !== Number(targetRoll) || !Array.isArray(r.semesterResults) || r.semesterResults.length === 0) return false;
+      if (!r.institute || typeof r.institute.name !== 'string' || !r.institute.name.trim()) return false;
+      setZoneNativeResult(r);
+      setZoneFallbackRoll(null);
+      setViewMode('result-zone-native');
+      setSearchStatus('idle');
+      return true;
+    } catch (error) {
+      console.warn('Native Result Zone lookup failed, falling back to the viewer:', error instanceof Error ? error.message : 'unknown error');
+      return false;
+    }
+  };
+
+  // v1.0.57 — best Result Zone path: native page when the server has a
+  // validated result, otherwise the existing iframe viewer.
+  const openResultZoneBest = async (roll?: string, fromGazetteMiss = false) => {
+    const targetRoll = normalizeRollInput(roll !== undefined ? roll : zoneRollInput);
+    const shown = await tryOpenNativeResultZone(targetRoll);
+    if (!shown) openResultZone(targetRoll, fromGazetteMiss);
   };
 
   // Open the official BTEB result portal inside the app. The portal asks for
@@ -404,9 +478,9 @@ export const BTEBResultsScreen: React.FC = () => {
         setSearchStatus('not_found');
         setNotFoundRoll(targetRoll);
         setErrorMessage('');
-        // Unified flow, step 2: not in our gazette, so open BTEB Result
-        // Zone automatically inside the app with this roll.
-        openResultZone(targetRoll, true);
+        // Unified flow, step 2: not in our gazette — try the native
+        // Result Zone page first, fall back to the iframe viewer.
+        await openResultZoneBest(targetRoll, true);
         return;
       }
 
@@ -446,9 +520,9 @@ export const BTEBResultsScreen: React.FC = () => {
         setSearchStatus('not_found');
         setNotFoundRoll(targetRoll);
         setAlternateCurricula(Array.isArray(data.alternateCurricula) ? data.alternateCurricula : []);
-        // Unified flow, step 2: not in our gazette, so open BTEB Result
-        // Zone automatically inside the app with this roll.
-        openResultZone(targetRoll, true);
+        // Unified flow, step 2: not in our gazette — try the native
+        // Result Zone page first, fall back to the iframe viewer.
+        await openResultZoneBest(targetRoll, true);
         return;
       }
 
@@ -1089,6 +1163,211 @@ export const BTEBResultsScreen: React.FC = () => {
   }
 
   // ============================================================================
+  // VIEW MODE: NATIVE BTEB RESULT ZONE PAGE (v1.0.57) — the roll's result
+  // rendered by DiplomaMate itself from validated server JSON. No iframe,
+  // no Result Zone portal. Shown ONLY when the server answered
+  // available:true with a complete validated result; every other outcome
+  // falls back to the iframe viewer, so this page can never show a wrong
+  // or half-built result. No CGPA is shown: Result Zone does not publish
+  // one in this payload and computing it from partial semester GPAs is
+  // proven wrong (see server.ts 9B-2).
+  // ============================================================================
+  if (viewMode === 'result-zone-native' && zoneNativeResult) {
+    const native = zoneNativeResult;
+    const failedNow = native.currentFailedSubjects;
+    const formatPubDate = (iso: string) => {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    };
+    return (
+      <div className="space-y-4 pb-12">
+        {/* Navigation & Action Bar */}
+        <div className="bg-surface rounded-2xl border border-slate-200/90 p-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setZoneNativeResult(null);
+                setViewMode('search');
+              }}
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center font-bold text-xs gap-1.5 cursor-pointer"
+              title={t('results.returnToSearchTitle')}
+            >
+              <ArrowLeft aria-hidden="true" className="w-4 h-4" />
+              <span>{t('results.backToSearch')}</span>
+            </button>
+            <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
+              {t('results.nativeViewingFor')} <strong className="font-mono text-text-primary">{native.roll}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openOfficialBteb}
+              className="px-3 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+              title={t('results.openOfficialTitle')}
+            >
+              <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>{t('results.openOfficialBteb')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openResultZone(String(native.roll))}
+              className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>{t('results.nativeViewOnZone')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Source attribution — the result below comes from BTEB Result Zone */}
+        <div className="rounded-2xl border border-teal-200 bg-teal-50 p-4 shadow-xs space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-600 text-white text-[11px] font-extrabold tracking-wide">
+              <Award aria-hidden="true" className="w-3.5 h-3.5" />
+              BTEB RESULT ZONE
+            </span>
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-extrabold tracking-wide">
+              {t('results.diplomaOnlyBadge')}
+            </span>
+          </div>
+          <p className="text-[11px] font-semibold text-teal-800">
+            {t('results.nativeSourceNote')}
+          </p>
+        </div>
+
+        {/* Student / institute summary */}
+        <div className="dm-card p-4 sm:p-5 space-y-2">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-brand-blue flex items-center justify-center shrink-0">
+              <GraduationCap aria-hidden="true" className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-bold text-base text-text-primary leading-tight">{native.institute.name}</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {native.institute.district} · {t('results.nativeRegulation')} {native.regulation} · {t('results.boardRollNumberLabel')} <span className="font-mono font-semibold text-text-primary">{native.roll}</span>
+              </p>
+            </div>
+          </div>
+          {failedNow.length > 0 ? (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5">
+              <p className="text-sm font-bold text-rose-700">
+                {failedNow.length} {t('results.nativeYetToPass')}
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {failedNow.map((f) => (
+                  <span key={f.subCode} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-rose-200 text-[11px] font-semibold text-rose-800">
+                    <span className="font-mono">{f.subCode}</span> {f.subName}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 flex items-center gap-2">
+              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
+              <p className="text-sm font-bold text-emerald-700">{t('results.nativeAllPassed')}</p>
+            </div>
+          )}
+        </div>
+
+        {/* Per-semester result cards (newest semester first, as served) */}
+        {native.semesterResults.map((sem) => {
+          const latest = sem.publications[0];
+          const isPassed = sem.status === 'passed';
+          return (
+            <div key={sem.semester} className="dm-card p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-base text-text-primary flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-lg bg-blue-50 text-brand-blue flex items-center justify-center text-xs font-extrabold">{sem.semester}</span>
+                  {formatOrdinal(sem.semester)} {t('results.semesterWord')}
+                </h3>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {latest && typeof latest.gpa === 'number' && (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-extrabold">
+                      {t('results.nativeGpa')} {latest.gpa.toFixed(2)}
+                    </span>
+                  )}
+                  <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold ${isPassed ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                    {isPassed ? t('results.nativePassed') : sem.status === 'failed' ? t('results.nativeFailed') : sem.status}
+                  </span>
+                  {latest && latest.promotionType === 'promoted' && (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-teal-100 text-teal-800 text-[11px] font-extrabold">
+                      {t('results.nativePromoted')}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {sem.publications.map((pub, pubIdx) => (
+                <div key={`${pub.date}-${pubIdx}`} className="rounded-xl border border-slate-200 overflow-hidden">
+                  <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                    <Calendar aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('results.nativePublished')}: <strong className="text-slate-700">{formatPubDate(pub.date)}</strong></span>
+                    {pub.fileName && <span className="font-mono truncate max-w-[220px]">{pub.fileName}</span>}
+                    {typeof pub.gpa === 'number' && <span className="font-semibold text-blue-700">{t('results.nativeGpa')} {pub.gpa.toFixed(2)}</span>}
+                  </div>
+                  {pub.failedSubjects.length > 0 ? (
+                    <ul className="divide-y divide-slate-100">
+                      {pub.failedSubjects.map((sub) => (
+                        <li key={`${sub.subCode}-${sub.originSemester}`} className="px-3 py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-text-primary truncate">
+                              <span className="font-mono text-brand-blue">{sub.subCode}</span> {sub.subName}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {t('results.originLabel')} {formatOrdinal(sub.originSemester)} {t('results.semesterWord')} · {sub.type === 'P' ? t('results.nativePractical') : t('results.nativeTheory')}
+                            </p>
+                          </div>
+                          <span className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${sub.passed ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                            {sub.passed ? t('results.nativePassed') : t('results.nativeYetToPassBadge')}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="px-3 py-2 text-xs text-emerald-700 flex items-center gap-1.5">
+                      <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
+                      {t('results.nativeAllPassed')}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+
+        {/* Footer: credit + fallbacks */}
+        <div className="space-y-2">
+          <p className="text-[11px] text-slate-500 text-center">
+            {t('results.resultSource')} <strong className="text-slate-700">BTEB Result Zone</strong> {t('results.zoneSourceRest')}
+          </p>
+          <p className="text-[11px] text-slate-500 text-center">{t('results.nativeDiplomaOnly')}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={openOfficialBteb}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>{t('results.checkOfficialInstead')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openResultZone(String(native.roll))}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>{t('results.nativeViewOnZone')}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
   // VIEW MODE: BTEB RESULT ZONE — LIVE RESULT SHOWN INSIDE DIPLOMAMATE
   // ============================================================================
   if (viewMode === 'result-zone') {
@@ -1695,7 +1974,7 @@ export const BTEBResultsScreen: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => openResultZone(notFoundRoll || rollInput)}
+                  onClick={() => void openResultZoneBest(notFoundRoll || rollInput)}
                   className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
                 >
                   {t('results.zoneAgainBtn')}
