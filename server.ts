@@ -629,7 +629,8 @@ const PUBLIC_MUTATING_ROUTES = new Set([
   'POST /api/admin/pin-verify', // admin PIN gate: pre-auth step, rate-limited + 5h lockout internally
   'POST /api/teachers/login',
   'POST /api/verification/teacher-approve', // PIN-authenticated internally
-  'POST /api/results/group' // public result lookup
+  'POST /api/results/group', // public result lookup
+  'POST /api/results/bteb-official' // v1.0.58: public result lookup, captcha-gated + rate-limited internally
 ]);
 
 function requireAuthForMutations(req: Request, res: Response, next: NextFunction) {
@@ -8193,6 +8194,570 @@ app.get('/api/results/result-zone', resultZoneLookupLimiter, async (req: Request
   } catch (err: any) {
     console.error(`[Result Zone] roll=${roll} lookup failed (${err?.name || 'UnknownError'}) — no result returned.`);
     return res.status(200).json({ success: true, available: false, reason: 'upstream_unavailable', source: 'btebresultszone.com' });
+  }
+});
+
+/**
+ * 9B-3. LIVE OFFICIAL BTEB RESULT LOOKUP (`/api/results/bteb-official/*`)
+ *
+ * Renders a student's result from the OFFICIAL BTEB portal
+ * (result.bteb.gov.bd/result-search) on the app's own native result page
+ * (v1.0.58). This is the board's own data — full marksheet + GPA/CGPA —
+ * unlike Result Zone (v1.0.57), which only needs a roll.
+ *
+ * How it works (verified against the live portal's own frontend JS,
+ * /assets/result-C1aOT_4Q.js, and its API, 2026-12-02):
+ * - The portal's public API lives under /api/public (same-origin):
+ *   GET /captcha → {image (base64 PNG data URI), question, token,
+ *   expiresIn}; GET /curriculums → [{id, curriculumCode, curriculumName,
+ *   totalSemesters, isActive, ...}] (Diploma-in-Engineering id 4, code
+ *   "14"); GET /active-publications → {resultDayActive, options};
+ *   POST /result with {curriculumCode, rollNo, regNo, semester, examYear,
+ *   captchaToken, captchaAnswer} → {code, message, data}. A dummy POST
+ *   returns {"code":"INVALID_INPUT"} — the endpoint is reachable and
+ *   speaks JSON. The portal's own form validates: roll exactly 6
+ *   digits; reg 6 or 10 digits; exam year 4 digits, 2000..current year;
+ *   captcha answer non-empty. Error code CAPTCHA_INVALID means the
+ *   security-check answer was wrong.
+ * - The lookup needs a HUMAN-solved captcha per search: the server
+ *   relays the captcha image + token to the app, the student reads the
+ *   image and types the answer, the server forwards it. The server can
+ *   NEVER solve the captcha itself.
+ * - The response `data` shape (from the portal's own result-sheet
+ *   rendering code): {student: {studentRoll, studentName, regNo,
+ *   fatherName, motherName, dateOfBirth: {numeric}, studySession,
+ *   curriculum: {code, name}, technology: {code, name}},
+ *   semesters: [{semester, meta: {examYear}, institute: {code, name},
+ *   resultRow: {student_type}, gpa: {status, gpa, cgpa, gpa1..gpa7},
+ *   subjects: [{subjectCode, subjectName, fullMark, totalMark,
+ *   creditHour, gradeLetter, gradePoint}], optionalSubjects: [...] }],
+ *   marksVisible: boolean}. The portal renders semesters[0] only, and
+ *   shows the CGPA ladder (gpa1..gpa7) + CGPA only on the FINAL semester
+ *   (curriculum 14 = 8 semesters). Marks show only when marksVisible.
+ *
+ * FAIL-CLOSED (same rule as v1.0.57): available:true ONLY when the
+ * echoed roll + reg + semester match the request, the curriculum is
+ * Diploma-in-Engineering (code "14"), and every subject row validates.
+ * Anything else returns available:false with a reason and NO result
+ * data. NEVER compute a CGPA: only the cgpa the board itself returns
+ * is shown (v1.0.57 proved computing one from partial GPAs wrong).
+ * - Never log regNumber or captchaAnswer: logs carry roll + semester +
+ *   exam year only.
+ * - Upstream order is DIRECT first, Worker proxy fallback (the reverse
+ *   of Result Zone, which is proxy-first because Result Zone 403s
+ *   Render's IP outright): result.bteb.gov.bd has NOT been proven to
+ *   block Render yet, so direct is tried first. The proxy
+ *   (BTEB_OFFICIAL_PROXY_URL, default
+ *   https://diplomamate-rz-proxy.its-tanjim-06.workers.dev, empty
+ *   disables it) forwards /api/bteb-public/* to /api/public/* with
+ *   Origin: https://result.bteb.gov.bd and returns the upstream body
+ *   verbatim (verified live 2026-12-02). A proxy non-200 / fetch
+ *   failure is a TRANSPORT failure, never a not_found or captcha error.
+ * - Cache: NONE for lookups, by design. A positive result is NOT
+ *   cached for 24h (unlike Result Zone): every lookup carries a fresh
+ *   single-use captcha, and the captcha is the only proof the request
+ *   is human. Caching a positive would let a LATER lookup with a WRONG
+ *   captcha return the cached result without ever checking the
+ *   captcha — the harness caught exactly that (a wrong captcha after a
+ *   valid lookup returned available:true). Concurrent identical
+ *   lookups still share one upstream fetch (in-flight dedupe).
+ *   Captchas are NEVER cached. Curriculums are cached 24h server-side
+ *   (static list).
+ */
+const btebOfficialCaptchaLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  key: (req) => `btebofficial-captcha:${getClientIp(req)}`,
+  message: 'Too many captcha requests. Please wait a few minutes and try again.'
+});
+const btebOfficialLookupLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  key: (req) => `btebofficial-lookup:${getClientIp(req)}`,
+  message: 'Too many result lookups. Please wait a few minutes and try again.'
+});
+const btebOfficialCurriculumsLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  key: (req) => `btebofficial-curriculums:${getClientIp(req)}`,
+  message: 'Too many requests. Please wait a few minutes and try again.'
+});
+
+const BTEB_OFFICIAL_BASE_URL = (process.env.BTEB_OFFICIAL_BASE_URL || 'https://result.bteb.gov.bd').replace(/\/+$/, '');
+const BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS = 20000;
+// Cloudflare Worker proxy for the Official BTEB portal (default
+// https://diplomamate-rz-proxy.its-tanjim-06.workers.dev; empty string
+// disables it). The Worker forwards /api/bteb-public/* to the portal's
+// /api/public/* with Origin: https://result.bteb.gov.bd and returns the
+// upstream body verbatim (verified live 2026-12-02). Tried only when the
+// direct fetch is unusable; a proxy non-200 is a transport failure.
+const BTEB_OFFICIAL_PROXY_URL = (process.env.BTEB_OFFICIAL_PROXY_URL ?? 'https://diplomamate-rz-proxy.its-tanjim-06.workers.dev').replace(/\/+$/, '');
+const BTEB_OFFICIAL_CURRICULUMS_CACHE_MS = 24 * 60 * 60 * 1000;
+
+type BtebOfficialSubject = {
+  subjectCode: string;
+  subjectName: string;
+  fullMark?: number;
+  totalMark?: number;
+  creditHour?: number;
+  gradeLetter: string;
+  gradePoint?: number;
+};
+type BtebOfficialSemesterResult = {
+  semester: number;
+  examYear?: number;
+  institute: { code: string; name: string };
+  status: string;
+  gpa?: number;
+  cgpa?: number;
+  gpaBySemester?: number[];
+  subjects: BtebOfficialSubject[];
+  optionalSubjects?: BtebOfficialSubject[];
+  studentType?: string;
+};
+type BtebOfficialResult = {
+  roll: string;
+  regNo: string;
+  studentName: string;
+  fatherName?: string;
+  motherName?: string;
+  dateOfBirth?: string;
+  studySession?: string;
+  curriculum: { code: string; name: string };
+  technology: { code: string; name: string };
+  semester: BtebOfficialSemesterResult;
+  marksVisible: boolean;
+};
+type BtebOfficialPayload = { available: boolean; reason?: string; result?: BtebOfficialResult };
+const btebOfficialInflight = new Map<string, Promise<BtebOfficialPayload>>();
+let btebOfficialCurriculumsCache: { at: number; data: unknown } | null = null;
+
+const BTEB_OFFICIAL_GRADE_LETTERS = new Set(['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'F']);
+
+function btebOfficialNum(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+  return undefined;
+}
+
+function btebOfficialIsValidSubject(value: unknown): value is BtebOfficialSubject {
+  if (!value || typeof value !== 'object') return false;
+  const s = value as Record<string, unknown>;
+  if (typeof s.subjectCode !== 'string' || !s.subjectCode.trim()) return false;
+  if (typeof s.subjectName !== 'string' || !s.subjectName.trim()) return false;
+  if (typeof s.gradeLetter !== 'string' || !BTEB_OFFICIAL_GRADE_LETTERS.has(s.gradeLetter.trim().toUpperCase())) return false;
+  const fullMark = s.fullMark === undefined ? undefined : btebOfficialNum(s.fullMark);
+  if (s.fullMark !== undefined && (fullMark === undefined || fullMark < 0 || fullMark > 1000)) return false;
+  const totalMark = s.totalMark === undefined ? undefined : btebOfficialNum(s.totalMark);
+  if (s.totalMark !== undefined && (totalMark === undefined || totalMark < 0 || (fullMark !== undefined && totalMark > fullMark))) return false;
+  const creditHour = s.creditHour === undefined ? undefined : btebOfficialNum(s.creditHour);
+  if (s.creditHour !== undefined && (creditHour === undefined || creditHour < 0 || creditHour > 10)) return false;
+  const gradePoint = s.gradePoint === undefined ? undefined : btebOfficialNum(s.gradePoint);
+  if (s.gradePoint !== undefined && (gradePoint === undefined || gradePoint < 0 || gradePoint > 4)) return false;
+  return true;
+}
+
+function btebOfficialCleanSubject(value: unknown): BtebOfficialSubject {
+  const s = value as Record<string, unknown>;
+  const out: BtebOfficialSubject = {
+    subjectCode: String(s.subjectCode).trim(),
+    subjectName: String(s.subjectName).trim(),
+    gradeLetter: String(s.gradeLetter).trim().toUpperCase()
+  };
+  const fullMark = btebOfficialNum(s.fullMark);
+  if (fullMark !== undefined) out.fullMark = fullMark;
+  const totalMark = btebOfficialNum(s.totalMark);
+  if (totalMark !== undefined) out.totalMark = totalMark;
+  const creditHour = btebOfficialNum(s.creditHour);
+  if (creditHour !== undefined) out.creditHour = creditHour;
+  const gradePoint = btebOfficialNum(s.gradePoint);
+  if (gradePoint !== undefined) out.gradePoint = gradePoint;
+  return out;
+}
+
+// Strict validation of one parsed `data` object from POST /result.
+// Returns the cleaned result (only validated fields) or null.
+function validateBtebOfficialResult(
+  raw: unknown,
+  req: { roll: string; regNo: string; semester: number; examYear: number }
+): BtebOfficialResult | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+
+  const student = o.student as Record<string, unknown> | null;
+  if (!student || typeof student !== 'object') return null;
+  // Echo check: the result must be for THIS roll + reg, in the
+  // Diploma-in-Engineering curriculum. One board roll exists in
+  // several BTEB exams — never trust the filter blindly.
+  if (String(student.studentRoll ?? '') !== req.roll) return null;
+  if (String(student.regNo ?? '') !== req.regNo) return null;
+  if (typeof student.studentName !== 'string' || !student.studentName.trim()) return null;
+  const curriculum = student.curriculum as Record<string, unknown> | null;
+  if (!curriculum || typeof curriculum !== 'object') return null;
+  if (String(curriculum.code ?? '') !== '14') return null;
+  if (typeof curriculum.name !== 'string' || !curriculum.name.trim()) return null;
+  const technology = student.technology as Record<string, unknown> | null;
+  if (!technology || typeof technology !== 'object') return null;
+  if (typeof technology.code !== 'string' || !technology.code.trim()) return null;
+  if (typeof technology.name !== 'string' || !technology.name.trim()) return null;
+
+  if (!Array.isArray(o.semesters) || o.semesters.length !== 1) return null;
+  const sem = o.semesters[0] as Record<string, unknown> | null;
+  if (!sem || typeof sem !== 'object') return null;
+  const semNum = btebOfficialNum(sem.semester);
+  if (semNum === undefined || !Number.isInteger(semNum) || semNum !== req.semester) return null;
+  const meta = sem.meta as Record<string, unknown> | null;
+  if (meta && meta.examYear !== undefined) {
+    const metaYear = btebOfficialNum(meta.examYear);
+    if (metaYear === undefined || metaYear !== req.examYear) return null;
+  }
+  const institute = sem.institute as Record<string, unknown> | null;
+  if (!institute || typeof institute !== 'object') return null;
+  if (typeof institute.code !== 'string' || !institute.code.trim()) return null;
+  if (typeof institute.name !== 'string' || !institute.name.trim()) return null;
+
+  const gpa = sem.gpa as Record<string, unknown> | null;
+  if (!gpa || typeof gpa !== 'object') return null;
+  if (typeof gpa.status !== 'string' || !gpa.status.trim()) return null;
+  const gpaVal = gpa.gpa === undefined ? undefined : btebOfficialNum(gpa.gpa);
+  if (gpa.gpa !== undefined && (gpaVal === undefined || gpaVal < 0 || gpaVal > 4)) return null;
+  const cgpaVal = gpa.cgpa === undefined ? undefined : btebOfficialNum(gpa.cgpa);
+  if (gpa.cgpa !== undefined && (cgpaVal === undefined || cgpaVal < 0 || cgpaVal > 4)) return null;
+  const gpaBySemester: number[] = [];
+  for (let n = 1; n <= 7; n += 1) {
+    const v = (gpa as Record<string, unknown>)[`gpa${n}`];
+    if (v === undefined || v === null || v === '') continue;
+    const num = btebOfficialNum(v);
+    if (num === undefined || num < 0 || num > 4) return null;
+    gpaBySemester.push(num);
+  }
+
+  if (!Array.isArray(sem.subjects) || sem.subjects.length === 0) return null;
+  for (const s of sem.subjects) {
+    if (!btebOfficialIsValidSubject(s)) return null;
+  }
+  const subjects = (sem.subjects as unknown[]).map(btebOfficialCleanSubject);
+  let optionalSubjects: BtebOfficialSubject[] | undefined;
+  if (sem.optionalSubjects !== undefined) {
+    if (!Array.isArray(sem.optionalSubjects)) return null;
+    for (const s of sem.optionalSubjects) {
+      if (!btebOfficialIsValidSubject(s)) return null;
+    }
+    optionalSubjects = (sem.optionalSubjects as unknown[]).map(btebOfficialCleanSubject);
+  }
+
+  const semesterResult: BtebOfficialSemesterResult = {
+    semester: semNum,
+    institute: { code: String(institute.code).trim(), name: String(institute.name).trim() },
+    status: String(gpa.status).trim(),
+    subjects
+  };
+  const metaYear = meta ? btebOfficialNum(meta.examYear) : undefined;
+  if (metaYear !== undefined) semesterResult.examYear = metaYear;
+  if (gpaVal !== undefined) semesterResult.gpa = gpaVal;
+  if (cgpaVal !== undefined) semesterResult.cgpa = cgpaVal;
+  if (gpaBySemester.length > 0) semesterResult.gpaBySemester = gpaBySemester;
+  if (optionalSubjects !== undefined) semesterResult.optionalSubjects = optionalSubjects;
+  const resultRow = sem.resultRow as Record<string, unknown> | null;
+  if (resultRow && typeof resultRow.student_type === 'string' && resultRow.student_type.trim()) {
+    semesterResult.studentType = resultRow.student_type.trim();
+  }
+
+  const result: BtebOfficialResult = {
+    roll: req.roll,
+    regNo: req.regNo,
+    studentName: String(student.studentName).trim(),
+    curriculum: { code: '14', name: String(curriculum.name).trim() },
+    technology: { code: String(technology.code).trim(), name: String(technology.name).trim() },
+    semester: semesterResult,
+    marksVisible: o.marksVisible === true
+  };
+  if (typeof student.fatherName === 'string' && student.fatherName.trim()) result.fatherName = student.fatherName.trim();
+  if (typeof student.motherName === 'string' && student.motherName.trim()) result.motherName = student.motherName.trim();
+  const dob = student.dateOfBirth as Record<string, unknown> | null;
+  if (dob && typeof dob.numeric === 'string' && dob.numeric.trim()) result.dateOfBirth = dob.numeric.trim();
+  if (typeof student.studySession === 'string' && student.studySession.trim()) result.studySession = student.studySession.trim();
+  return result;
+}
+
+type BtebOfficialUpstreamOutcome =
+  | { kind: 'payload'; payload: BtebOfficialPayload }
+  | { kind: 'transport' };
+
+// One upstream attempt-set against a single base (the portal directly, or
+// the Worker proxy). `path` differs: direct is /api/public/*, the proxy
+// is /api/bteb-public/*. Owns the 429 / fetch-failure retry (once, after
+// a 2s backoff) for THAT upstream. Returns a final payload on HTTP 200,
+// or 'transport' when the upstream is unusable (non-200 after the retry,
+// fetch failure, unreadable JSON) so the caller can try the next one.
+// A non-200 is NEVER a captcha error or a not_found.
+async function fetchBtebOfficialFrom(
+  baseUrl: string,
+  path: string,
+  label: string,
+  body: { roll: string; regNo: string; semester: number; examYear: number; captchaToken: string; captchaAnswer: string }
+): Promise<BtebOfficialUpstreamOutcome> {
+  const logCtx = `roll=${body.roll} sem=${body.semester} year=${body.examYear}`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          // The portal's own client is same-origin; the board answers
+          // POST /result with a bare 403 unless Origin is the portal
+          // itself. The Worker sets this too — sending it here as well
+          // costs nothing.
+          Origin: 'https://result.bteb.gov.bd',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+        },
+        body: JSON.stringify({
+          curriculumCode: '14',
+          rollNo: body.roll,
+          regNo: body.regNo,
+          semester: body.semester,
+          examYear: body.examYear,
+          captchaToken: body.captchaToken,
+          captchaAnswer: body.captchaAnswer
+        }),
+        signal: AbortSignal.timeout(BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS)
+      });
+      if (res.status === 429 && attempt === 0) {
+        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream HTTP 429 — retrying once after backoff.`);
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      if (!res.ok) {
+        // A wrong captcha can come back as HTTP 403 WITH a JSON body
+        // {code:'CAPTCHA_INVALID'} (seen live 2026-12-02: the same
+        // fake captcha returned 200 once and 403 later — the portal's
+        // status for a failed captcha is not stable). A non-200 is
+        // still a transport failure — EXCEPT when the body itself
+        // names the captcha verdict, which is authoritative: the
+        // student must be told the answer was wrong (and get a fresh
+        // captcha), not "service unavailable".
+        const errBody = await res.json().catch(() => null) as { code?: unknown } | null;
+        if (errBody && typeof errBody === 'object' && errBody.code === 'CAPTCHA_INVALID') {
+          console.info(`[BTEB Official] ${logCtx} via ${label} captcha invalid (HTTP ${res.status}) — no result returned.`);
+          return { kind: 'payload', payload: { available: false, reason: 'captcha_invalid' } };
+        }
+        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream HTTP ${res.status} — transport failure, no result from this upstream.`);
+        return { kind: 'transport' };
+      }
+      const envelope = await res.json().catch(() => null) as { code?: unknown; message?: unknown; data?: unknown } | null;
+      if (!envelope || typeof envelope !== 'object') {
+        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream returned unreadable JSON — transport failure.`);
+        return { kind: 'transport' };
+      }
+      if (envelope.code === 'CAPTCHA_INVALID') {
+        console.info(`[BTEB Official] ${logCtx} via ${label} captcha invalid — no result returned.`);
+        return { kind: 'payload', payload: { available: false, reason: 'captcha_invalid' } };
+      }
+      if (envelope.code === 'INVALID_INPUT') {
+        // Our request was already validated server-side; an upstream
+        // INVALID_INPUT means the integration shape drifted. Log it
+        // loudly and treat it as an upstream problem, never as a user
+        // error — the client shows the generic fallback.
+        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream answered INVALID_INPUT for a validated request — integration drift, no result returned.`);
+        return { kind: 'payload', payload: { available: false, reason: 'upstream_unavailable' } };
+      }
+      const data = envelope.data as Record<string, unknown> | null;
+      if (!data || typeof data !== 'object' || !Array.isArray(data.semesters) || data.semesters.length === 0) {
+        console.info(`[BTEB Official] ${logCtx} via ${label} upstream returned no result — treating as not found.`);
+        return { kind: 'payload', payload: { available: false, reason: 'not_found' } };
+      }
+      if (data.semesters.length > 1) {
+        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream returned ${data.semesters.length} semester entries — ambiguous, no result returned.`);
+        return { kind: 'payload', payload: { available: false, reason: 'ambiguous' } };
+      }
+      const parsed = validateBtebOfficialResult(data, body);
+      if (!parsed) {
+        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream entry failed strict validation — no result returned.`);
+        return { kind: 'payload', payload: { available: false, reason: 'not_found' } };
+      }
+      const payload: BtebOfficialPayload = { available: true, result: parsed };
+      console.info(`[BTEB Official] ${logCtx} via ${label} upstream ${res.status} parse=ok subjects=${parsed.semester.subjects.length} gpa=${parsed.semester.gpa ?? 'n/a'}`);
+      return { kind: 'payload', payload };
+    } catch (err: any) {
+      const kind = err?.name === 'TimeoutError' ? 'timeout' : (err?.name || 'fetch-error');
+      if (attempt === 0) {
+        console.warn(`[BTEB Official] ${logCtx} via ${label} upstream fetch failed (${kind}) — retrying once after backoff.`);
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      console.warn(`[BTEB Official] ${logCtx} via ${label} upstream fetch failed (${kind}) — transport failure.`);
+      return { kind: 'transport' };
+    }
+  }
+  return { kind: 'transport' };
+}
+
+async function fetchBtebOfficialResult(body: {
+  roll: string; regNo: string; semester: number; examYear: number; captchaToken: string; captchaAnswer: string;
+}): Promise<BtebOfficialPayload> {
+  const key = `${body.roll}:${body.regNo}:${body.semester}:${body.examYear}`;
+  // No positive-result cache (see 9B-3 header): the captcha is
+  // per-search, so a cached positive would let a wrong captcha return
+  // a result. Only concurrent identical lookups share one fetch.
+  const inflight = btebOfficialInflight.get(key);
+  if (inflight) return inflight;
+  const task = (async (): Promise<BtebOfficialPayload> => {
+    // DIRECT first: result.bteb.gov.bd has not been proven to block
+    // Render's egress (unlike Result Zone). The Worker proxy is the
+    // fallback — a proxy transport failure never becomes a not_found
+    // or a captcha error. Only when BOTH upstreams are unusable is
+    // the lookup upstream_unavailable.
+    const viaDirect = await fetchBtebOfficialFrom(BTEB_OFFICIAL_BASE_URL, '/api/public/result', 'direct', body);
+    if (viaDirect.kind === 'payload') return viaDirect.payload;
+    console.warn(`[BTEB Official] roll=${body.roll} sem=${body.semester} year=${body.examYear} direct transport failure — falling back to proxy.`);
+    if (BTEB_OFFICIAL_PROXY_URL) {
+      const viaProxy = await fetchBtebOfficialFrom(BTEB_OFFICIAL_PROXY_URL, '/api/bteb-public/result', 'proxy', body);
+      if (viaProxy.kind === 'payload') return viaProxy.payload;
+    }
+    return { available: false, reason: 'upstream_unavailable' };
+  })();
+  btebOfficialInflight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    btebOfficialInflight.delete(key);
+  }
+}
+
+// GET /api/results/bteb-official/captcha — relay the portal's security
+// check image + token. NEVER cached: each captcha is single-use.
+// Direct first, Worker proxy fallback.
+app.get('/api/results/bteb-official/captcha', btebOfficialCaptchaLimiter, async (_req: Request, res: Response) => {
+  const attempts: Array<{ baseUrl: string; path: string; label: string }> = [
+    { baseUrl: BTEB_OFFICIAL_BASE_URL, path: '/api/public/captcha', label: 'direct' }
+  ];
+  if (BTEB_OFFICIAL_PROXY_URL) {
+    attempts.push({ baseUrl: BTEB_OFFICIAL_PROXY_URL, path: '/api/bteb-public/captcha', label: 'proxy' });
+  }
+  for (const attempt of attempts) {
+    try {
+      const upstream = await fetch(`${attempt.baseUrl}${attempt.path}`, {
+        headers: {
+          Accept: 'application/json',
+          Origin: 'https://result.bteb.gov.bd',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+        },
+        signal: AbortSignal.timeout(BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS)
+      });
+      if (!upstream.ok) {
+        console.warn(`[BTEB Official] captcha via ${attempt.label} upstream HTTP ${upstream.status} — trying next.`);
+        continue;
+      }
+      const body = await upstream.json().catch(() => null) as { image?: unknown; token?: unknown; expiresIn?: unknown; question?: unknown } | null;
+      if (!body || typeof body.image !== 'string' || !body.image.startsWith('data:image/') || typeof body.token !== 'string' || !body.token) {
+        console.warn(`[BTEB Official] captcha via ${attempt.label} returned a malformed captcha — trying next.`);
+        continue;
+      }
+      const out: { image: string; token: string; expiresIn?: number; question?: string } = {
+        image: body.image,
+        token: body.token
+      };
+      if (typeof body.expiresIn === 'number') out.expiresIn = body.expiresIn;
+      if (typeof body.question === 'string' && body.question) out.question = body.question;
+      return res.status(200).json({ success: true, ...out });
+    } catch (err: any) {
+      console.warn(`[BTEB Official] captcha via ${attempt.label} fetch failed (${err?.name || 'fetch-error'}) — trying next.`);
+    }
+  }
+  return res.status(200).json({ success: false, error: 'upstream_unavailable' });
+});
+
+// GET /api/results/bteb-official/curriculums — relay the curriculum
+// catalogue, cached 24h server-side (static list). Direct first,
+// Worker proxy fallback.
+app.get('/api/results/bteb-official/curriculums', btebOfficialCurriculumsLimiter, async (_req: Request, res: Response) => {
+  if (btebOfficialCurriculumsCache && Date.now() - btebOfficialCurriculumsCache.at < BTEB_OFFICIAL_CURRICULUMS_CACHE_MS) {
+    return res.status(200).json({ success: true, curriculums: btebOfficialCurriculumsCache.data });
+  }
+  const attempts: Array<{ baseUrl: string; path: string; label: string }> = [
+    { baseUrl: BTEB_OFFICIAL_BASE_URL, path: '/api/public/curriculums', label: 'direct' }
+  ];
+  if (BTEB_OFFICIAL_PROXY_URL) {
+    attempts.push({ baseUrl: BTEB_OFFICIAL_PROXY_URL, path: '/api/bteb-public/curriculums', label: 'proxy' });
+  }
+  for (const attempt of attempts) {
+    try {
+      const upstream = await fetch(`${attempt.baseUrl}${attempt.path}`, {
+        headers: {
+          Accept: 'application/json',
+          Origin: 'https://result.bteb.gov.bd',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+        },
+        signal: AbortSignal.timeout(BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS)
+      });
+      if (!upstream.ok) {
+        console.warn(`[BTEB Official] curriculums via ${attempt.label} upstream HTTP ${upstream.status} — trying next.`);
+        continue;
+      }
+      const body = await upstream.json().catch(() => null) as unknown;
+      if (!Array.isArray(body) || body.length === 0) {
+        console.warn(`[BTEB Official] curriculums via ${attempt.label} returned a malformed list — trying next.`);
+        continue;
+      }
+      btebOfficialCurriculumsCache = { at: Date.now(), data: body };
+      return res.status(200).json({ success: true, curriculums: body });
+    } catch (err: any) {
+      console.warn(`[BTEB Official] curriculums via ${attempt.label} fetch failed (${err?.name || 'fetch-error'}) — trying next.`);
+    }
+  }
+  return res.status(200).json({ success: false, error: 'upstream_unavailable' });
+});
+
+// POST /api/results/bteb-official — the official lookup. Fail-closed:
+// invalid input, missing results, wrong captcha, and upstream failures
+// ALL answer 200 with available:false — the client shows the error and
+// keeps the Official BTEB iframe option. This endpoint never returns
+// partial or guessed result data, and never logs regNumber or
+// captchaAnswer.
+app.post('/api/results/bteb-official', btebOfficialLookupLimiter, async (req: Request, res: Response) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  const roll = typeof body.roll === 'string' ? body.roll.trim() : typeof body.roll === 'number' ? String(body.roll) : '';
+  const regNo = typeof body.regNumber === 'string' ? body.regNumber.trim() : typeof body.regNumber === 'number' ? String(body.regNumber) : '';
+  const semester = typeof body.semester === 'number' ? body.semester : Number(body.semester);
+  const examYear = typeof body.examYear === 'number' ? body.examYear : Number(body.examYear);
+  const captchaToken = typeof body.captchaToken === 'string' ? body.captchaToken : '';
+  const captchaAnswer = typeof body.captchaAnswer === 'string' ? body.captchaAnswer.trim() : '';
+  const currentYear = new Date().getFullYear();
+
+  // The portal's own form rules: roll exactly 6 digits; reg 6 or 10
+  // digits; exam year 4 digits, 2000..current year; semester 1-8.
+  const invalid =
+    !/^\d{6}$/.test(roll) ||
+    (!/^\d{6}$/.test(regNo) && !/^\d{10}$/.test(regNo)) ||
+    !Number.isInteger(semester) || semester < 1 || semester > 8 ||
+    !Number.isInteger(examYear) || examYear < 2000 || examYear > currentYear ||
+    !captchaToken || !captchaAnswer || captchaAnswer.length > 20;
+  // Optional curriculum selector: when the client sends one it must be
+  // Diploma-in-Engineering (code "14" or the app's slug). The upstream
+  // POST always sends curriculumCode "14" — the portal's own shape.
+  const curriculumId = body.curriculumId === undefined ? undefined : String(body.curriculumId);
+  if (curriculumId !== undefined && curriculumId !== '14' && curriculumId !== 'diploma-in-engineering') {
+    return res.status(200).json({ success: true, available: false, reason: 'invalid_input', source: 'result.bteb.gov.bd' });
+  }
+  if (invalid) {
+    return res.status(200).json({ success: true, available: false, reason: 'invalid_input', source: 'result.bteb.gov.bd' });
+  }
+  try {
+    const payload = await fetchBtebOfficialResult({ roll, regNo, semester, examYear, captchaToken, captchaAnswer });
+    if (!payload.available) {
+      return res.status(200).json({ success: true, available: false, reason: payload.reason || 'not_found', source: 'result.bteb.gov.bd' });
+    }
+    return res.status(200).json({
+      success: true,
+      available: true,
+      source: 'result.bteb.gov.bd',
+      fetchedAt: new Date().toISOString(),
+      result: payload.result
+    });
+  } catch (err: any) {
+    console.error(`[BTEB Official] roll=${roll} sem=${semester} year=${examYear} lookup failed (${err?.name || 'UnknownError'}) — no result returned.`);
+    return res.status(200).json({ success: true, available: false, reason: 'upstream_unavailable', source: 'result.bteb.gov.bd' });
   }
 });
 
