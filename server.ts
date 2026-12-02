@@ -8211,7 +8211,8 @@ app.get('/api/results/result-zone', resultZoneLookupLimiter, async (req: Request
  *   GET /captcha → {image (base64 PNG data URI), question, token,
  *   expiresIn}; GET /curriculums → [{id, curriculumCode, curriculumName,
  *   totalSemesters, isActive, ...}] (Diploma-in-Engineering id 4, code
- *   "14"); GET /active-publications → {resultDayActive, options};
+ *   "15" — code "14" is the Naval variant; see the diploma-group note
+ *   below); GET /active-publications → {resultDayActive, options};
  *   POST /result with {curriculumCode, rollNo, regNo, semester, examYear,
  *   captchaToken, captchaAnswer} → {code, message, data}. A dummy POST
  *   returns {"code":"INVALID_INPUT"} — the endpoint is reachable and
@@ -8233,11 +8234,13 @@ app.get('/api/results/result-zone', resultZoneLookupLimiter, async (req: Request
  *   creditHour, gradeLetter, gradePoint}], optionalSubjects: [...] }],
  *   marksVisible: boolean}. The portal renders semesters[0] only, and
  *   shows the CGPA ladder (gpa1..gpa7) + CGPA only on the FINAL semester
- *   (curriculum 14 = 8 semesters). Marks show only when marksVisible.
+ *   (the plain Diploma-in-Engineering curriculum is 8 semesters). Marks
+ *   show only when marksVisible.
  *
  * FAIL-CLOSED (same rule as v1.0.57): available:true ONLY when the
- * echoed roll + reg + semester match the request, the curriculum is
- * Diploma-in-Engineering (code "14"), and every subject row validates.
+ * echoed roll + reg + semester match the request, the response
+ * curriculum code EQUALS the code the student selected (default "15",
+ * plain Diploma-in-Engineering), and every subject row validates.
  * Anything else returns available:false with a reason and NO result
  * data. NEVER compute a CGPA: only the cgpa the board itself returns
  * is shown (v1.0.57 proved computing one from partial GPAs wrong).
@@ -8295,6 +8298,22 @@ const BTEB_OFFICIAL_UPSTREAM_TIMEOUT_MS = 20000;
 // direct fetch is unusable; a proxy non-200 is a transport failure.
 const BTEB_OFFICIAL_PROXY_URL = (process.env.BTEB_OFFICIAL_PROXY_URL ?? 'https://rz-proxy.diplomamate.online').replace(/\/+$/, '');
 const BTEB_OFFICIAL_CURRICULUMS_CACHE_MS = 24 * 60 * 60 * 1000;
+
+// Diploma curriculum group, from the portal's own frontend JS
+// (/assets/result-C1aOT_4Q.js, fetched live 2026-12-02): the diploma
+// examination group is diploma:["14","15","16","19","20","23","72",
+// "74","75","76"], and the portal POSTs the SELECTED curriculum's
+// code. The live curriculums list (GET /api/public/curriculums,
+// 2026-12-02) says code "14" is "Diploma-in-Engineering (Naval)" and
+// code "15" is plain "Diploma-in-Engineering" — '14' is NOT the plain
+// diploma. A regular polytechnic student looked up with '14' would
+// get not_found (best case) or another student's result if that roll
+// exists in the Naval curriculum (worst case). So the code is never
+// assumed: the client sends the code the student picked (default
+// "15"), the server sends exactly that code upstream, and the
+// validator requires the response to echo it.
+const BTEB_OFFICIAL_DIPLOMA_CURRICULUM_CODES = new Set(['14', '15', '16', '19', '20', '23', '72', '74', '75', '76']);
+const BTEB_OFFICIAL_DEFAULT_CURRICULUM_CODE = '15';
 
 type BtebOfficialSubject = {
   subjectCode: string;
@@ -8381,7 +8400,7 @@ function btebOfficialCleanSubject(value: unknown): BtebOfficialSubject {
 // Returns the cleaned result (only validated fields) or null.
 function validateBtebOfficialResult(
   raw: unknown,
-  req: { roll: string; regNo: string; semester: number; examYear: number }
+  req: { roll: string; regNo: string; semester: number; examYear: number; curriculumCode: string }
 ): BtebOfficialResult | null {
   if (!raw || typeof raw !== 'object') return null;
   const o = raw as Record<string, unknown>;
@@ -8396,7 +8415,10 @@ function validateBtebOfficialResult(
   if (typeof student.studentName !== 'string' || !student.studentName.trim()) return null;
   const curriculum = student.curriculum as Record<string, unknown> | null;
   if (!curriculum || typeof curriculum !== 'object') return null;
-  if (String(curriculum.code ?? '') !== '14') return null;
+  // The response must echo the curriculum the student selected — a
+  // roll can exist in several BTEB curricula, and code "14" is the
+  // Naval diploma, not the plain one.
+  if (String(curriculum.code ?? '') !== req.curriculumCode) return null;
   if (typeof curriculum.name !== 'string' || !curriculum.name.trim()) return null;
   const technology = student.technology as Record<string, unknown> | null;
   if (!technology || typeof technology !== 'object') return null;
@@ -8469,7 +8491,7 @@ function validateBtebOfficialResult(
     roll: req.roll,
     regNo: req.regNo,
     studentName: String(student.studentName).trim(),
-    curriculum: { code: '14', name: String(curriculum.name).trim() },
+    curriculum: { code: req.curriculumCode, name: String(curriculum.name).trim() },
     technology: { code: String(technology.code).trim(), name: String(technology.name).trim() },
     semester: semesterResult,
     marksVisible: o.marksVisible === true
@@ -8497,7 +8519,7 @@ async function fetchBtebOfficialFrom(
   baseUrl: string,
   path: string,
   label: string,
-  body: { roll: string; regNo: string; semester: number; examYear: number; captchaToken: string; captchaAnswer: string }
+  body: { roll: string; regNo: string; semester: number; examYear: number; captchaToken: string; captchaAnswer: string; curriculumCode: string }
 ): Promise<BtebOfficialUpstreamOutcome> {
   const logCtx = `roll=${body.roll} sem=${body.semester} year=${body.examYear}`;
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -8515,7 +8537,7 @@ async function fetchBtebOfficialFrom(
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
         },
         body: JSON.stringify({
-          curriculumCode: '14',
+          curriculumCode: body.curriculumCode,
           rollNo: body.roll,
           regNo: body.regNo,
           semester: body.semester,
@@ -8596,9 +8618,9 @@ async function fetchBtebOfficialFrom(
 }
 
 async function fetchBtebOfficialResult(body: {
-  roll: string; regNo: string; semester: number; examYear: number; captchaToken: string; captchaAnswer: string;
+  roll: string; regNo: string; semester: number; examYear: number; captchaToken: string; captchaAnswer: string; curriculumCode: string;
 }): Promise<BtebOfficialPayload> {
-  const key = `${body.roll}:${body.regNo}:${body.semester}:${body.examYear}`;
+  const key = `${body.roll}:${body.regNo}:${body.semester}:${body.examYear}:${body.curriculumCode}`;
   // No positive-result cache (see 9B-3 header): the captcha is
   // per-search, so a cached positive would let a wrong captcha return
   // a result. Only concurrent identical lookups share one fetch.
@@ -8735,18 +8757,22 @@ app.post('/api/results/bteb-official', btebOfficialLookupLimiter, async (req: Re
     !Number.isInteger(semester) || semester < 1 || semester > 8 ||
     !Number.isInteger(examYear) || examYear < 2000 || examYear > currentYear ||
     !captchaToken || !captchaAnswer || captchaAnswer.length > 20;
-  // Optional curriculum selector: when the client sends one it must be
-  // Diploma-in-Engineering (code "14" or the app's slug). The upstream
-  // POST always sends curriculumCode "14" — the portal's own shape.
-  const curriculumId = body.curriculumId === undefined ? undefined : String(body.curriculumId);
-  if (curriculumId !== undefined && curriculumId !== '14' && curriculumId !== 'diploma-in-engineering') {
+  // The client sends the curriculum the student picked (a code from
+  // the portal's diploma group). The old slug 'diploma-in-engineering'
+  // maps to the plain diploma code "15". Anything outside the diploma
+  // group is invalid_input — never sent upstream.
+  const rawCurriculumId = body.curriculumId === undefined ? undefined : String(body.curriculumId);
+  const curriculumCode = rawCurriculumId === undefined || rawCurriculumId === 'diploma-in-engineering'
+    ? BTEB_OFFICIAL_DEFAULT_CURRICULUM_CODE
+    : rawCurriculumId;
+  if (!BTEB_OFFICIAL_DIPLOMA_CURRICULUM_CODES.has(curriculumCode)) {
     return res.status(200).json({ success: true, available: false, reason: 'invalid_input', source: 'result.bteb.gov.bd' });
   }
   if (invalid) {
     return res.status(200).json({ success: true, available: false, reason: 'invalid_input', source: 'result.bteb.gov.bd' });
   }
   try {
-    const payload = await fetchBtebOfficialResult({ roll, regNo, semester, examYear, captchaToken, captchaAnswer });
+    const payload = await fetchBtebOfficialResult({ roll, regNo, semester, examYear, captchaToken, captchaAnswer, curriculumCode });
     if (!payload.available) {
       return res.status(200).json({ success: true, available: false, reason: payload.reason || 'not_found', source: 'result.bteb.gov.bd' });
     }
