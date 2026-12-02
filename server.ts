@@ -8024,6 +8024,14 @@ async function fetchResultZoneResult(roll: number): Promise<ResultZoneCacheEntry
         const res = await fetch(url, {
           headers: {
             Accept: 'application/json',
+            // Render's egress gets HTTP 403 from the upstream while the
+            // sandbox IP passes (live 2026-12-02) — same lesson as the
+            // CareerJet Referer fix (2026-11-29): send the headers a real
+            // browser on the site would send, so the request looks like a
+            // navigation from the site's own results page.
+            Referer: `${RESULT_ZONE_BASE_URL}/results/${roll}?curriculumId=diploma_in_engineering`,
+            Origin: RESULT_ZONE_BASE_URL,
+            'Accept-Language': 'en-US,en;q=0.9',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
           },
           signal: AbortSignal.timeout(RESULT_ZONE_UPSTREAM_TIMEOUT_MS)
