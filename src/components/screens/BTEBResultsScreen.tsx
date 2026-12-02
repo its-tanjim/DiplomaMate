@@ -1,6 +1,6 @@
 import { apiFetch } from '../../services/apiClient';
 import { LiquidFillLoader } from '../LiquidFillLoader';
-import { resolveBtebSubjectCode } from '../../data/directoryData';
+import { buildGazetteResultView } from '../../utils/gazetteResultView';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -146,16 +146,6 @@ function isValidGazetteResult(data: unknown, roll: string): data is GazetteResul
     }
   }
   return true;
-}
-
-// Subject name for a gazette subject code. The gazette itself carries no
-// names for referred subjects, so the server may send an empty subName —
-// the app maps the code through its own subject catalog instead. An
-// unknown code is shown as the code alone; a name is NEVER guessed.
-function resolveGazetteSubjectName(sub: GazetteSubject): string {
-  const serverName = typeof sub.subName === 'string' ? sub.subName.trim() : '';
-  if (serverName) return serverName;
-  return resolveBtebSubjectCode(String(sub.subCode)).name ?? '';
 }
 
 export const BTEBResultsScreen: React.FC = () => {
@@ -554,8 +544,10 @@ export const BTEBResultsScreen: React.FC = () => {
   // ============================================================================
   if (viewMode === 'gazette' && gazetteResult) {
     const native = gazetteResult;
-    const failedNow = native.currentFailedSubjects;
-    const sortedSemesters = [...native.semesterResults].sort((a, b) => b.semester - a.semester);
+    // v1.0.62 — Result Zone format view-model: full semester subject
+    // lists from the catalog, "Not yet graded" for the next semester.
+    const view = buildGazetteResultView(native);
+    const failedNow = view.yetToPass;
     const formatPubDate = (iso: string) => {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return iso;
@@ -635,7 +627,10 @@ export const BTEBResultsScreen: React.FC = () => {
             <div className="min-w-0">
               <h2 className="font-bold text-base text-text-primary leading-tight">{native.institute.name}</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                {native.institute.district} · {t('results.gazetteRegulation')} {native.regulation} · {t('results.boardRollNumberLabel')} <span className="font-mono font-semibold text-text-primary">{native.roll}</span>
+                {t('results.gazetteInstituteCode')}: <span className="font-mono font-semibold text-text-primary">{native.institute.code ?? '—'}</span> · {native.institute.district}
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {t('results.gazetteRegulation')} {native.regulation} · {t('results.boardRollNumberLabel')} <span className="font-mono font-semibold text-text-primary">{native.roll}</span>
               </p>
             </div>
           </div>
@@ -646,10 +641,9 @@ export const BTEBResultsScreen: React.FC = () => {
               </p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {failedNow.map((f) => {
-                  const name = resolveGazetteSubjectName(f);
                   return (
-                    <span key={f.subCode} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-rose-200 text-[11px] font-semibold text-rose-800">
-                      <span className="font-mono">{f.subCode}</span> {name}
+                    <span key={f.code} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-100 border border-rose-200 text-[11px] font-semibold text-rose-800">
+                      <span className="font-mono">{f.code}</span> {f.name}
                     </span>
                   );
                 })}
@@ -663,17 +657,18 @@ export const BTEBResultsScreen: React.FC = () => {
           )}
         </div>
 
-        {/* Per-semester result cards (newest semester first) */}
-        {sortedSemesters.map((sem) => {
-          const latest = sem.publications[0];
+        {/* Per-semester result cards (newest semester first) — v1.0.62
+            Result Zone format: every semester shows its FULL subject
+            list from the catalog (failed red, passed green), and the
+            next semester shows all subjects as "Not yet graded". */}
+        {view.semesters.map((sem) => {
           const isPassed = sem.status === 'passed';
-          const semesterGpa = typeof sem.gpa === 'number' ? sem.gpa : latest && typeof latest.gpa === 'number' ? latest.gpa : undefined;
+          const isNotGraded = !sem.published;
           // The gazette says a student is promoted when the publication
           // marks it so; a passed semester below the final one is a
           // promotion by definition. A failed semester shows the badge
           // only when the gazette itself says promoted.
           const isPromoted =
-            latest?.promotionType === 'promoted' ||
             sem.promoted === true ||
             (isPassed && sem.semester < 8);
           return (
@@ -684,14 +679,20 @@ export const BTEBResultsScreen: React.FC = () => {
                   {formatOrdinal(sem.semester)} {t('results.semesterWord')}
                 </h3>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {typeof semesterGpa === 'number' && (
+                  {typeof sem.gpa === 'number' && (
                     <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-extrabold">
-                      {t('results.gazetteGpa')} {semesterGpa.toFixed(2)}
+                      {t('results.gazetteGpa')} {sem.gpa.toFixed(2)}
                     </span>
                   )}
-                  <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold ${isPassed ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                    {isPassed ? t('results.gazettePassed') : sem.status === 'failed' ? t('results.gazetteFailed') : sem.status}
-                  </span>
+                  {isNotGraded ? (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-pink-100 text-pink-800 text-[11px] font-extrabold">
+                      {t('results.gazetteNotYetGraded')}
+                    </span>
+                  ) : (
+                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold ${isPassed ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                      {isPassed ? t('results.gazettePassed') : sem.status === 'failed' ? t('results.gazetteFailed') : sem.status}
+                    </span>
+                  )}
                   {isPromoted && (
                     <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-teal-100 text-teal-800 text-[11px] font-extrabold">
                       {t('results.gazettePromoted')}
@@ -700,52 +701,63 @@ export const BTEBResultsScreen: React.FC = () => {
                 </div>
               </div>
 
-              {sem.publications.map((pub, pubIdx) => {
-                const pubDate = pub.publishedDate ?? pub.date ?? '';
-                return (
-                  <div key={`${pubDate}-${pubIdx}`} className="rounded-xl border border-slate-200 overflow-hidden">
-                    <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
-                      <Calendar aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t('results.gazettePublished')}: <strong className="text-slate-700">{formatPubDate(pubDate)}</strong></span>
-                      {pub.fileName && <span className="font-mono truncate max-w-[220px]">{pub.fileName}</span>}
-                      {typeof pub.gpa === 'number' && <span className="font-semibold text-blue-700">{t('results.gazetteGpa')} {pub.gpa.toFixed(2)}</span>}
-                    </div>
-                    {pub.subjects.length > 0 ? (
-                      <ul className="divide-y divide-slate-100">
-                        {pub.subjects.map((sub) => {
-                          const name = resolveGazetteSubjectName(sub);
-                          const originSem = sub.originSemester ?? sem.semester;
-                          const typeLabel = sub.type === 'P'
-                            ? t('results.gazettePractical')
-                            : sub.type === 'T,P'
-                              ? `${t('results.gazetteTheory')} & ${t('results.gazettePractical')}`
-                              : t('results.gazetteTheory');
-                          return (
-                            <li key={`${sub.subCode}-${originSem}`} className="px-3 py-2 flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="text-sm font-semibold text-text-primary truncate">
-                                  <span className="font-mono text-brand-blue">{sub.subCode}</span> {name}
-                                </p>
-                                <p className="text-[11px] text-slate-500">
-                                  {t('results.originLabel')} {formatOrdinal(originSem)} {t('results.semesterWord')} · {typeLabel}
-                                </p>
-                              </div>
-                              <span className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${sub.passed ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                                {sub.passed ? t('results.gazettePassed') : t('results.gazetteYetToPassBadge')}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    ) : (
-                      <p className="px-3 py-2 text-xs text-emerald-700 flex items-center gap-1.5">
-                        <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
-                        {t('results.gazetteAllPassed')}
-                      </p>
-                    )}
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                {sem.published && sem.publishedDate ? (
+                  <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                    <Calendar aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('results.gazettePublished')}: <strong className="text-slate-700">{formatPubDate(sem.publishedDate)}</strong></span>
+                    {sem.fileName && <span className="font-mono truncate max-w-[220px]">{sem.fileName}</span>}
                   </div>
-                );
-              })}
+                ) : (
+                  <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                    <Clock aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('results.gazetteNotPublishedYet')}</span>
+                  </div>
+                )}
+                {sem.subjects.length > 0 ? (
+                  <ul className="divide-y divide-slate-100">
+                    {sem.subjects.map((sub) => {
+                      const typeLabel = sub.type === 'P'
+                        ? t('results.gazettePractical')
+                        : sub.type === 'T,P'
+                          ? `${t('results.gazetteTheory')} & ${t('results.gazettePractical')}`
+                          : t('results.gazetteTheory');
+                      const badgeClass =
+                        sub.status === 'failed'
+                          ? 'bg-rose-100 text-rose-800'
+                          : sub.status === 'not_graded'
+                            ? 'bg-pink-100 text-pink-800'
+                            : 'bg-emerald-100 text-emerald-800';
+                      const badgeLabel =
+                        sub.status === 'failed'
+                          ? t('results.gazetteYetToPassBadge')
+                          : sub.status === 'not_graded'
+                            ? t('results.gazetteNotYetGraded')
+                            : t('results.gazettePassed');
+                      return (
+                        <li key={`${sub.code}-${sub.originSemester}`} className="px-3 py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className={`text-sm font-semibold truncate ${sub.status === 'failed' ? 'text-rose-700' : 'text-text-primary'}`}>
+                              <span className="font-mono text-brand-blue">{sub.code}</span> {sub.name}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {t('results.originLabel')} {formatOrdinal(sub.originSemester)} {t('results.semesterWord')} · {typeLabel}
+                            </p>
+                          </div>
+                          <span className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${badgeClass}`}>
+                            {badgeLabel}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="px-3 py-2 text-xs text-emerald-700 flex items-center gap-1.5">
+                    <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
+                    {t('results.gazetteAllPassed')}
+                  </p>
+                )}
+              </div>
             </div>
           );
         })}

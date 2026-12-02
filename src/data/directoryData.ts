@@ -812,6 +812,117 @@ export function resolveBtebSubjectCode(rawCode: string): ResolvedBtebSubject {
   };
 }
 
+// ---------------------------------------------------------------------------
+// v1.0.62 — Result Zone format: full semester subject lists from the
+// uploaded 2022-regulation department datasets. The gazette only carries
+// referred subject codes, so the app rebuilds each semester's full list
+// from its own curriculum catalog. NOTHING is guessed: a subject is
+// listed only when the catalog has it for this technology + regulation
+// + semester, and a technology is inferred only from codes that belong
+// to exactly ONE technology (common codes like 25921 Mathematics-II
+// appear in all 15 technologies and never vote).
+// ---------------------------------------------------------------------------
+export type BtebCatalogSubject = { code: string; name: string; type: 'T' | 'P' | 'T,P' };
+
+function catalogSubjectType(theoryPerWeek: number, practicalPerWeek: number): 'T' | 'P' | 'T,P' {
+  if (theoryPerWeek > 0 && practicalPerWeek > 0) return 'T,P';
+  if (practicalPerWeek > 0) return 'P';
+  return 'T';
+}
+
+function findBtebDataset(technologyName: string, regulation: string | number) {
+  const reg = String(regulation);
+  return UPLOADED_DEPARTMENT_DATASETS.find(
+    (d) => d.department_name === technologyName && String(d.regulation) === reg
+  );
+}
+
+/**
+ * The full subject list of one semester of one technology, from the
+ * uploaded curriculum. Returns null when the technology, regulation or
+ * semester has no catalog list — the caller must fall back to showing
+ * only the gazette's own subjects, never invent a list.
+ */
+export function getBtebSemesterSubjects(
+  technologyName: string,
+  regulation: string | number,
+  semester: number
+): BtebCatalogSubject[] | null {
+  const dataset = findBtebDataset(technologyName, regulation);
+  if (!dataset) return null;
+  const semObj = (dataset.semesters || []).find((s) => {
+    const m = String(s.semester || '').match(/(\d+)/);
+    return m ? Number(m[1]) === semester : false;
+  });
+  if (!semObj || !Array.isArray(semObj.subjects) || semObj.subjects.length === 0) return null;
+  const list = semObj.subjects
+    .map((s) => ({
+      code: String(s.code || '').trim(),
+      name: String(s.name || '').trim(),
+      type: catalogSubjectType(Number(s.theory_per_week || 0), Number(s.practical_per_week || 0))
+    }))
+    .filter((s) => s.code && s.name);
+  return list.length > 0 ? list : null;
+}
+
+/**
+ * Which semester of this technology a subject code belongs to, from the
+ * uploaded curriculum. Null when the code is not in this technology's
+ * lists. Used for the honest "Origin: Nth Semester" label on carried
+ * referred subjects — the gazette's own originSemester is the
+ * publication's semester, not the subject's curriculum semester.
+ */
+export function getBtebSubjectSemester(
+  technologyName: string,
+  regulation: string | number,
+  rawCode: string
+): number | null {
+  const code = String(rawCode || '').trim().replace(/\D/g, '');
+  if (!code) return null;
+  const dataset = findBtebDataset(technologyName, regulation);
+  if (!dataset) return null;
+  for (const semObj of dataset.semesters || []) {
+    const m = String(semObj.semester || '').match(/(\d+)/);
+    if (!m) continue;
+    if ((semObj.subjects || []).some((s) => String(s.code || '').trim() === code)) return Number(m[1]);
+  }
+  return null;
+}
+
+/**
+ * Infer the student's technology from gazette subject codes. Only codes
+ * that appear in exactly ONE technology's 2022 lists may vote. Returns
+ * null when no code votes (e.g. an all-passed student with no referred
+ * subjects), so the caller falls back to the referred-only view.
+ */
+export function inferBtebTechnology(rawCodes: Array<string | number>): string | null {
+  const votes = new Map<string, number>();
+  for (const raw of rawCodes) {
+    const code = String(raw || '').trim().replace(/\D/g, '');
+    if (!code) continue;
+    const owners: string[] = [];
+    for (const d of UPLOADED_DEPARTMENT_DATASETS) {
+      if (String(d.regulation) !== '2022') continue;
+      const found = (d.semesters || []).some((semObj) =>
+        (semObj.subjects || []).some((s) => String(s.code || '').trim() === code)
+      );
+      if (found) owners.push(d.department_name);
+    }
+    if (owners.length === 1) {
+      votes.set(owners[0], (votes.get(owners[0]) ?? 0) + 1);
+    }
+  }
+  let best: string | null = null;
+  let bestVotes = 0;
+  for (const [tech, count] of votes) {
+    if (count > bestVotes) {
+      best = tech;
+      bestVotes = count;
+    }
+  }
+  return best;
+}
+
 // Known BTEB EIIN / Institute Codes for Polytechnic Institutes
 const BTEB_INSTITUTE_CODE_MAP: Record<string, string> = {
   '50118': 'clg_dhaka',
