@@ -29,7 +29,19 @@
 //   CGPA: Result Zone publishes NO cgpa in this payload, and computing
 //     one from partial semester GPAs is PROVEN wrong (542889: 3.50
 //     computed vs the site's 3.43) — the endpoint must never emit one.
+//
+// Server patch (v1.0.57, after the browser-header patch): Result Zone is
+// fetched via a Cloudflare Worker proxy FIRST (RESULT_ZONE_PROXY_URL,
+// default https://rz-proxy.diplomamate.online) because Render's egress
+// gets HTTP 403 directly while a Worker fetch gets 200 (live
+// 2026-12-02). Proxy non-200 / fetch failure falls back to direct;
+// only a 200 with success:false / no Diploma entry is not_found.
+// Phase 4 proves the proxy path against a local passthrough proxy:
+// rz-probe.diplomamate.online is a diagnostic stub ({upstreamStatus,
+// ok, bytes, head}, head truncated to 500 chars), NOT a passthrough,
+// so it cannot be the smoke-test proxy.
 import { spawn, type ChildProcess } from 'node:child_process';
+import http from 'node:http';
 import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execSync } from 'node:child_process';
@@ -288,11 +300,11 @@ function firstDiff(a: unknown, b: unknown, path = '$'): string {
 // once internally, but a shared egress IP can still 429 the retry. For
 // the harness, one upstream_unavailable is a TRANSPORT issue, not a data
 // failure: wait and try the endpoint again (up to 3 times) before asserting.
-async function reqRz(roll: string | number) {
-  let ep = await req(BASE, `/api/results/result-zone?roll=${roll}`);
+async function reqRz(roll: string | number, base: string = BASE) {
+  let ep = await req(base, `/api/results/result-zone?roll=${roll}`);
   for (let i = 0; i < 3 && ep.data?.reason === 'upstream_unavailable'; i += 1) {
     await new Promise(r => setTimeout(r, 5000));
-    ep = await req(BASE, `/api/results/result-zone?roll=${roll}`);
+    ep = await req(base, `/api/results/result-zone?roll=${roll}`);
   }
   return ep;
 }
@@ -444,7 +456,9 @@ async function phase2() {
   console.log('Phase 2 — upstream failure (dead host override on port 3101)');
   try { execSync('fuser -k 3101/tcp', { stdio: 'ignore' }); } catch { /* free */ }
   await new Promise(r => setTimeout(r, 500));
-  const boot = await bootServer(3101, { RESULT_ZONE_BASE_URL: 'http://127.0.0.1:9' });
+  // Proxy disabled here on purpose: with proxy-first, a live proxy would
+  // answer this roll and the check would stop proving the DIRECT path.
+  const boot = await bootServer(3101, { RESULT_ZONE_BASE_URL: 'http://127.0.0.1:9', RESULT_ZONE_PROXY_URL: '' });
   check('(2) dead-host server booted', boot.ready, boot.log().slice(-300));
   if (boot.ready) {
     const ep = await req(BASE_FAIL, '/api/results/result-zone?roll=843906');
@@ -453,6 +467,96 @@ async function phase2() {
       `got ${ep.status} ${JSON.stringify(ep.data).slice(0, 160)}`);
   }
   await killServer(boot.server, 3101);
+}
+
+// ---------- Phase 4: Cloudflare Worker proxy path (proxy-first + fallback) ----------
+// rz-probe.diplomamate.online is a DIAGNOSTIC probe, NOT a passthrough
+// proxy: it answers {upstreamStatus, ok, bytes, head} with head truncated
+// to 500 chars, so it CANNOT serve as the smoke-test proxy — the server
+// would read success:undefined and call every roll not_found. The real
+// proxy (rz-proxy.diplomamate.online) must return the upstream JSON
+// verbatim. This phase therefore proves the exact production code path
+// against a LOCAL passthrough proxy with the identical response shape,
+// plus the two fallback rules: proxy non-200 → direct (never not_found);
+// both dead → upstream_unavailable.
+function startLocalProxy(port: number, failRolls: Set<number>): Promise<http.Server> {
+  const server = http.createServer(async (req, res) => {
+    try {
+      const u = new URL(req.url || '', `http://127.0.0.1:${port}`);
+      if (u.pathname !== '/api/student-results') { res.writeHead(404); res.end(); return; }
+      const roll = Number(u.searchParams.get('roll'));
+      if (failRolls.has(roll)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'Forbidden (test stub)' }));
+        return;
+      }
+      const upstream = await fetch(`${RZ_URL}/api/student-results?roll=${roll}&curriculumId=diploma_in_engineering`, {
+        headers: { Accept: 'application/json', 'User-Agent': RZ_UA },
+        signal: AbortSignal.timeout(30000)
+      });
+      const body = await upstream.text();
+      res.writeHead(upstream.status, { 'Content-Type': 'application/json' });
+      res.end(body);
+    } catch {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: 'proxy upstream error' }));
+    }
+  });
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(port, '127.0.0.1', () => resolve(server));
+  });
+}
+
+async function phase4() {
+  console.log('Phase 4 — proxy-first + fallback (local passthrough proxy, port 3105)');
+  try { execSync('fuser -k 3105/tcp', { stdio: 'ignore' }); } catch { /* free */ }
+  await new Promise(r => setTimeout(r, 500));
+  const proxy = await startLocalProxy(3105, new Set([542889]));
+  try {
+    // 4a: direct DEAD + proxy live → available:true via the proxy.
+    try { execSync('fuser -k 3102/tcp', { stdio: 'ignore' }); } catch { /* free */ }
+    await new Promise(r => setTimeout(r, 500));
+    const bootA = await bootServer(3102, { RESULT_ZONE_BASE_URL: 'http://127.0.0.1:9', RESULT_ZONE_PROXY_URL: 'http://127.0.0.1:3105' });
+    check('(4) direct-dead + proxy-live server booted', bootA.ready, bootA.log().slice(-300));
+    if (bootA.ready) {
+      const ep = await reqRz(843906, 'http://127.0.0.1:3102');
+      check('(4) direct dead + proxy live → available:true', ep.status === 200 && ep.data.available === true && !!ep.data.result, `got ${ep.status} ${JSON.stringify(ep.data).slice(0, 160)}`);
+      check('(4) proxy path was used (server log says "via proxy")', bootA.log().includes('via proxy'), bootA.log().slice(-400));
+      const res = ep.data.result as Record<string, any>;
+      check('(4) proxied result is the right roll/institute', res?.roll === 843906 && res?.institute?.name === 'Barishal Govt. Polytechnic Institute', JSON.stringify(res?.institute));
+    }
+    await killServer(bootA.server, 3102);
+
+    // 4b: proxy returns 403 + direct LIVE → available:true via direct.
+    // A proxy non-200 is a transport failure, NEVER a not_found.
+    try { execSync('fuser -k 3103/tcp', { stdio: 'ignore' }); } catch { /* free */ }
+    await new Promise(r => setTimeout(r, 500));
+    const bootB = await bootServer(3103, { RESULT_ZONE_PROXY_URL: 'http://127.0.0.1:3105' });
+    check('(4) proxy-403 + direct-live server booted', bootB.ready, bootB.log().slice(-300));
+    if (bootB.ready) {
+      const ep = await reqRz(542889, 'http://127.0.0.1:3103');
+      check('(4) proxy 403 + direct live → available:true (fallback, not not_found)',
+        ep.status === 200 && ep.data.available === true && !!ep.data.result, `got ${ep.status} ${JSON.stringify(ep.data).slice(0, 160)}`);
+      check('(4) proxy-403 fallback logged', bootB.log().includes('proxy transport failure'), bootB.log().slice(-400));
+    }
+    await killServer(bootB.server, 3103);
+
+    // 4c: BOTH dead → available:false upstream_unavailable.
+    try { execSync('fuser -k 3104/tcp', { stdio: 'ignore' }); } catch { /* free */ }
+    await new Promise(r => setTimeout(r, 500));
+    const bootC = await bootServer(3104, { RESULT_ZONE_BASE_URL: 'http://127.0.0.1:9', RESULT_ZONE_PROXY_URL: 'http://127.0.0.1:9' });
+    check('(4) both-dead server booted', bootC.ready, bootC.log().slice(-300));
+    if (bootC.ready) {
+      const ep = await req('http://127.0.0.1:3104', '/api/results/result-zone?roll=843906');
+      check('(4) both dead → available:false reason upstream_unavailable',
+        ep.status === 200 && ep.data.available === false && ep.data.reason === 'upstream_unavailable' && !ep.data.result,
+        `got ${ep.status} ${JSON.stringify(ep.data).slice(0, 160)}`);
+    }
+    await killServer(bootC.server, 3104);
+  } finally {
+    await new Promise<void>((resolve) => proxy.close(() => resolve()));
+  }
 }
 
 // ---------- Phase 3: regressions (login + gate + PIN removal) ----------
@@ -522,7 +626,12 @@ async function main() {
       staleOn3100 = probe.status === 200;
     } catch { staleOn3100 = false; }
     check('no stale server on 3100 before boot', !staleOn3100);
-    const boot = await bootServer(3100);
+    // Baseline runs direct-only by default (rz-proxy.diplomamate.online
+    // was not live when the proxy patch landed; direct works from the
+    // sandbox). Pass RESULT_ZONE_PROXY_URL=<passthrough proxy URL> in
+    // the runner env to exercise the proxy path in the baseline too —
+    // the proxy path itself is proven in phase 4.
+    const boot = await bootServer(3100, { RESULT_ZONE_PROXY_URL: process.env.RESULT_ZONE_PROXY_URL ?? '' });
     check('test server booted', boot.ready, boot.log().slice(-500));
     if (boot.ready) {
       await phase1();
@@ -530,6 +639,7 @@ async function main() {
     }
     await killServer(boot.server, 3100);
     await phase2();
+    await phase4();
   } finally {
     if (storeExisted) copyFileSync(storeBackup, STORE);
     if (adminsExisted) copyFileSync(adminsBackup, ADMINS);
