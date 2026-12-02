@@ -15,10 +15,23 @@
  *
  * Persistence is Postgres-first (table `gazette_results`, created by
  * supabase-gazette-v1.0.59.sql) with a JSON fallback to
- * data/gazette-index.json — NEVER commit that file. If the table is
- * missing (PGRST205 / 42P01 / "does not exist") the indexer logs once
- * and continues on JSON only; a missing table must never crash boot.
- * The index builds in the background at server boot, non-blocking.
+ * data/gazette-index.json — NEVER commit that file.
+ *
+ * v1.0.60 — Postgres-FIRST reads, no full index in memory. Lookups
+ * read one roll at a time from Postgres (PK SELECT on
+ * `gazette_results`); the in-memory Map / data/gazette-index.json is
+ * only a fallback when Postgres is unreachable (local dev / tests).
+ * v1.0.59 kept all ~159k records (~104 MB) in RAM forever and
+ * rebuilt them from Drive on EVERY boot, which OOM-restarted the
+ * Render free instance every few minutes. The Drive rebuild is now a
+ * BACKFILL only: it runs at boot only when the Postgres table is
+ * empty/missing, or when an admin triggers POST
+ * /api/admin/gazette/backfill. After a successful Postgres persist
+ * the in-memory map is released and no JSON file is written.
+ *
+ * If the table is missing (PGRST205 / 42P01 / "does not exist") the
+ * indexer logs once and continues on JSON only; a missing table must
+ * never crash boot.
  */
 
 import fs from 'node:fs';
@@ -145,6 +158,8 @@ interface GazetteIndexState {
   filesIndexed: number;
   lastError: string | null;
   postgresAvailable: boolean | null;
+  /** Last known Postgres row count (from the cached head-count query); null until checked. */
+  postgresRollCount: number | null;
 }
 
 const state: GazetteIndexState = {
@@ -153,7 +168,8 @@ const state: GazetteIndexState = {
   rollCount: 0,
   filesIndexed: 0,
   lastError: null,
-  postgresAvailable: null
+  postgresAvailable: null,
+  postgresRollCount: null
 };
 
 const rolls = new Map<string, GazetteRollRecord>();
@@ -164,13 +180,104 @@ export function getGazetteBuildState(): GazetteIndexState {
   return { ...state };
 }
 
-/** True once an index (fresh build, or a previous JSON file) is loaded. */
+/** True when a lookup has a store to read: a JSON index loaded in memory, or Postgres known to hold rows. */
 export function isGazetteIndexReady(): boolean {
-  return state.status === 'ready' && rolls.size > 0;
+  if (rolls.size > 0) return true;
+  return state.postgresAvailable === true;
 }
 
 export function getGazetteResult(roll: string): GazetteRollRecord | null {
   return rolls.get(roll) || null;
+}
+
+// ---------------------------------------------------------------------------
+// v1.0.60 — Postgres-first per-roll reads (no full index in memory)
+// ---------------------------------------------------------------------------
+
+/** Cached Postgres row count (head query) so every lookup does not re-count the table. */
+let pgCountCache: { count: number; at: number } | null = null;
+const PG_COUNT_TTL_MS = 10 * 60 * 1000;
+
+/** Head-count the gazette_results table. Null when Postgres is unconfigured, the table is missing, or the query fails. */
+export async function getGazettePostgresCountCached(): Promise<number | null> {
+  if (pgCountCache && Date.now() - pgCountCache.at < PG_COUNT_TTL_MS) return pgCountCache.count;
+  if (!isSupabaseConfigured()) return null;
+  try {
+    const client = getSupabaseClient();
+    const { count, error } = await client.from(GAZETTE_TABLE).select('roll', { count: 'exact', head: true });
+    if (error) throw error;
+    const n = typeof count === 'number' ? count : 0;
+    pgCountCache = { count: n, at: Date.now() };
+    state.postgresRollCount = n;
+    return n;
+  } catch {
+    return null;
+  }
+}
+
+/** Minimal shape check for a gazette_results.data payload — a corrupt row must fail closed, never render. */
+function isValidGazetteRecord(data: unknown): data is GazetteRollRecord {
+  if (!data || typeof data !== 'object') return false;
+  const r = data as Partial<GazetteRollRecord>;
+  return typeof r.roll === 'string' && typeof r.instituteCode === 'string' && Array.isArray(r.semesters) && r.semesters.length > 0;
+}
+
+export type GazetteLookupStatus = 'found' | 'not_found' | 'not_indexed' | 'upstream_unavailable';
+export interface GazetteLookupResult {
+  status: GazetteLookupStatus;
+  record: GazetteRollRecord | null;
+}
+
+function indexUnavailableStatus(): 'not_indexed' | 'upstream_unavailable' {
+  return state.status === 'failed' ? 'upstream_unavailable' : 'not_indexed';
+}
+
+/**
+ * Look up ONE roll, Postgres-first (PK SELECT, milliseconds, no full
+ * index load). Falls back to the in-memory Map (data/gazette-index.json,
+ * local dev / tests) only when Postgres is unreachable or the table is
+ * missing. Never throws — every failure mode maps to a fail-closed
+ * status the endpoint can answer 200 with.
+ */
+export async function lookupGazetteRoll(roll: string): Promise<GazetteLookupResult> {
+  if (isSupabaseConfigured()) {
+    try {
+      const client = getSupabaseClient();
+      const { data, error } = await client
+        .from(GAZETTE_TABLE)
+        .select('data')
+        .eq('roll', roll)
+        .limit(1);
+      if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : null;
+      const record = (row as { data?: unknown } | null)?.data;
+      if (record !== undefined && record !== null) {
+        if (!isValidGazetteRecord(record)) {
+          console.warn(`[Gazette Index] Postgres row for roll ${roll} is corrupt (bad shape) — failing closed.`);
+          return { status: 'upstream_unavailable', record: null };
+        }
+        state.postgresAvailable = true;
+        return { status: 'found', record };
+      }
+      // Row absent: is the table populated at all? A populated table
+      // means the roll genuinely has no gazette result; an empty
+      // table means the index was never built.
+      const count = await getGazettePostgresCountCached();
+      if (count !== null) {
+        state.postgresAvailable = true;
+        return count > 0
+          ? { status: 'not_found', record: null }
+          : { status: indexUnavailableStatus(), record: null };
+      }
+      // Count query failed too — Postgres is effectively unreachable;
+      // fall through to the JSON fallback below.
+    } catch (err: any) {
+      console.warn(`[Gazette Index] Postgres lookup failed (${err?.message || String(err)}) — trying the JSON fallback.`);
+    }
+  }
+  const fromJson = rolls.get(roll);
+  if (fromJson) return { status: 'found', record: fromJson };
+  return { status: indexUnavailableStatus(), record: null };
 }
 
 function log(tag: string, msg: string): void {
@@ -464,32 +571,53 @@ async function buildGazetteIndex(): Promise<void> {
   state.filesIndexed = filesIndexed;
   state.lastError = failures.length > 0 ? failures.join('; ') : null;
 
-  // Persist: Postgres-first, JSON fallback. A Postgres failure must
-  // never lose the in-memory index or crash the build.
+  // Persist: Postgres-first. When Postgres takes the data, the
+  // in-memory map is released immediately and NO JSON file is written
+  // — v1.0.59 kept the ~104 MB map in RAM forever and rewrote the
+  // 104 MB JSON on every boot, which OOM-restarted Render's free
+  // instance. The JSON file is only the fallback store, written when
+  // Postgres did NOT take the data (table missing / unconfigured).
+  // A Postgres failure must never lose the in-memory index or crash
+  // the build — the map stays live in that case.
+  let pgPersisted = false;
   try {
     const pg = await persistToPostgres(records);
+    pgPersisted = !pg.skippedMissingTable;
     log('persist', `Postgres: ${pg.written} rows written${pg.skippedMissingTable ? ' (table missing, JSON only)' : ''}`);
   } catch (err: any) {
     console.warn(`[Gazette Index] Postgres persist failed (${err?.message || String(err)}) — JSON index still live.`);
   }
-  try {
-    await persistToJson(records, filesIndexed);
-    log('persist', `JSON: ${records.length} rolls written to data/gazette-index.json`);
-  } catch (err: any) {
-    console.warn(`[Gazette Index] JSON persist failed (${err?.message || String(err)}) — in-memory index still live.`);
+  if (pgPersisted) {
+    // Lookups read Postgres per roll from here on; refresh the cached
+    // row count so absent rolls answer not_found (not not_indexed).
+    pgCountCache = { count: records.length, at: Date.now() };
+    state.postgresRollCount = records.length;
+    const memMB = (process.memoryUsage().rss / 1048576).toFixed(1);
+    rolls.clear();
+    log('memory', `Postgres persist complete — released the ${records.length}-roll in-memory index (RSS ${memMB} MB at release; lookups read Postgres per roll now)`);
+  } else {
+    try {
+      await persistToJson(records, filesIndexed);
+      log('persist', `JSON: ${records.length} rolls written to data/gazette-index.json`);
+    } catch (err: any) {
+      console.warn(`[Gazette Index] JSON persist failed (${err?.message || String(err)}) — in-memory index still live.`);
+    }
   }
   log('done', `${rolls.size} rolls from ${filesIndexed} files (${entriesTotal} entries)` +
     (failures.length > 0 ? `; ${failures.length} file(s) failed: ${failures.join('; ')}` : ''));
 }
 
 /**
- * Start the background index build (idempotent — a build already
- * running is reused). Never throws; a failed build only marks the
- * state 'failed' and logs, so boot is never crashed by it. A
- * previously loaded index (from data/gazette-index.json) keeps
- * serving while a rebuild runs, and survives a failed rebuild —
- * only a build with NO index at all leaves lookups not_indexed /
- * upstream_unavailable.
+ * Run the Drive rebuild as a BACKFILL (v1.0.60). Boot no longer calls
+ * this unconditionally — ensureGazetteStoreReady() decides, and only
+ * runs it when the Postgres table is empty/missing; the admin
+ * backfill endpoint calls it directly for a new publication.
+ * Idempotent — a build already running is reused. Never throws; a
+ * failed build only marks the state 'failed' and logs, so boot is
+ * never crashed by it. A previously loaded index (from
+ * data/gazette-index.json) keeps serving while a rebuild runs, and
+ * survives a failed rebuild — only a build with NO index at all
+ * leaves lookups not_indexed / upstream_unavailable.
  */
 export function startGazetteIndexBuild(): Promise<void> {
   if (process.env.GAZETTE_INDEX_ENABLED === 'false') {
@@ -521,6 +649,42 @@ export function startGazetteIndexBuild(): Promise<void> {
       buildInFlight = null;
     });
   return buildInFlight;
+}
+
+/**
+ * Boot gate (v1.0.60): decide whether a backfill is needed at all.
+ * Postgres holds the index — if the table already has rows, NO
+ * rebuild runs, NO Drive download happens, NO 104 MB index is held
+ * in memory, and boot RSS stays small. A rebuild starts only when
+ * the table is empty or unreachable (first deploy / new publication
+ * not yet backfilled), or when there is no Postgres at all (local
+ * dev / tests — then the JSON file, if any, is the store, else the
+ * build runs from GAZETTE_SEED_DIR / Drive as in v1.0.59).
+ */
+export async function ensureGazetteStoreReady(): Promise<void> {
+  const rssMB = (process.memoryUsage().rss / 1048576).toFixed(1);
+  if (!isSupabaseConfigured()) {
+    if (state.status === 'ready' && rolls.size > 0) {
+      log('boot', `no Postgres configured — serving ${rolls.size} rolls from the local JSON index (RSS ${rssMB} MB)`);
+      return;
+    }
+    log('boot', `no Postgres configured — building the gazette index from local sources (RSS ${rssMB} MB)`);
+    void startGazetteIndexBuild();
+    return;
+  }
+  const count = await getGazettePostgresCountCached();
+  if (count !== null && count > 0) {
+    state.postgresAvailable = true;
+    state.postgresRollCount = count;
+    log('boot', `Postgres gazette index present (${count} rolls) — no rebuild, no Drive download (RSS ${rssMB} MB)`);
+    return;
+  }
+  if (count === 0) {
+    log('boot', 'Postgres gazette_results is EMPTY — starting backfill from Drive/seeds');
+  } else {
+    log('boot', 'Postgres gazette_results unreachable or table missing — starting backfill (JSON fallback if Postgres persist fails)');
+  }
+  void startGazetteIndexBuild();
 }
 
 // Load a previous JSON index at import time so lookups can be served
