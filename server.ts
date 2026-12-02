@@ -128,10 +128,12 @@ import {
 } from './src/services/geminiClient';
 // v1.0.59: gazette-only results — the per-roll index built from the
 // board's public gazette PDFs (server/gazetteIndexer.ts).
+// v1.0.60: lookups read Postgres FIRST, one roll at a time — no full
+// in-memory index, no Drive download at boot.
 import {
+  ensureGazetteStoreReady,
   getGazetteBuildState,
-  getGazetteResult,
-  isGazetteIndexReady,
+  lookupGazetteRoll,
   startGazetteIndexBuild
 } from './server/gazetteIndexer';
 // Phase 4 route migrations 1–8: GET /api/communities, /recommended,
@@ -7792,8 +7794,11 @@ app.get('/api/results/lookup', async (req: Request, res: Response) => {
  * GAZETTE_SEED_DIR), extracts text with the in-repo pure-TS PDF
  * extractor, parses them, and merges them into a per-roll index
  * (server/gazetteIndexer.ts; Postgres table `gazette_results` with a
- * JSON fallback to data/gazette-index.json). The index builds in the
- * background at boot and never blocks or crashes it.
+ * JSON fallback to data/gazette-index.json). v1.0.60 reads Postgres
+ * FIRST, one roll at a time (PK SELECT) — no full index in memory,
+ * no Drive download at boot; the Drive rebuild is a backfill that
+ * runs only when the table is empty/missing or an admin triggers
+ * POST /api/admin/gazette/backfill. It never blocks or crashes boot.
  *
  * This REPLACES the v1.0.57 Result Zone lookup and the v1.0.58
  * Official BTEB portal lookup (both removed in v1.0.59): Result Zone
@@ -7812,8 +7817,8 @@ app.get('/api/results/lookup', async (req: Request, res: Response) => {
  * build failed). No CGPA is ever computed (gazettes publish no CGPA);
  * no marks are ever shown (gazettes have none); subject names are
  * empty strings — the client resolves codes from its own catalog.
- * No lookup caching: every lookup reads the live in-memory index.
- * Each semesterResults entry carries `promoted` (semesters 1-7
+ * No lookup caching: every lookup reads the live Postgres row (or
+ * the JSON fallback when Postgres is unreachable). Each semesterResults entry carries `promoted` (semesters 1-7
  * unless the roll was dropped out in that gazette) and its
  * publication carries `promotionType: 'promoted'` when promoted —
  * the client badge for a FAILED-but-promoted semester (e.g. roll
@@ -7835,15 +7840,15 @@ app.get('/api/results/gazette', gazetteLookupLimiter, async (req: Request, res: 
     return res.status(200).json({ success: true, available: false, reason: 'invalid_roll', source: 'bteb_gazette' });
   }
   try {
-    if (!isGazetteIndexReady()) {
-      const buildState = getGazetteBuildState();
-      const reason = buildState.status === 'failed' ? 'upstream_unavailable' : 'not_indexed';
-      return res.status(200).json({ success: true, available: false, reason, source: 'bteb_gazette' });
+    // v1.0.60: Postgres-first per-roll read — no full in-memory index,
+    // no Drive download at boot. lookupGazetteRoll maps every failure
+    // to the same fail-closed reasons (not_found / not_indexed /
+    // upstream_unavailable); the response shape below is unchanged.
+    const lookup = await lookupGazetteRoll(rawRoll);
+    if (lookup.status !== 'found' || !lookup.record) {
+      return res.status(200).json({ success: true, available: false, reason: lookup.status, source: 'bteb_gazette' });
     }
-    const record = getGazetteResult(rawRoll);
-    if (!record) {
-      return res.status(200).json({ success: true, available: false, reason: 'not_found', source: 'bteb_gazette' });
-    }
+    const record = lookup.record;
     // Shape mirrors the old Result Zone response so the client result
     // layout can be reused. currentFailedSubjects: every subject
     // still failed in the LATEST semester's gazette entry (the gazette
@@ -7937,6 +7942,24 @@ app.get('/api/results/gazette', gazetteLookupLimiter, async (req: Request, res: 
     console.error(`[Gazette Results] roll=${rawRoll} lookup failed (${err?.name || 'UnknownError'}) — no result returned.`);
     return res.status(200).json({ success: true, available: false, reason: 'upstream_unavailable', source: 'bteb_gazette' });
   }
+});
+
+
+/**
+ * 9B-3. ADMIN GAZETTE BACKFILL (`POST /api/admin/gazette/backfill`)
+ *
+ * v1.0.60: the Drive rebuild is a backfill-only job. It runs at boot
+ * only when the Postgres table is empty/missing; for a NEW publication
+ * (new exam gazettes added to the manifest) an admin triggers it here.
+ * System-admin sessions only (requireSystemAdmin) — this is NOT a
+ * public trigger: a rebuild downloads ~11 PDFs from Drive and upserts
+ * ~159k rows. Returns immediately; the build runs in the background
+ * (watch the [Gazette Index] log lines, or poll GET
+ * /api/results/gazette for a known roll).
+ */
+app.post('/api/admin/gazette/backfill', requireSystemAdmin, (req: Request, res: Response) => {
+  void startGazetteIndexBuild();
+  return res.status(200).json({ success: true, started: true, status: getGazetteBuildState().status });
 });
 
 
@@ -24618,12 +24641,12 @@ function runCareerjetAutoSync(reason: string): void {
 
 setTimeout(() => runCareerjetAutoSync('boot'), 1000);
 
-// v1.0.59: gazette-only results — build the per-roll gazette index in
-// the background at boot (same pattern as the CareerJet auto-sync:
-// non-blocking, never crashes boot; lookups answer not_indexed until
-// the build finishes).
+// v1.0.60: gazette-only results — Postgres holds the index, so boot
+// only CHECKS whether a backfill is needed (table empty/missing) and
+// never rebuilds from Drive on a healthy boot (same pattern as the
+// CareerJet auto-sync: non-blocking, never crashes boot).
 setTimeout(() => {
-  void startGazetteIndexBuild();
+  void ensureGazetteStoreReady();
 }, 1000);
 setInterval(() => runCareerjetAutoSync('scheduled'), CAREERJET_SYNC_INTERVAL_MS);
 
