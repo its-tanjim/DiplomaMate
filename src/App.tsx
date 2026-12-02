@@ -30,6 +30,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { nativeService } from './services/nativeService';
 import { closeTopmostModal } from './components/common/Modal';
 import { AppUpdateModal } from './components/AppUpdateModal';
+import { PullToRefresh } from './components/common/PullToRefresh';
 import { MaintenanceBanner } from './components/student/MaintenanceBanner';
 import { ForceUpdatePrompt } from './components/student/ForceUpdatePrompt';
 import { NotificationsScreen } from './components/student/NotificationsScreen';
@@ -81,7 +82,7 @@ class AppErrorBoundary extends React.Component<
 }
 
 const AppContent: React.FC = () => {
-  const { isLoggedIn, activeScreen, setActiveScreen, toastMessage, accountType, isServerVerifiedAdmin, openNotesSection, userProfile } = useApp();
+  const { isLoggedIn, activeScreen, setActiveScreen, toastMessage, accountType, isServerVerifiedAdmin, openNotesSection, userProfile, refreshForPullToRefresh } = useApp();
   const { t } = useLanguage();
   const [showSplash, setShowSplash] = React.useState(true);
   const [appConfig, setAppConfig] = React.useState<AppConfig | null>(null);
@@ -270,7 +271,8 @@ const AppContent: React.FC = () => {
       {/* New APK available — popup modal, not the old easy-to-miss banner */}
       <AppUpdateModal />
 
-      {/* Main Content Viewport */}
+      {/* Main Content Viewport — pull-to-refresh wraps the whole shell */}
+      <PullToRefresh onRefresh={refreshForPullToRefresh}>
       <main id="main-content" className={`dm-app-content flex-1 ${isWideScreen ? 'max-w-6xl' : 'max-w-4xl'} mx-auto w-full px-4 sm:px-6 lg:px-8 pt-5`}>
         {activeScreen === 'home' && (
           accountType === 'teacher' ? (
@@ -296,6 +298,7 @@ const AppContent: React.FC = () => {
         {activeScreen === 'bteb_results' && <BTEBResultsScreen />}
         {activeScreen === 'ai_study' && <AiStudyAssistantScreen />}
       </main>
+      </PullToRefresh>
 
       {/* Fixed Bottom Ergonomic Thumb Navigation */}
       <BottomNav />

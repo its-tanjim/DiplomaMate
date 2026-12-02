@@ -821,15 +821,11 @@ export const WelcomeScreen: React.FC = () => {
                             type="password"
                             required
                             placeholder={t('welcome.passwordPlaceholder')}
-                            value={teacherSignUpPassword}
+                            value={teacherPassword}
                             onChange={(e) => setTeacherPassword(e.target.value)}
                             className="dm-field w-full px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                           />
                         </div>
-
-                        <p className="text-[11px] text-slate-500 bg-blue-50/60 border border-blue-100 p-2 rounded-xl">
-                          {t('welcome.teacherPinNote')}
-                        </p>
                       </>
                   ) : (
                     <>
@@ -974,7 +970,7 @@ export const WelcomeScreen: React.FC = () => {
                         required
                         placeholder={t('welcome.choosePasswordPlaceholder')}
                         value={teacherSignUpPassword}
-                        onChange={(e) => setTeacherPassword(e.target.value)}
+                        onChange={(e) => setTeacherSignUpPassword(e.target.value)}
                         className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
                       />
                     </div>
@@ -991,14 +987,8 @@ export const WelcomeScreen: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
-                    <p className="font-semibold flex items-center gap-1">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                      {t('welcome.verificationNoticeTitle')}
-                    </p>
-                    <p>
-                      {t('welcome.verificationNoticeBodyPrefix')} <strong>Pending Verification</strong>{t('welcome.verificationNoticeBodySuffix')}
-                    </p>
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
+                    <p>{t('welcome.verificationNoticeShort')}</p>
                   </div>
                 </>
               ) : (
@@ -1055,12 +1045,6 @@ export const WelcomeScreen: React.FC = () => {
                 checked={selectedRole === 'teacher' ? teacherConsentAccepted : consentAccepted}
                 onChange={selectedRole === 'teacher' ? setTeacherConsentAccepted : setConsentAccepted}
               />
-
-              {/* v1.0.50: registration stays disabled until the email
-                  is verified — the hint says why. */}
-              {!(selectedRole === 'teacher' ? teacherEmailVerified : signupEmailVerified) && (
-                <p className="text-[11px] text-slate-500 text-center">{t('welcome.verifyEmailToRegister')}</p>
-              )}
 
               <button
                 type="submit"

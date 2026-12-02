@@ -499,6 +499,19 @@ export const NotesAssignmentsScreen: React.FC = () => {
     fetchJobsList(1, false);
   }, [fetchJobsList]);
 
+  // v1.0.56 — pull-to-refresh re-runs this screen's own fetchers
+  // (jobs, BTEB notices, campus notices; notes/assignments come from
+  // the context refresh).
+  useEffect(() => {
+    const onPullRefresh = () => {
+      void fetchJobsList(1, false);
+      void fetchBtebNotices(1, false, false);
+      void fetchCampusNotices();
+    };
+    window.addEventListener('diplomamate:pull-refresh', onPullRefresh);
+    return () => window.removeEventListener('diplomamate:pull-refresh', onPullRefresh);
+  }, [fetchJobsList, fetchBtebNotices, fetchCampusNotices]);
+
   // ============================================================================
   // HANDLERS FOR NOTICES & JOBS
   // ============================================================================

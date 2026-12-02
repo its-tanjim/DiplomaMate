@@ -3,19 +3,15 @@ import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { apiFetch } from '../../services/apiClient';
 import { formatTime12h, parseTime12hToMinutes } from '../../data/shiftScheduleUtils';
-import { classesForDay, pickNextClass, weekdayOf } from '../../utils/nextClass';
+import { pickNextClass, weekdayOf } from '../../utils/nextClass';
 import { Capacitor } from '@capacitor/core';
 import { 
-  CalendarDays, 
   FileText, 
-  Bell, 
   GraduationCap, 
-  Contact2, 
   ChevronRight, 
   Clock, 
   MapPin, 
   User, 
-  Users,
   ShieldCheck, 
   Megaphone, 
   PlusCircle, 
@@ -41,12 +37,9 @@ export const HomeScreen: React.FC = () => {
     openNotesSection,
     routine, 
     assignments, 
-    reminders, 
-    teachers,
     announcements,
     addAnnouncement,
     switchAccountType,
-    isTeacherContactUnlocked,
     notifications,
     jobs
   } = useApp();
@@ -130,12 +123,16 @@ export const HomeScreen: React.FC = () => {
     );
     window.addEventListener('focus', refreshWhenVisible);
     document.addEventListener('visibilitychange', refreshWhenVisible);
+    // v1.0.56 — pull-to-refresh re-runs the BTEB fetch (throttle bypassed).
+    const onPullRefresh = () => { void fetchLatestBtebNotices(true); };
+    window.addEventListener('diplomamate:pull-refresh', onPullRefresh);
 
     return () => {
       isActive = false;
       window.clearInterval(refreshInterval);
       window.removeEventListener('focus', refreshWhenVisible);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('diplomamate:pull-refresh', onPullRefresh);
     };
   }, []);
 
@@ -153,8 +150,6 @@ export const HomeScreen: React.FC = () => {
   };
   const nextClass = pickNextClass(routine, cohort, nowMs);
   const todayName = weekdayOf(new Date(nowMs));
-  // The dashboard Routine card shows how many classes today has.
-  const todayClasses = todayName === 'Friday' ? [] : classesForDay(routine, cohort, todayName);
   const nowMinutes = new Date(nowMs).getHours() * 60 + new Date(nowMs).getMinutes();
   const dayLabel = (d: WeekDay): string =>
     ({
@@ -218,7 +213,6 @@ export const HomeScreen: React.FC = () => {
   }, [startingSoonPeriod?.id]);
 
   const pendingAssignments = assignments.filter(a => a.status === 'Pending');
-  const activeReminders = reminders.filter(r => !r.isCompleted);
 
   const handlePostNotice = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -488,58 +482,6 @@ export const HomeScreen: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {/* Card 1: Class Routine */}
-          <button
-            onClick={() => setActiveScreen('routine')}
-            className="dm-card group p-4 sm:p-5 text-left hover:border-brand-blue hover:shadow-md hover:-translate-y-0.5 transition-all relative overflow-hidden cursor-pointer"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-brand-blue flex items-center justify-center group-hover:bg-brand-blue group-hover:text-white transition-colors">
-                <CalendarDays aria-hidden="true" className="w-5 h-5" />
-              </div>
-              <span className="text-xs font-semibold text-brand-blue group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
-                {t('home.view')} <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
-              </span>
-            </div>
-            <div className="mt-3">
-              <h3 className="font-bold text-base text-text-primary">{t('home.classRoutine')}</h3>
-              <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
-                {t('home.classRoutineDesc')}
-              </p>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-600">
-                <span className="font-semibold text-brand-blue">{t('home.sixDaysWeek')}</span>
-                <span className="text-slate-300">·</span>
-                <span>{todayClasses.length} {t('home.classesToday')}</span>
-              </div>
-            </div>
-          </button>
-
-          {/* Card 2: BTEB & Campus Notices */}
-          <button
-            onClick={() => openNotesSection('notices')}
-            className="dm-card group p-4 sm:p-5 text-left hover:border-brand-blue hover:shadow-md hover:-translate-y-0.5 transition-all relative overflow-hidden cursor-pointer"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-brand-blue flex items-center justify-center group-hover:bg-brand-blue group-hover:text-white transition-colors">
-                <Megaphone aria-hidden="true" className="w-5 h-5" />
-              </div>
-              <span className="text-xs font-semibold text-brand-blue group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
-                {t('home.noticesLink')} <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
-              </span>
-            </div>
-            <div className="mt-3">
-              <h3 className="font-bold text-base text-text-primary">{t('home.noticesTitle')}</h3>
-              <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
-                {t('home.noticesDesc')}
-              </p>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-600">
-                <span className="font-semibold text-brand-blue">{t('home.liveBtebSync')}</span>
-                <span className="text-slate-300">·</span>
-                <span className="text-brand-teal font-semibold">{t('home.collegeCohort')}</span>
-              </div>
-            </div>
-          </button>
-
           {/* Card 3: Diploma Job Circulars */}
           <button
             onClick={() => openNotesSection('jobs')}
@@ -592,54 +534,6 @@ export const HomeScreen: React.FC = () => {
             </div>
           </button>
 
-          {/* Card: Academic Community */}
-          <button
-            onClick={() => setActiveScreen('community')}
-            className="dm-card group p-4 sm:p-5 text-left hover:border-brand-blue hover:shadow-md hover:-translate-y-0.5 transition-all relative overflow-hidden cursor-pointer"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-brand-blue flex items-center justify-center group-hover:bg-brand-blue group-hover:text-white transition-colors">
-                <Users aria-hidden="true" className="w-5 h-5" />
-              </div>
-              <span className="text-xs font-semibold text-brand-blue group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
-                {t('home.joinChat')} <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
-              </span>
-            </div>
-            <div className="mt-3">
-              <h3 className="font-bold text-base text-text-primary">{t('home.academicCommunity')}</h3>
-              <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
-                {t('home.academicCommunityDesc')}
-              </p>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-600">
-                <span>{t('home.peerFacultyHub')}</span>
-              </div>
-            </div>
-          </button>
-
-          {/* Card 3: Reminders */}
-          <button
-            onClick={() => setActiveScreen('reminders')}
-            className="group bg-surface rounded-2xl border border-slate-200/90 p-4 text-left shadow-xs hover:border-brand-blue hover:shadow-md transition-all relative overflow-hidden"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                <Bell aria-hidden="true" className="w-5 h-5" />
-              </div>
-              <span className="text-xs font-semibold text-blue-600 group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
-                {t('home.manage')} <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
-              </span>
-            </div>
-            <div className="mt-3">
-              <h3 className="font-bold text-base text-text-primary">{t('nav.reminders')}</h3>
-              <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
-                {t('home.remindersDesc')}
-              </p>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-600">
-                <span className="font-semibold text-blue-600">{activeReminders.length} {t('home.activeReminders')}</span>
-              </div>
-            </div>
-          </button>
-
           {/* Card 4: My Semester */}
           <button
             onClick={() => setActiveScreen('semester')}
@@ -688,34 +582,6 @@ export const HomeScreen: React.FC = () => {
                 <span className="font-semibold text-brand-blue">{t('home.individualGroup')}</span>
                 <span className="text-slate-300">·</span>
                 <span>{t('home.rollRangeLookup')}</span>
-              </div>
-            </div>
-          </button>
-
-          {/* Card 6: Teachers' Contacts */}
-          <button
-            onClick={() => setActiveScreen('teachers')}
-            className="group bg-surface rounded-2xl border border-slate-200/90 p-4 text-left shadow-xs hover:border-brand-teal hover:shadow-md transition-all relative overflow-hidden cursor-pointer"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="w-10 h-10 rounded-xl bg-teal-50 text-brand-teal flex items-center justify-center group-hover:bg-brand-teal group-hover:text-white transition-colors">
-                <Contact2 aria-hidden="true" className="w-5 h-5" />
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-semibold text-brand-teal group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
-                  {t('home.directory')} <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </div>
-            <div className="mt-3">
-              <h3 className="font-bold text-base text-text-primary">{t('home.teachersContacts')}</h3>
-              <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
-                {t('home.teachersContactsDesc')}
-              </p>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-600">
-                <span className="font-semibold text-brand-teal">{teachers.length} {t('home.facultyContacts')}</span>
-                <span className="text-slate-300">·</span>
-                <span>{isTeacherContactUnlocked ? t('home.directCallSms') : t('home.adminManagedAccess')}</span>
               </div>
             </div>
           </button>

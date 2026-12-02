@@ -637,6 +637,15 @@
   padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
 }
 
+/* v1.0.56 — pull-to-refresh owns the top overscroll: stop the
+   browser's native pull-to-refresh from fighting the in-app gesture.
+   Toggled on documentElement by the PullToRefresh component, so it
+   only applies while the main app shell is mounted. */
+.dm-ptr-active,
+.dm-ptr-active body {
+  overscroll-behavior-y: none;
+}
+
 /* Translucent header (kept for any .dm-header use; MobileHeader is
    rewritten to the same treatment directly). */
 .ios-shell .dm-header {
