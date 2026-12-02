@@ -7777,6 +7777,358 @@ app.get('/api/results/lookup', async (req: Request, res: Response) => {
 });
 
 /**
+ * 9B-2. LIVE BTEB RESULT ZONE LOOKUP (`GET /api/results/result-zone`)
+ *
+ * Renders a roll's result from BTEB Result Zone (btebresultszone.com) as
+ * clean JSON so the app can show its OWN native result page instead of
+ * opening the Result Zone portal in an iframe (v1.0.57).
+ *
+ * How it works (verified against the live site 2026-12-02):
+ * - Primary source is Result Zone's own JSON API:
+ *   GET /api/student-results?roll=<roll>&curriculumId=diploma_in_engineering
+ *   → {success:true, data:[{roll, curriculumId, regulation, institute,
+ *   currentFailedSubjects, semesterResults, latestResults}]}. A plain
+ *   server-side GET of the /results/<roll> HTML page returns a Next.js
+ *   SPA shell with NO result data in it — a naive HTML scrape WILL NOT
+ *   WORK. (The harness still fetches the RSC flight payload directly
+ *   as its INDEPENDENT ground truth for the field-by-field diff.)
+ * - One board roll exists in several BTEB exams: roll 843902 once
+ *   showed an HSC (BMT) result in the app while Result Zone's own
+ *   search showed Diploma in Engineering. The curriculum filter is
+ *   therefore NEVER trusted blindly — the server accepts only entries
+ *   that echo this roll AND curriculumId diploma_in_engineering, and
+ *   fails closed on zero or multiple matching entries.
+ *
+ * FAIL-CLOSED (the user's core demand — a wrong result must NEVER be
+ * shown): the endpoint returns `available: true` ONLY when every required
+ * field validates AND the cross-checks pass. Anything missing, malformed,
+ * or inconsistent returns `available: false` with a reason and NO result
+ * data — never partial, guessed, or placeholder data. The client falls
+ * back to the existing Result Zone iframe viewer in that case.
+ * - No CGPA is ever computed here: Result Zone does not publish a CGPA in
+ *   this payload, and computing one from the (possibly partial) semester
+ *   GPAs is PROVEN wrong — roll 542889's semesters 4-8 weight to 3.50
+ *   while the site's own CGPA is 3.43 (semesters 1-3 are absent from the
+ *   payload). Per-semester GPA is shown only when the source provides it.
+ * - Upstream base URL is overridable via RESULT_ZONE_BASE_URL (default
+ *   https://btebresultszone.com); used by the v1.0.57 harness to prove
+ *   the upstream-failure path. No new env var is needed in production.
+ * - Ground-truth quirks found live (do NOT "fix" these — they are the
+ *   source's real shapes): a subject's `type` can be "T,P" (examined as
+ *   theory + practical); a passed semester's gazette entry OMITS
+ *   `failedSubjects` entirely (absent = zero failed) and carries a GPA
+ *   instead; a `failedSubjects` entry can have `passed: true` (the
+ *   subject was cleared in that gazette — only `currentFailedSubjects`
+ *   is the true "yet to pass" list).
+ * - In-memory cache: positive results 24h, not-found 1h (a newly
+ *   published result can appear later); upstream failures are NOT cached.
+ *   Concurrent lookups for the same roll share one upstream fetch.
+ */
+const resultZoneLookupLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  key: (req) => `rzlookup:${getClientIp(req)}`,
+  message: 'Too many result lookups. Please wait a few minutes and try again.'
+});
+
+const RESULT_ZONE_BASE_URL = (process.env.RESULT_ZONE_BASE_URL || 'https://btebresultszone.com').replace(/\/+$/, '');
+const RESULT_ZONE_UPSTREAM_TIMEOUT_MS = 20000;
+const RESULT_ZONE_POSITIVE_CACHE_MS = 24 * 60 * 60 * 1000;
+const RESULT_ZONE_NOT_FOUND_CACHE_MS = 60 * 60 * 1000;
+
+type ResultZoneFailedSubject = {
+  subCode: number;
+  subName: string;
+  type: string;
+  originSemester: number;
+  passed: boolean;
+};
+type ResultZonePublication = {
+  date: string;
+  fileName?: string;
+  gpa?: number;
+  promotionType?: string;
+  republished?: boolean;
+  failedSubjects: ResultZoneFailedSubject[];
+};
+type ResultZoneSemester = {
+  semester: number;
+  status: string;
+  publications: ResultZonePublication[];
+};
+type ResultZoneResult = {
+  roll: number;
+  regulation: number;
+  curriculumId: string;
+  institute: { code?: number; district: string; name: string; districtBn?: string; nameBn?: string };
+  currentFailedSubjects: Omit<ResultZoneFailedSubject, 'passed'>[];
+  semesterResults: ResultZoneSemester[];
+};
+type ResultZoneCacheEntry = { at: number; payload: { available: boolean; reason?: string; result?: ResultZoneResult } };
+const resultZoneCache = new Map<string, ResultZoneCacheEntry>();
+const resultZoneInflight = new Map<string, Promise<ResultZoneCacheEntry['payload']>>();
+
+function resultZoneNormalizeDate(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.startsWith('$D') ? raw.slice(2) : raw;
+  const ms = Date.parse(cleaned);
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  if (d.getUTCFullYear() < 2000 || d.getUTCFullYear() > 2100) return null;
+  return d.toISOString();
+}
+
+function resultZoneIsValidSubject(value: unknown, requireFailed: boolean): value is ResultZoneFailedSubject {
+  if (!value || typeof value !== 'object') return false;
+  const s = value as Record<string, unknown>;
+  if (typeof s.subCode !== 'number' || !Number.isInteger(s.subCode) || s.subCode < 10000 || s.subCode > 99999) return false;
+  if (typeof s.subName !== 'string' || !s.subName.trim()) return false;
+  // Type is Theory / Practical — or BOTH ("T,P": e.g. 25911 Mathematics-I
+  // is examined as theory + practical). Any comma combination of T/P.
+  if (typeof s.type !== 'string' || !s.type.split(',').every((part) => part === 'T' || part === 'P')) return false;
+  if (typeof s.originSemester !== 'number' || !Number.isInteger(s.originSemester) || s.originSemester < 1 || s.originSemester > 8) return false;
+  if (typeof s.passed !== 'boolean') return false;
+  if (requireFailed && s.passed !== false) return false;
+  return true;
+}
+
+// Strict validation of one parsed `"result"` object. Returns the cleaned
+// result (only validated fields) or null when anything is off.
+function validateResultZoneResult(raw: unknown, requestedRoll: number): ResultZoneResult | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  if (o.roll !== requestedRoll) return null;
+  if (o.curriculumId !== 'diploma_in_engineering') return null;
+  if (typeof o.regulation !== 'number' || ![2010, 2016, 2022].includes(o.regulation)) return null;
+
+  const inst = o.institute as Record<string, unknown> | null;
+  if (!inst || typeof inst !== 'object') return null;
+  if (typeof inst.name !== 'string' || !inst.name.trim()) return null;
+  if (typeof inst.district !== 'string' || !inst.district.trim()) return null;
+  if (inst.code !== undefined && (typeof inst.code !== 'number' || !Number.isInteger(inst.code) || inst.code <= 0)) return null;
+
+  if (!Array.isArray(o.currentFailedSubjects)) return null;
+  for (const f of o.currentFailedSubjects) {
+    if (!resultZoneIsValidSubject(f, true)) return null;
+  }
+  const currentFailed = (o.currentFailedSubjects as ResultZoneFailedSubject[]).map((f) => ({
+    subCode: f.subCode,
+    subName: f.subName.trim(),
+    type: f.type,
+    originSemester: f.originSemester
+  }));
+
+  if (!Array.isArray(o.semesterResults) || o.semesterResults.length === 0) return null;
+  const seenSemesters = new Set<number>();
+  const semesterResults: ResultZoneSemester[] = [];
+  for (const entry of o.semesterResults) {
+    if (!entry || typeof entry !== 'object') return null;
+    const sem = entry as Record<string, unknown>;
+    if (typeof sem.semester !== 'number' || !Number.isInteger(sem.semester) || sem.semester < 1 || sem.semester > 8) return null;
+    if (seenSemesters.has(sem.semester)) return null;
+    seenSemesters.add(sem.semester);
+    if (typeof sem.status !== 'string' || !sem.status.trim()) return null;
+    if (!Array.isArray(sem.results) || sem.results.length === 0) return null;
+    const publications: ResultZonePublication[] = [];
+    for (const pub of sem.results) {
+      if (!pub || typeof pub !== 'object') return null;
+      const p = pub as Record<string, unknown>;
+      const date = resultZoneNormalizeDate(p.date);
+      if (!date) return null;
+      if (p.semester !== sem.semester) return null;
+      // failedSubjects is OPTIONAL on a publication: a passed semester's
+      // gazette entry carries a GPA and omits the list entirely (absent
+      // means zero failed subjects). When present it must be a valid array.
+      if (p.failedSubjects !== undefined && !Array.isArray(p.failedSubjects)) return null;
+      const failedList = (p.failedSubjects as unknown[] | undefined) || [];
+      for (const f of failedList) {
+        if (!resultZoneIsValidSubject(f, false)) return null;
+      }
+      if (p.gpa !== undefined && (typeof p.gpa !== 'number' || !Number.isFinite(p.gpa) || p.gpa < 0 || p.gpa > 4)) return null;
+      if (p.promotionType !== undefined && (typeof p.promotionType !== 'string' || !p.promotionType.trim())) return null;
+      if (p.republished !== undefined && typeof p.republished !== 'boolean') return null;
+      const publication: ResultZonePublication = {
+        date,
+        failedSubjects: (failedList as ResultZoneFailedSubject[]).map((f) => ({
+          subCode: f.subCode,
+          subName: f.subName.trim(),
+          type: f.type,
+          originSemester: f.originSemester,
+          passed: f.passed
+        }))
+      };
+      if (typeof p.fileName === 'string' && p.fileName.trim()) publication.fileName = p.fileName;
+      if (typeof p.gpa === 'number') publication.gpa = p.gpa;
+      if (typeof p.promotionType === 'string' && p.promotionType.trim()) publication.promotionType = p.promotionType.trim();
+      if (typeof p.republished === 'boolean') publication.republished = p.republished;
+      publications.push(publication);
+    }
+    // Newest publication first (the site lists gazettes newest-first).
+    publications.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    semesterResults.push({ semester: sem.semester, status: String(sem.status).trim(), publications });
+  }
+
+  // Cross-check: every currently-failed subject must appear (same code,
+  // name, type, origin semester, still failed) in some semester's LATEST
+  // publication. A subject cleared in a later gazette drops out of the
+  // current list even though older publications still name it — so this
+  // is a subset check, never an equality check.
+  const latestFailed = new Map<number, ResultZoneFailedSubject>();
+  for (const sem of semesterResults) {
+    for (const f of sem.publications[0].failedSubjects) {
+      if (!f.passed) latestFailed.set(f.subCode, f);
+    }
+  }
+  for (const f of currentFailed) {
+    const match = latestFailed.get(f.subCode);
+    if (!match || match.subName !== f.subName || match.type !== f.type || match.originSemester !== f.originSemester) return null;
+  }
+
+  const institute: ResultZoneResult['institute'] = {
+    district: String(inst.district).trim(),
+    name: String(inst.name).trim()
+  };
+  if (typeof inst.code === 'number') institute.code = inst.code;
+  if (typeof inst.districtBn === 'string' && inst.districtBn.trim()) institute.districtBn = inst.districtBn;
+  if (typeof inst.nameBn === 'string' && inst.nameBn.trim()) institute.nameBn = inst.nameBn;
+
+  return {
+    roll: requestedRoll,
+    regulation: o.regulation as number,
+    curriculumId: 'diploma_in_engineering',
+    institute,
+    currentFailedSubjects: currentFailed,
+    semesterResults
+  };
+}
+
+async function fetchResultZoneResult(roll: number): Promise<ResultZoneCacheEntry['payload']> {
+  const key = String(roll);
+  const cached = resultZoneCache.get(key);
+  if (cached) {
+    const ttl = cached.payload.available ? RESULT_ZONE_POSITIVE_CACHE_MS : RESULT_ZONE_NOT_FOUND_CACHE_MS;
+    if (Date.now() - cached.at < ttl) return cached.payload;
+    resultZoneCache.delete(key);
+  }
+  const inflight = resultZoneInflight.get(key);
+  if (inflight) return inflight;
+  const task = (async (): Promise<ResultZoneCacheEntry['payload']> => {
+    // Result Zone's API rate-limits bursts (HTTP 429 seen after a few
+    // rapid lookups, and the sandbox shares an egress IP): retry once
+    // after a short backoff, for 429s and for transient fetch failures.
+    // Still fail-closed — a second failure returns available:false,
+    // never partial data.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const url = `${RESULT_ZONE_BASE_URL}/api/student-results?roll=${roll}&curriculumId=diploma_in_engineering`;
+        const res = await fetch(url, {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+          },
+          signal: AbortSignal.timeout(RESULT_ZONE_UPSTREAM_TIMEOUT_MS)
+        });
+        if (res.status === 429 && attempt === 0) {
+          console.warn(`[Result Zone] roll=${roll} upstream HTTP 429 — retrying once after backoff.`);
+          await new Promise((r) => setTimeout(r, 2000));
+          continue;
+        }
+        if (!res.ok) {
+          console.warn(`[Result Zone] roll=${roll} upstream HTTP ${res.status} — no result returned.`);
+          return { available: false, reason: 'upstream_unavailable' };
+        }
+        const body = await res.json().catch(() => null) as { success?: unknown; data?: unknown; error?: unknown } | null;
+        if (!body || typeof body !== 'object') {
+          console.warn(`[Result Zone] roll=${roll} upstream returned unreadable JSON — no result returned.`);
+          return { available: false, reason: 'upstream_unavailable' };
+        }
+        if (body.success !== true || !Array.isArray(body.data)) {
+          // The API answers {success:false, error:"No results found"} for
+          // rolls with no Diploma result — a clean not-found, not an error.
+          const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
+          resultZoneCache.set(key, { at: Date.now(), payload });
+          return payload;
+        }
+        // The curriculum filter is requested, but NEVER trust it blindly:
+        // one board roll exists in several BTEB exams (roll 843902 once
+        // showed an HSC/BMT result in the app). Accept only entries that
+        // echo this roll AND diploma_in_engineering. Zero matches = not
+        // found; more than one matching entry = ambiguous, fail closed.
+        const matches = (body.data as unknown[]).filter(
+          (e) => !!e && typeof e === 'object' && (e as Record<string, unknown>).roll === roll &&
+            (e as Record<string, unknown>).curriculumId === 'diploma_in_engineering'
+        );
+        if (matches.length === 0) {
+          console.warn(`[Result Zone] roll=${roll} upstream returned no Diploma entry — treating as not found.`);
+          const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
+          resultZoneCache.set(key, { at: Date.now(), payload });
+          return payload;
+        }
+        if (matches.length > 1) {
+          console.warn(`[Result Zone] roll=${roll} upstream returned ${matches.length} Diploma entries — ambiguous, no result returned.`);
+          return { available: false, reason: 'ambiguous' };
+        }
+        const parsed = validateResultZoneResult(matches[0], roll);
+        if (!parsed) {
+          console.warn(`[Result Zone] roll=${roll} upstream entry failed strict validation — no result returned.`);
+          const payload: ResultZoneCacheEntry['payload'] = { available: false, reason: 'not_found' };
+          resultZoneCache.set(key, { at: Date.now(), payload });
+          return payload;
+        }
+        const payload: ResultZoneCacheEntry['payload'] = { available: true, result: parsed };
+        resultZoneCache.set(key, { at: Date.now(), payload });
+        console.info(`[Result Zone] roll=${roll} upstream ${res.status} parse=ok semesters=${parsed.semesterResults.length} failedNow=${parsed.currentFailedSubjects.length}`);
+        return payload;
+      } catch (err: any) {
+        const kind = err?.name === 'TimeoutError' ? 'timeout' : (err?.name || 'fetch-error');
+        if (attempt === 0) {
+          console.warn(`[Result Zone] roll=${roll} upstream fetch failed (${kind}) — retrying once after backoff.`);
+          await new Promise((r) => setTimeout(r, 2000));
+          continue;
+        }
+        console.warn(`[Result Zone] roll=${roll} upstream fetch failed (${kind}) — no result returned.`);
+        return { available: false, reason: 'upstream_unavailable' };
+      }
+    }
+    return { available: false, reason: 'upstream_unavailable' };
+  })();
+  resultZoneInflight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    resultZoneInflight.delete(key);
+  }
+}
+
+app.get('/api/results/result-zone', resultZoneLookupLimiter, async (req: Request, res: Response) => {
+  const rawRoll = normalizeBtebRollDigits(String(req.query.roll || ''));
+  // Fail-closed contract: malformed rolls, missing results, and upstream
+  // failures ALL answer 200 with available:false — the client falls back
+  // to the Result Zone iframe viewer. This endpoint never returns partial
+  // or guessed result data.
+  if (!rawRoll || !/^\d{4,8}$/.test(rawRoll)) {
+    return res.status(200).json({ success: true, available: false, reason: 'invalid_roll', source: 'btebresultszone.com' });
+  }
+  const roll = Number(rawRoll);
+  try {
+    const payload = await fetchResultZoneResult(roll);
+    if (!payload.available) {
+      return res.status(200).json({ success: true, available: false, reason: payload.reason || 'not_found', source: 'btebresultszone.com' });
+    }
+    return res.status(200).json({
+      success: true,
+      available: true,
+      source: 'btebresultszone.com',
+      fetchedAt: new Date().toISOString(),
+      result: payload.result
+    });
+  } catch (err: any) {
+    console.error(`[Result Zone] roll=${roll} lookup failed (${err?.name || 'UnknownError'}) — no result returned.`);
+    return res.status(200).json({ success: true, available: false, reason: 'upstream_unavailable', source: 'btebresultszone.com' });
+  }
+});
+
+/**
  * 9C. POST GROUP RESULTS & STATISTICAL PERFORMANCE ANALYSIS
  */
 app.post('/api/results/group', (req: Request, res: Response) => {

@@ -312,6 +312,24 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.diplomaOnlyBadge': 'ONLY',
     'results.diplomaOnlyNote2':
       'Results are shown for Diploma in Engineering only — never HSC, BMT or SSC.',
+    // ---- v1.0.57: native BTEB Result Zone page ----
+    'results.nativeViewingFor': 'Viewing result for',
+    'results.nativeSourceNote':
+      'Result source: BTEB Result Zone (btebresultszone.com) — Diploma in Engineering only.',
+    'results.nativeRegulation': 'Regulation',
+    'results.nativeYetToPass': 'subjects yet to pass',
+    'results.nativeAllPassed': 'All semesters passed',
+    'results.nativePassed': 'Passed',
+    'results.nativeFailed': 'Failed',
+    'results.nativeYetToPassBadge': 'Yet to pass',
+    'results.nativePromoted': 'Promoted to the next semester',
+    'results.nativePublished': 'Published',
+    'results.nativeGpa': 'GPA',
+    'results.nativeTheory': 'Theory',
+    'results.nativePractical': 'Practical',
+    'results.nativeViewOnZone': 'View on Result Zone',
+    'results.nativeDiplomaOnly':
+      'Shown for Diploma in Engineering only — never HSC, BMT or SSC.',
     'results.regulationLabel': 'Regulation (Probidhan)',
     'results.regAll': 'All Regulations (Auto-Detect)',
     'results.reg2022': '2022 Probidhan (Current Standard)',
@@ -785,6 +803,24 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.diplomaOnlyBadge': 'শুধুমাত্র',
     'results.diplomaOnlyNote2':
       'ফলাফল শুধু Diploma in Engineering-এর জন্য দেখানো হয় — HSC, BMT বা SSC কখনো নয়।',
+    // ---- v1.0.57: native BTEB Result Zone page ----
+    'results.nativeViewingFor': 'ফলাফল দেখা হচ্ছে',
+    'results.nativeSourceNote':
+      'ফলাফলের উৎস: BTEB Result Zone (btebresultszone.com) — শুধু Diploma in Engineering।',
+    'results.nativeRegulation': 'প্রবিধান',
+    'results.nativeYetToPass': 'টি বিষয়ে এখনো পাস হয়নি',
+    'results.nativeAllPassed': 'সব সেমিস্টার পাস',
+    'results.nativePassed': 'পাস',
+    'results.nativeFailed': 'ফেল',
+    'results.nativeYetToPassBadge': 'পাস হয়নি',
+    'results.nativePromoted': 'পরের সেমিস্টারে উত্তীর্ণ',
+    'results.nativePublished': 'প্রকাশিত',
+    'results.nativeGpa': 'GPA',
+    'results.nativeTheory': 'তত্ত্বীয়',
+    'results.nativePractical': 'ব্যবহারিক',
+    'results.nativeViewOnZone': 'Result Zone-এ দেখুন',
+    'results.nativeDiplomaOnly':
+      'শুধু Diploma in Engineering-এর ফলাফল দেখানো হচ্ছে — HSC, BMT বা SSC নয়।',
     'results.regulationLabel': 'প্রবিধান',
     'results.regAll': 'সব প্রবিধান (স্বয়ংক্রিয় শনাক্তকরণ)',
     'results.reg2022': '২০২২ প্রবিধান (বর্তমান মান)',
