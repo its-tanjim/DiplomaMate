@@ -197,6 +197,7 @@ import {
   getRecordByIdFromSupabase,
   getStudentByBoardRoll,
   getStudentByEmail,
+  getStudentById,
   getStudentRowByBoardRoll,
   getSubAdminByEmail,
   getSubAdminById,
@@ -2135,7 +2136,29 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
       });
     }
     const sessionUserId = accountCheck.userId;
-    const persistedStudent = academicStore.students.find(student => student.id === sessionUserId);
+    // v1.0.61: resolve the account Postgres-first, exactly like
+    // /api/students/login. The JSON store resets to the repo seed on
+    // every Render deploy — and the seed record has no password and no
+    // verified email — so a JSON-only read re-flagged every verified
+    // account needsSetup after every deploy and the ProfileSetupGate
+    // came back forever. Postgres is authoritative for the auth truth.
+    let pgStudent: EnrolledStudent | null = null;
+    if (isSupabaseConfigured()) {
+      try {
+        pgStudent = await getStudentById(sessionUserId);
+      } catch (err) {
+        console.warn('[AuthSession] Supabase read failed, falling back to JSON store:', err);
+        pgStudent = null;
+      }
+    }
+    const jsonStudent = academicStore.students.find(student => student.id === sessionUserId) ?? null;
+    const persistedStudent = pgStudent ?? jsonStudent;
+    // v1.0.61: when Postgres wins, heal the JSON mirror with the
+    // auth-truth fields (reverse of the v1.0.51 heal) so JSON-only
+    // readers stop lying too. Profile/cohort fields are untouched.
+    if (pgStudent && jsonStudent) {
+      syncStudentAuthTruthToJson(pgStudent, jsonStudent);
+    }
     // Auth cutover (Stage 1): seed the in-memory lockout Map from the
     // Postgres row before the fresh-path lockout check below.
     if (persistedStudent && isSupabaseConfigured()) {
@@ -3285,7 +3308,22 @@ app.get('/api/auth/me', async (req: Request, res: Response) => {
       };
     }
   } else if (session.role === 'student' || session.role === 'class_captain') {
-    const student = academicStore.students.find(s => s.id === session.userId);
+    // v1.0.61: Postgres-first, like /api/auth/session — the JSON mirror
+    // resets to the seed on every deploy, so a JSON-only read re-flags
+    // verified accounts needsSetup. (The teacher branch above already
+    // falls back to Postgres; students need the same truth, first.)
+    // Read-only here: the mirror sync lives in /api/auth/session.
+    let student: EnrolledStudent | null = null;
+    if (isSupabaseConfigured()) {
+      try {
+        student = await getStudentById(session.userId);
+      } catch {
+        student = null;
+      }
+    }
+    if (!student) {
+      student = academicStore.students.find(s => s.id === session.userId) ?? null;
+    }
     if (student) {
       flags = {
         needsSetup: studentNeedsSetup(student, authMethod),
@@ -18045,6 +18083,69 @@ async function persistStudentUpdateToSupabase(
  * (insertStudent maps it), so once the column exists every future
  * signup lands verified in Postgres with no heal needed.
  */
+/**
+ * v1.0.61 — reverse heal (Postgres → JSON): copy the auth-truth fields
+ * from a Postgres-resolved student into the JSON mirror record and save,
+ * so JSON-only readers stop reporting a verified, password-having account
+ * as unverified/password-less after a deploy resets the store to the
+ * seed. Only credential/verification fields are copied — profile and
+ * cohort fields are untouched. One-way safe: `verified` is a latch that
+ * is only ever set true, a password is only ever copied when Postgres
+ * has one (never wiped from the mirror), and the PIN is only cleared
+ * when a Postgres password exists (a password-having account never
+ * accepts a PIN). Synchronous and best effort; a missing JSON record is
+ * skipped, never created.
+ */
+function syncStudentAuthTruthToJson(pgStudent: EnrolledStudent, jsonRecord: EnrolledStudent): void {
+  let changed = false;
+  if (pgStudent.emailVerified === true && jsonRecord.emailVerified !== true) {
+    jsonRecord.emailVerified = true;
+    changed = true;
+  }
+  if (pgStudent.passwordHash) {
+    if (jsonRecord.passwordHash !== pgStudent.passwordHash) {
+      jsonRecord.passwordHash = pgStudent.passwordHash;
+      changed = true;
+    }
+    if (jsonRecord.passwordSalt !== pgStudent.passwordSalt) {
+      jsonRecord.passwordSalt = pgStudent.passwordSalt;
+      changed = true;
+    }
+    if (jsonRecord.passwordHashVersion !== pgStudent.passwordHashVersion) {
+      jsonRecord.passwordHashVersion = pgStudent.passwordHashVersion;
+      changed = true;
+    }
+    if (jsonRecord.pinHash !== undefined) {
+      jsonRecord.pinHash = undefined;
+      changed = true;
+    }
+    if (jsonRecord.pinSalt !== undefined) {
+      jsonRecord.pinSalt = undefined;
+      changed = true;
+    }
+    if (jsonRecord.pinHashVersion !== undefined) {
+      jsonRecord.pinHashVersion = undefined;
+      changed = true;
+    }
+  } else if (pgStudent.pinHash) {
+    // Password-less account: keep the PIN in sync (e.g. a PIN set in
+    // Postgres after the cutover while the JSON seed still holds an old one).
+    if (jsonRecord.pinHash !== pgStudent.pinHash) {
+      jsonRecord.pinHash = pgStudent.pinHash;
+      changed = true;
+    }
+    if (jsonRecord.pinSalt !== pgStudent.pinSalt) {
+      jsonRecord.pinSalt = pgStudent.pinSalt;
+      changed = true;
+    }
+    if (jsonRecord.pinHashVersion !== pgStudent.pinHashVersion) {
+      jsonRecord.pinHashVersion = pgStudent.pinHashVersion;
+      changed = true;
+    }
+  }
+  if (changed) saveAcademicStore(academicStore);
+}
+
 async function healEmailVerifiedFromJson(student: EnrolledStudent | null): Promise<void> {
   if (!student || student.emailVerified === true) return;
   const jsonRecord = academicStore.students.find((account) => account.id === student.id);
