@@ -44,7 +44,47 @@ import {
   BtebFailedSubjectDetail
 } from '../../types';
 
-type MainViewMode = 'search' | 'statement' | 'result-zone' | 'result-zone-native' | 'official-bteb';
+type MainViewMode = 'search' | 'statement' | 'result-zone' | 'result-zone-native' | 'official-bteb' | 'official-bteb-native';
+
+// v1.0.58 — native Official BTEB result, as returned (validated) by
+// POST /api/results/bteb-official. Only fields the server validated are
+// present; GPA/CGPA are shown ONLY when the board itself returned them
+// (the portal shows the CGPA ladder + CGPA on the final semester only).
+// Nothing is ever computed from partial data.
+type BtebOfficialNativeSubject = {
+  subjectCode: string;
+  subjectName: string;
+  fullMark?: number;
+  totalMark?: number;
+  creditHour?: number;
+  gradeLetter: string;
+  gradePoint?: number;
+};
+type BtebOfficialNativeSemester = {
+  semester: number;
+  examYear?: number;
+  institute: { code: string; name: string };
+  status: string;
+  gpa?: number;
+  cgpa?: number;
+  gpaBySemester?: number[];
+  subjects: BtebOfficialNativeSubject[];
+  optionalSubjects?: BtebOfficialNativeSubject[];
+  studentType?: string;
+};
+type BtebOfficialNativeResult = {
+  roll: string;
+  regNo: string;
+  studentName: string;
+  fatherName?: string;
+  motherName?: string;
+  dateOfBirth?: string;
+  studySession?: string;
+  curriculum: { code: string; name: string };
+  technology: { code: string; name: string };
+  semester: BtebOfficialNativeSemester;
+  marksVisible: boolean;
+};
 
 // v1.0.57 — native BTEB Result Zone result, as returned (validated) by
 // GET /api/results/result-zone. Only fields the server validated are
@@ -151,6 +191,21 @@ export const BTEBResultsScreen: React.FC = () => {
 
   // v1.0.57 — native Result Zone result for the 'result-zone-native' view.
   const [zoneNativeResult, setZoneNativeResult] = useState<ResultZoneNativeResult | null>(null);
+
+  // v1.0.58 — Official BTEB native lookup state. The portal's own API
+  // needs roll + registration number + semester + exam year + a captcha
+  // the student solves; the server relays the captcha image + token and
+  // forwards the answer. Prefilled from the profile where known.
+  const [officialFormOpen, setOfficialFormOpen] = useState(false);
+  const [officialRoll, setOfficialRoll] = useState<string>(userProfile.boardRoll || '');
+  const [officialReg, setOfficialReg] = useState<string>(userProfile.regNumber || '');
+  const [officialSemester, setOfficialSemester] = useState<number>(userProfile.semester || 1);
+  const [officialYear, setOfficialYear] = useState<number>(new Date().getFullYear());
+  const [officialCaptcha, setOfficialCaptcha] = useState<{ image: string; token: string } | null>(null);
+  const [officialCaptchaAnswer, setOfficialCaptchaAnswer] = useState('');
+  const [officialBusy, setOfficialBusy] = useState<'idle' | 'captcha' | 'lookup'>('idle');
+  const [officialError, setOfficialError] = useState('');
+  const [officialResult, setOfficialResult] = useState<BtebOfficialNativeResult | null>(null);
 
   // Search input state
   const [rollInput, setRollInput] = useState<string>(userProfile.boardRoll || '');
@@ -324,6 +379,115 @@ export const BTEBResultsScreen: React.FC = () => {
     setZoneFallbackRoll(null);
     setIsOfficialFrameLoading(true);
     setViewMode('official-bteb');
+  };
+
+  // v1.0.58 — Official BTEB native lookup. The portal's API needs a
+  // captcha the student solves: fetch one, show the image, then submit
+  // roll + reg + semester + year + the typed answer. The server
+  // validates the returned transcript strictly and answers
+  // available:true only for a complete, matching result; every other
+  // outcome shows a plain error and keeps the portal iframe option —
+  // never a wrong or half-built native page.
+  const loadOfficialCaptcha = async (): Promise<boolean> => {
+    setOfficialBusy('captcha');
+    setOfficialError('');
+    try {
+      const { data } = await requestResultLookup('/api/results/bteb-official/captcha');
+      if (!data || data.success !== true || typeof data.image !== 'string' || !data.image.startsWith('data:image/') || typeof data.token !== 'string' || !data.token) {
+        setOfficialError(t('results.officialCaptchaFailed'));
+        return false;
+      }
+      setOfficialCaptcha({ image: data.image, token: data.token });
+      setOfficialCaptchaAnswer('');
+      return true;
+    } catch (error) {
+      console.warn('Official BTEB captcha failed:', error instanceof Error ? error.message : 'unknown error');
+      setOfficialError(t('results.officialCaptchaFailed'));
+      return false;
+    } finally {
+      setOfficialBusy('idle');
+    }
+  };
+
+  const openOfficialForm = async () => {
+    setOfficialFormOpen(true);
+    setOfficialError('');
+    if (!officialCaptcha) await loadOfficialCaptcha();
+  };
+
+  const submitOfficialLookup = async () => {
+    const roll = normalizeRollInput(officialRoll);
+    const reg = normalizeRollInput(officialReg);
+    const year = officialYear;
+    const currentYear = new Date().getFullYear();
+    if (!/^\d{6}$/.test(roll)) {
+      setOfficialError(t('results.officialRollInvalid'));
+      return;
+    }
+    if (!/^\d{6}$/.test(reg) && !/^\d{10}$/.test(reg)) {
+      setOfficialError(t('results.officialRegInvalid'));
+      return;
+    }
+    if (!officialSemester || officialSemester < 1 || officialSemester > 8) {
+      setOfficialError(t('results.officialSemesterInvalid'));
+      return;
+    }
+    if (!Number.isInteger(year) || year < 2000 || year > currentYear) {
+      setOfficialError(t('results.officialYearInvalid'));
+      return;
+    }
+    if (!officialCaptcha || !officialCaptchaAnswer.trim()) {
+      setOfficialError(t('results.officialCaptchaEmpty'));
+      return;
+    }
+    setOfficialBusy('lookup');
+    setOfficialError('');
+    try {
+      const response = await apiFetch('/api/results/bteb-official', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roll,
+          regNumber: reg,
+          semester: officialSemester,
+          examYear: year,
+          captchaToken: officialCaptcha.token,
+          captchaAnswer: officialCaptchaAnswer.trim()
+        })
+      });
+      const data = await response.json().catch(() => null) as any;
+      if (!data || data.available !== true || !data.result) {
+        const reason = typeof data?.reason === 'string' ? data.reason : 'upstream_unavailable';
+        if (reason === 'captcha_invalid') {
+          // A spent token can never be reused: fetch a fresh captcha
+          // and let the student try again with the new image.
+          setOfficialCaptcha(null);
+          setOfficialCaptchaAnswer('');
+          setOfficialError(t('results.officialCaptchaWrong'));
+          await loadOfficialCaptcha();
+        } else if (reason === 'not_found') {
+          setOfficialError(t('results.officialNotFound'));
+        } else if (reason === 'invalid_input') {
+          setOfficialError(t('results.officialInvalidInput'));
+        } else {
+          setOfficialError(t('results.officialUnavailable'));
+        }
+        return;
+      }
+      const r = data.result as BtebOfficialNativeResult;
+      if (r.roll !== roll || r.regNo !== reg || !r.studentName || !r.semester || r.semester.semester !== officialSemester || !Array.isArray(r.semester.subjects) || r.semester.subjects.length === 0) {
+        setOfficialError(t('results.officialNotFound'));
+        return;
+      }
+      setOfficialResult(r);
+      setOfficialFormOpen(false);
+      setViewMode('official-bteb-native');
+    } catch (error) {
+      console.warn('Official BTEB lookup failed:', error instanceof Error ? error.message : 'unknown error');
+      setOfficialError(t('results.officialUnavailable'));
+    } finally {
+      setOfficialBusy('idle');
+    }
   };
 
   const requestResultLookup = async (url: string): Promise<{ response: Response; data: any }> => {
@@ -1370,6 +1534,217 @@ export const BTEBResultsScreen: React.FC = () => {
   // ============================================================================
   // VIEW MODE: BTEB RESULT ZONE — LIVE RESULT SHOWN INSIDE DIPLOMAMATE
   // ============================================================================
+  // ============================================================================
+  // VIEW MODE: NATIVE OFFICIAL BTEB PAGE (v1.0.58) — the student's
+  // transcript rendered by DiplomaMate itself from validated server JSON
+  // (POST /api/results/bteb-official). No iframe, no portal form. Shown
+  // ONLY when the server answered available:true with a complete
+  // validated result for THIS roll + reg + semester; every other outcome
+  // shows a plain error in the form and keeps the portal iframe option,
+  // so this page can never show a wrong or half-built result. GPA/CGPA
+  // are shown ONLY when the board itself returned them — nothing is
+  // computed from partial data.
+  // ============================================================================
+  if (viewMode === 'official-bteb-native' && officialResult) {
+    const off = officialResult;
+    const sem = off.semester;
+    const isPassed = ['PASS', 'PASSED', 'P'].includes(sem.status.toUpperCase());
+    const isFailed = ['FAIL', 'FAILED', 'F', 'REFERRED'].includes(sem.status.toUpperCase());
+    return (
+      <div className="space-y-4 pb-12">
+        {/* Navigation & Action Bar */}
+        <div className="bg-surface rounded-2xl border border-slate-200/90 p-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setOfficialResult(null);
+                setViewMode('search');
+              }}
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center font-bold text-xs gap-1.5 cursor-pointer"
+              title={t('results.returnToSearchTitle')}
+            >
+              <ArrowLeft aria-hidden="true" className="w-4 h-4" />
+              <span>{t('results.backToSearch')}</span>
+            </button>
+            <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
+              {t('results.nativeViewingFor')} <strong className="font-mono text-text-primary">{off.roll}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openOfficialBteb}
+              className="px-3 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+              title={t('results.openOfficialTitle')}
+            >
+              <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>{t('results.openOfficialBteb')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={openOfficialResultPortal}
+              className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>{t('results.officialViewOnPortal')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Source attribution — the result below comes from Official BTEB */}
+        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 shadow-xs space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-950 text-white text-[11px] font-extrabold tracking-wide">
+              <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
+              OFFICIAL BTEB
+            </span>
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-extrabold tracking-wide">
+              {t('results.diplomaOnlyBadge')}
+            </span>
+          </div>
+          <p className="text-[11px] font-semibold text-blue-900">
+            {t('results.officialNativeSourceNote')}
+          </p>
+        </div>
+
+        {/* Student summary */}
+        <div className="dm-card p-4 sm:p-5 space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-brand-blue flex items-center justify-center shrink-0">
+              <GraduationCap aria-hidden="true" className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-bold text-base text-text-primary leading-tight">{off.studentName}</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {t('results.boardRollNumberLabel')} <span className="font-mono font-semibold text-text-primary">{off.roll}</span>
+                {' · '}{t('results.officialRegLabel')} <span className="font-mono font-semibold text-text-primary">{off.regNo}</span>
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {off.technology.code} — {off.technology.name}
+                {off.studySession ? ` · ${t('results.officialSessionLabel')} ${off.studySession}` : ''}
+              </p>
+            </div>
+          </div>
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+            <div className="flex gap-2"><dt className="font-bold text-slate-500 shrink-0">{t('results.officialInstituteLabel')}:</dt><dd className="text-text-primary font-semibold">{sem.institute.code} — {sem.institute.name}</dd></div>
+            {off.fatherName && <div className="flex gap-2"><dt className="font-bold text-slate-500 shrink-0">{t('results.officialFatherLabel')}:</dt><dd className="text-text-primary">{off.fatherName}</dd></div>}
+            {off.motherName && <div className="flex gap-2"><dt className="font-bold text-slate-500 shrink-0">{t('results.officialMotherLabel')}:</dt><dd className="text-text-primary">{off.motherName}</dd></div>}
+            {off.dateOfBirth && <div className="flex gap-2"><dt className="font-bold text-slate-500 shrink-0">{t('results.officialDobLabel')}:</dt><dd className="text-text-primary font-mono">{off.dateOfBirth}</dd></div>}
+            {sem.studentType && <div className="flex gap-2"><dt className="font-bold text-slate-500 shrink-0">{t('results.officialStudentTypeLabel')}:</dt><dd className="text-text-primary">{sem.studentType}</dd></div>}
+          </dl>
+        </div>
+
+        {/* Semester result card */}
+        <div className="dm-card p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-base text-text-primary flex items-center gap-2">
+              <span className="w-8 h-8 rounded-lg bg-blue-50 text-brand-blue flex items-center justify-center text-xs font-extrabold">{sem.semester}</span>
+              {formatOrdinal(sem.semester)} {t('results.semesterWord')}
+              {sem.examYear ? <span className="text-xs font-semibold text-slate-500">· {sem.examYear}</span> : null}
+            </h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {typeof sem.gpa === 'number' && (
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-extrabold">
+                  {t('results.nativeGpa')} {sem.gpa.toFixed(2)}
+                </span>
+              )}
+              <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold ${isPassed ? 'bg-emerald-100 text-emerald-800' : isFailed ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700'}`}>
+                {isPassed ? t('results.nativePassed') : isFailed ? t('results.nativeFailed') : sem.status}
+              </span>
+            </div>
+          </div>
+
+          {/* CGPA ladder + CGPA — shown ONLY when the board returned them
+              (final semester). Never computed from partial semester GPAs. */}
+          {sem.cgpa !== undefined && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <span className="text-sm font-extrabold text-emerald-800">CGPA {sem.cgpa.toFixed(2)} <span className="text-xs font-semibold text-emerald-600">/ 4.00</span></span>
+              {sem.gpaBySemester && sem.gpaBySemester.length > 0 && (
+                <span className="text-[11px] font-semibold text-emerald-700">
+                  {sem.gpaBySemester.map((g, idx) => `S${idx + 1}: ${g.toFixed(2)}`).join(' · ')}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Subject marks table */}
+          <div className="rounded-xl border border-slate-200 overflow-hidden">
+            <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-bold text-slate-500">
+              <span className="w-16">{t('results.officialSubjectCode')}</span>
+              <span className="flex-1 min-w-[120px]">{t('results.officialSubjectName')}</span>
+              {off.marksVisible && <span className="w-14 text-right">{t('results.officialFullMarks')}</span>}
+              {off.marksVisible && <span className="w-14 text-right">{t('results.officialObtained')}</span>}
+              <span className="w-12 text-right">{t('results.officialGrade')}</span>
+              {off.marksVisible && <span className="w-12 text-right">{t('results.officialPoint')}</span>}
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {sem.subjects.map((sub) => (
+                <li key={sub.subjectCode} className="px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
+                  <span className="w-16 font-mono font-semibold text-brand-blue">{sub.subjectCode}</span>
+                  <span className="flex-1 min-w-[120px] font-semibold text-text-primary">{sub.subjectName}</span>
+                  {off.marksVisible && <span className="w-14 text-right text-xs text-slate-500">{sub.fullMark ?? '—'}</span>}
+                  {off.marksVisible && <span className="w-14 text-right text-xs font-bold text-text-primary">{sub.totalMark ?? '—'}</span>}
+                  <span className={`w-12 text-right font-extrabold ${sub.gradeLetter === 'F' ? 'text-rose-600' : 'text-emerald-700'}`}>{sub.gradeLetter}</span>
+                  {off.marksVisible && <span className="w-12 text-right text-xs font-semibold text-slate-600">{typeof sub.gradePoint === 'number' ? sub.gradePoint.toFixed(2) : '—'}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {sem.optionalSubjects && sem.optionalSubjects.length > 0 && (
+            <div>
+              <p className="text-xs font-bold text-slate-500 mb-1.5">{t('results.officialOptionalTitle')}</p>
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <ul className="divide-y divide-slate-100">
+                  {sem.optionalSubjects.map((sub) => (
+                    <li key={sub.subjectCode} className="px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
+                      <span className="w-16 font-mono font-semibold text-brand-blue">{sub.subjectCode}</span>
+                      <span className="flex-1 min-w-[120px] font-semibold text-text-primary">{sub.subjectName}</span>
+                      {off.marksVisible && <span className="w-14 text-right text-xs text-slate-500">{sub.fullMark ?? '—'}</span>}
+                      {off.marksVisible && <span className="w-14 text-right text-xs font-bold text-text-primary">{sub.totalMark ?? '—'}</span>}
+                      <span className={`w-12 text-right font-extrabold ${sub.gradeLetter === 'F' ? 'text-rose-600' : 'text-emerald-700'}`}>{sub.gradeLetter}</span>
+                      {off.marksVisible && <span className="w-12 text-right text-xs font-semibold text-slate-600">{typeof sub.gradePoint === 'number' ? sub.gradePoint.toFixed(2) : '—'}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
+          {!off.marksVisible && (
+            <p className="text-[11px] text-slate-500">{t('results.officialMarksHiddenNote')}</p>
+          )}
+        </div>
+
+        {/* Footer: credit + fallbacks */}
+        <div className="space-y-2">
+          <p className="text-[11px] text-slate-500 text-center">
+            {t('results.resultSource')} <strong className="text-slate-700">Official BTEB</strong> {t('results.officialNativeSourceRest')}
+          </p>
+          <p className="text-[11px] text-slate-500 text-center">{t('results.nativeDiplomaOnly')}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={openOfficialBteb}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>{t('results.checkOfficialInstead')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={openOfficialResultPortal}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>{t('results.officialViewOnPortal')}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (viewMode === 'result-zone') {
     return (
       <div className="space-y-4 pb-12">
@@ -1919,6 +2294,162 @@ export const BTEBResultsScreen: React.FC = () => {
                 )}
               </button>
             </form>
+          </div>
+
+          {/* Official BTEB native lookup (v1.0.58) — the board's own
+              result, shown on DiplomaMate's own page. Needs roll +
+              registration number + semester + exam year + a captcha the
+              student solves (the board issues one per search). */}
+          <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 shadow-xs space-y-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-950 text-white flex items-center justify-center shrink-0">
+                <ShieldCheck aria-hidden="true" className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-text-primary">{t('results.officialNativeTitle')}</h2>
+                <p className="text-xs text-slate-600 leading-relaxed mt-0.5">{t('results.officialNativeIntro')}</p>
+              </div>
+            </div>
+            {!officialFormOpen ? (
+              <button
+                type="button"
+                onClick={() => void openOfficialForm()}
+                disabled={officialBusy !== 'idle'}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-sm font-bold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+              >
+                <ShieldCheck aria-hidden="true" className="w-4 h-4" />
+                <span>{t('results.officialNativeOpen')}</span>
+              </button>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-text-primary mb-1.5">
+                      {t('results.boardRollNumberLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="843906"
+                      value={officialRoll}
+                      onChange={(e) => { setOfficialRoll(e.target.value); if (officialError) setOfficialError(''); }}
+                      className="dm-field w-full px-3.5 py-2.5 text-sm font-mono text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-text-primary mb-1.5">
+                      {t('results.officialRegLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="1502342950"
+                      value={officialReg}
+                      onChange={(e) => { setOfficialReg(e.target.value); if (officialError) setOfficialError(''); }}
+                      className="dm-field w-full px-3.5 py-2.5 text-sm font-mono text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-text-primary mb-1.5">
+                      {t('results.semesterWord')}
+                    </label>
+                    <select
+                      value={officialSemester}
+                      onChange={(e) => setOfficialSemester(Number(e.target.value))}
+                      className="dm-field w-full px-3.5 py-2.5 text-sm font-semibold text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
+                    >
+                      {semestersList.map((s) => (
+                        <option key={s} value={s}>{formatOrdinal(s)} {t('results.semesterWord')}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-text-primary mb-1.5">
+                      {t('results.officialYearLabel')}
+                    </label>
+                    <select
+                      value={officialYear}
+                      onChange={(e) => setOfficialYear(Number(e.target.value))}
+                      className="dm-field w-full px-3.5 py-2.5 text-sm font-semibold text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
+                    >
+                      {Array.from({ length: new Date().getFullYear() - 2000 + 1 }, (_, i) => new Date().getFullYear() - i).map((y) => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Captcha: the board's image, typed by the student */}
+                <div>
+                  <label className="block text-xs font-bold text-text-primary mb-1.5">
+                    {t('results.officialCaptchaLabel')}
+                  </label>
+                  {officialCaptcha ? (
+                    <div className="flex items-center gap-2">
+                      <img src={officialCaptcha.image} alt={t('results.officialCaptchaLabel')} className="h-12 rounded-lg border border-slate-200 bg-white" />
+                      <button
+                        type="button"
+                        onClick={() => void loadOfficialCaptcha()}
+                        disabled={officialBusy !== 'idle'}
+                        className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer disabled:opacity-70"
+                        title={t('results.officialCaptchaRefresh')}
+                      >
+                        <RefreshCw aria-hidden="true" className="w-4 h-4" />
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="text"
+                        autoComplete="off"
+                        placeholder={t('results.officialCaptchaPlaceholder')}
+                        value={officialCaptchaAnswer}
+                        onChange={(e) => { setOfficialCaptchaAnswer(e.target.value); if (officialError) setOfficialError(''); }}
+                        className="dm-field flex-1 min-w-0 px-3.5 py-2.5 text-sm font-mono text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">{officialBusy === 'captcha' ? t('results.officialCaptchaLoading') : t('results.officialCaptchaFailed')}</p>
+                  )}
+                </div>
+
+                {officialError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                    <AlertTriangle aria-hidden="true" className="w-4 h-4 shrink-0" />
+                    <span>{officialError}</span>
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void submitOfficialLookup()}
+                    disabled={officialBusy !== 'idle' || !officialCaptcha}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-blue-950 hover:bg-blue-900 text-white text-sm font-bold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+                  >
+                    {officialBusy === 'lookup' ? (
+                      <>
+                        <RefreshCw aria-hidden="true" className="w-4 h-4 animate-spin" />
+                        <span>{t('results.officialLookingUp')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Search aria-hidden="true" className="w-4 h-4" />
+                        <span>{t('results.officialNativeSubmit')}</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setOfficialFormOpen(false); setOfficialError(''); }}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold shadow-xs transition-colors cursor-pointer"
+                  >
+                    {t('results.officialNativeClose')}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  {t('results.officialNativeNote')} <button type="button" onClick={openOfficialBteb} className="font-semibold text-brand-blue hover:underline cursor-pointer">{t('results.officialResultBtn')}</button>
+                </p>
+              </div>
+            )}
           </div>
 
           {/* How the single View Result button works — one tap checks every source */}
