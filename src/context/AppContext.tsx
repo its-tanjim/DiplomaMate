@@ -171,6 +171,8 @@ interface AppContextType {
     attachment?: { url: string; name: string; type?: string }
   ) => Promise<{ success: boolean; message: string }>;
   refreshAcademicFeed: () => Promise<void>;
+  // v1.0.56 — pull-to-refresh: re-fetch the current screen's data.
+  refreshForPullToRefresh: () => Promise<void>;
   
   // Job Circulars & Notices Navigation State
   jobs: JobCircular[];
@@ -194,6 +196,8 @@ interface AppContextType {
   isTeacherContactUnlocked: boolean;
   isTeacherContactAccessLocked: boolean;
   updateTeacherContactAccessLock: (locked: boolean) => Promise<{ success: boolean; message: string }>;
+  // v1.0.56 — reload the teacher-contacts directory from the server.
+  loadTeacherContacts: () => Promise<void>;
 
   
   // Class Captain Verification Workflow
@@ -507,6 +511,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(`${STORAGE_KEY_PREFIX}shift_schedules`, JSON.stringify(shiftSchedules));
   }, [shiftSchedules]);
 
+  // v1.0.56 — teacher contacts reload, shared by the login-time
+  // effect below and by pull-to-refresh. A failed reload keeps the
+  // cached contacts; it never clears them.
+  const loadTeacherContacts = async (): Promise<void> => {
+    try {
+      const res = await apiFetch('/api/teacher-contacts');
+      const data = await res.json();
+      if (data.success && Array.isArray(data.contacts)) {
+        const serverContacts = removeLegacyDemoContent<TeacherContact>(
+          data.contacts,
+          LEGACY_DEMO_CONTENT_IDS.teachers
+        );
+        setTeachers(current => {
+          const serverContactIds = new Set(serverContacts.map(contact => contact.id));
+          const cachedContacts = removeLegacyDemoContent(current, LEGACY_DEMO_CONTENT_IDS.teachers)
+            .filter(contact => !contact.isArchived && !serverContactIds.has(contact.id));
+          return [...serverContacts, ...cachedContacts];
+        });
+      }
+    } catch {
+      // Contacts stay cached.
+    }
+  };
+
   // Fetch verified teachers, contacts, and shift schedule configurations from backend on mount.
   // Re-runs when the session token changes: the server strips phone/email
   // from the teacher directory for anonymous callers, so the full directory
@@ -536,23 +564,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch(() => {});
 
-    apiFetch('/api/teacher-contacts')
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && Array.isArray(data.contacts)) {
-          const serverContacts = removeLegacyDemoContent<TeacherContact>(
-            data.contacts,
-            LEGACY_DEMO_CONTENT_IDS.teachers
-          );
-          setTeachers(current => {
-            const serverContactIds = new Set(serverContacts.map(contact => contact.id));
-            const cachedContacts = removeLegacyDemoContent(current, LEGACY_DEMO_CONTENT_IDS.teachers)
-              .filter(contact => !contact.isArchived && !serverContactIds.has(contact.id));
-            return [...serverContacts, ...cachedContacts];
-          });
-        }
-      })
-      .catch(() => {});
+    void loadTeacherContacts();
 
     apiFetch('/api/schedule-config?scopeKey=default')
       .then(res => res.json())
@@ -3737,6 +3749,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return localReset;
   };
 
+  // v1.0.56 — pull-to-refresh: re-fetch the current screen's data
+  // from the server using the existing loaders (no new endpoints).
+  // Screens with their own fetchers (Home BTEB notices, Community
+  // list, Notes jobs/notices) also listen for the event dispatched
+  // below and re-run their own loads. A failed refresh leaves the
+  // cached data in place; the spinner still dismisses so the gesture
+  // never traps the user.
+  const refreshForPullToRefresh = async (): Promise<void> => {
+    try {
+      await refreshAcademicFeed();
+      await Promise.allSettled([loadAnnouncements(), loadReminders()]);
+      if (activeScreen === 'teachers') {
+        await loadTeacherContacts();
+      }
+      if (activeScreen === 'profile' || activeScreen === 'captain_verification') {
+        await refreshSessionFlags();
+        await loadCaptainApplications();
+      }
+    } catch {
+      // Cached data stays; the spinner dismisses in the finally below.
+    } finally {
+      window.dispatchEvent(new CustomEvent('diplomamate:pull-refresh'));
+    }
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -3793,6 +3830,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addAssignment,
         submitAssignment,
         refreshAcademicFeed,
+        refreshForPullToRefresh,
         jobs,
         addJobCircular,
         notesInitialTab,
@@ -3811,6 +3849,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isTeacherContactUnlocked: true,
         isTeacherContactAccessLocked,
         updateTeacherContactAccessLock,
+        loadTeacherContacts,
         applications,
         loadCaptainApplications,
         submitCaptainApplication,

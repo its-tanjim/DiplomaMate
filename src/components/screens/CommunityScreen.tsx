@@ -275,6 +275,10 @@ export const CommunityScreen: React.FC = () => {
 
   useEffect(() => {
     loadCommunities();
+    // v1.0.56 — pull-to-refresh re-runs the community list load.
+    const onPullRefresh = () => { void loadCommunities(); };
+    window.addEventListener('diplomamate:pull-refresh', onPullRefresh);
+    return () => window.removeEventListener('diplomamate:pull-refresh', onPullRefresh);
   }, [authToken]);
 
   // 2. Fetch Messages for Selected Community
