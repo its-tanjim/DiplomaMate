@@ -7814,15 +7814,20 @@ app.get('/api/results/lookup', async (req: Request, res: Response) => {
  *   https://btebresultszone.com); used by the v1.0.57 harness to prove
  *   the upstream-failure path. No new env var is needed in production.
  * - Cloudflare Worker proxy (RESULT_ZONE_PROXY_URL, default
- *   https://rz-proxy.diplomamate.online; empty disables it): tried FIRST
- *   because Render's egress gets HTTP 403 from Result Zone while a
- *   Worker fetch gets 200 (live 2026-12-02). A proxy non-200 or fetch
- *   failure is a TRANSPORT failure — the direct fetch is tried next,
- *   never a not_found. Only a 200 with success:false / no Diploma entry
- *   is a genuine not_found. The proxy must return the upstream JSON
- *   verbatim: the rz-probe diagnostic envelope ({upstreamStatus, ok,
- *   bytes, head} — head truncated to 500 chars) is NOT a passthrough
- *   and cannot stand in for the proxy.
+ *   https://diplomamate-rz-proxy.its-tanjim-06.workers.dev; empty
+ *   disables it): tried FIRST because Render's egress gets HTTP 403
+ *   from Result Zone while a Worker fetch gets 200 (live 2026-12-02).
+ *   The workers.dev URL is used because Cloudflare's edge on OUR zone
+ *   403s Render's datacenter IP too (proven live 2026-12-02: the
+ *   zone-hosted https://rz-proxy.diplomamate.online also returned 403
+ *   via proxy, while the same request via workers.dev returned 200);
+ *   the zone URL stays live as a backup, switchable via the env var. A
+ *   proxy non-200 or fetch failure is a TRANSPORT failure — the direct
+ *   fetch is tried next, never a not_found. Only a 200 with
+ *   success:false / no Diploma entry is a genuine not_found. The proxy
+ *   must return the upstream JSON verbatim: the rz-probe diagnostic
+ *   envelope ({upstreamStatus, ok, bytes, head} — head truncated to
+ *   500 chars) is NOT a passthrough and cannot stand in for the proxy.
  * - Ground-truth quirks found live (do NOT "fix" these — they are the
  *   source's real shapes): a subject's `type` can be "T,P" (examined as
  *   theory + practical); a passed semester's gazette entry OMITS
@@ -7844,14 +7849,20 @@ const resultZoneLookupLimiter = createRateLimiter({
 const RESULT_ZONE_BASE_URL = (process.env.RESULT_ZONE_BASE_URL || 'https://btebresultszone.com').replace(/\/+$/, '');
 const RESULT_ZONE_UPSTREAM_TIMEOUT_MS = 20000;
 // Cloudflare Worker proxy for Result Zone (default
-// https://rz-proxy.diplomamate.online; empty string disables the proxy,
-// direct only). Render's egress gets HTTP 403 from Result Zone directly
-// while a Worker fetch gets 200 (proven live 2026-12-02), so the proxy
-// is tried FIRST and the direct fetch is the fallback. The proxy must
-// return the upstream JSON body VERBATIM (same shape as a direct fetch);
-// it is our own public subdomain — no key, no auth header. No env var
-// is needed in production (the default is baked in).
-const RESULT_ZONE_PROXY_URL = (process.env.RESULT_ZONE_PROXY_URL ?? 'https://rz-proxy.diplomamate.online').replace(/\/+$/, '');
+// https://diplomamate-rz-proxy.its-tanjim-06.workers.dev; empty string
+// disables the proxy, direct only). Render's egress gets HTTP 403 from
+// Result Zone directly while a Worker fetch gets 200 (proven live
+// 2026-12-02), so the proxy is tried FIRST and the direct fetch is the
+// fallback. The workers.dev URL is the default because Cloudflare's
+// edge on our own zone 403s Render's datacenter IP too — the
+// zone-hosted https://rz-proxy.diplomamate.online returned 403 via
+// proxy while the same request via workers.dev returned 200 (proven
+// live 2026-12-02); the zone URL stays live as a backup, switchable
+// via RESULT_ZONE_PROXY_URL. The proxy must return the upstream JSON
+// body VERBATIM (same shape as a direct fetch); it is our own Worker
+// — no key, no auth header. No env var is needed in production (the
+// default is baked in).
+const RESULT_ZONE_PROXY_URL = (process.env.RESULT_ZONE_PROXY_URL ?? 'https://diplomamate-rz-proxy.its-tanjim-06.workers.dev').replace(/\/+$/, '');
 const RESULT_ZONE_POSITIVE_CACHE_MS = 24 * 60 * 60 * 1000;
 const RESULT_ZONE_NOT_FOUND_CACHE_MS = 60 * 60 * 1000;
 
