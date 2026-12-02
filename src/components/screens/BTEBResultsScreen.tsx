@@ -141,6 +141,13 @@ const BTEB_RESULTS_ZONE_URL = 'https://btebresultszone.com/results';
 // read inside the page to verify which exam it actually shows — the banner
 // in the viewer says so instead of claiming verification.
 const RESULT_ZONE_DIPLOMA_FILTER = 'curriculumId=diploma_in_engineering';
+// Official BTEB diploma curriculum codes, from the portal's own
+// frontend JS (/assets/result-C1aOT_4Q.js): the diploma examination
+// group is diploma:["14","15","16","19","20","23","72","74","75","76"].
+// Code "15" is plain Diploma-in-Engineering (the default); code "14"
+// is the Naval variant — never assume '14' is the plain diploma.
+const BTEB_OFFICIAL_DIPLOMA_CODES = ['14', '15', '16', '19', '20', '23', '72', '74', '75', '76'];
+const BTEB_OFFICIAL_DEFAULT_CURRICULUM_CODE = '15';
 const DIPLOMA_CURRICULUM_ID: BtebCurriculumId = 'diploma_in_engineering';
 const DIPLOMA_CURRICULUM_LABEL = 'Diploma in Engineering';
 const RESULT_LOOKUP_TIMEOUT_MS = 15_000;
@@ -203,6 +210,16 @@ export const BTEBResultsScreen: React.FC = () => {
   const [officialYear, setOfficialYear] = useState<number>(new Date().getFullYear());
   const [officialCaptcha, setOfficialCaptcha] = useState<{ image: string; token: string } | null>(null);
   const [officialCaptchaAnswer, setOfficialCaptchaAnswer] = useState('');
+  // Curriculum the student picked for the Official BTEB lookup.
+  // Default "15" = plain Diploma-in-Engineering. The list comes from
+  // GET /api/results/bteb-official/curriculums (portal names); the
+  // static list below is only the fallback if that fetch fails.
+  const [officialCurriculumId, setOfficialCurriculumId] = useState<string>(BTEB_OFFICIAL_DEFAULT_CURRICULUM_CODE);
+  const [officialCurriculums, setOfficialCurriculums] = useState<Array<{ code: string; name: string }>>([
+    { code: '15', name: 'Diploma-in-Engineering' },
+    { code: '14', name: 'Diploma-in-Engineering (Naval)' },
+    { code: '19', name: 'Diploma-in-Textile Engineering' }
+  ]);
   const [officialBusy, setOfficialBusy] = useState<'idle' | 'captcha' | 'lookup'>('idle');
   const [officialError, setOfficialError] = useState('');
   const [officialResult, setOfficialResult] = useState<BtebOfficialNativeResult | null>(null);
@@ -409,9 +426,30 @@ export const BTEBResultsScreen: React.FC = () => {
     }
   };
 
+  // v1.0.58 — load the portal's curriculum list and keep only the
+  // diploma group, with the portal's own names. If the fetch fails
+  // the static fallback list stays — the lookup still works with
+  // the default code "15" (plain Diploma-in-Engineering).
+  const loadOfficialCurriculums = async (): Promise<void> => {
+    try {
+      const { data } = await requestResultLookup('/api/results/bteb-official/curriculums');
+      const list = Array.isArray(data?.curriculums) ? data.curriculums : [];
+      const diploma = list
+        .filter((c: any) => c && BTEB_OFFICIAL_DIPLOMA_CODES.includes(String(c.curriculumCode)) && typeof c.curriculumName === 'string' && c.curriculumName.trim())
+        .map((c: any) => ({ code: String(c.curriculumCode), name: String(c.curriculumName).trim() }));
+      if (diploma.length > 0) {
+        setOfficialCurriculums(diploma);
+        if (!diploma.some((c: { code: string }) => c.code === officialCurriculumId)) setOfficialCurriculumId(BTEB_OFFICIAL_DEFAULT_CURRICULUM_CODE);
+      }
+    } catch (error) {
+      console.warn('Official BTEB curriculums failed:', error instanceof Error ? error.message : 'unknown error');
+    }
+  };
+
   const openOfficialForm = async () => {
     setOfficialFormOpen(true);
     setOfficialError('');
+    void loadOfficialCurriculums();
     if (!officialCaptcha) await loadOfficialCaptcha();
   };
 
@@ -449,6 +487,7 @@ export const BTEBResultsScreen: React.FC = () => {
         body: JSON.stringify({
           roll,
           regNumber: reg,
+          curriculumId: officialCurriculumId,
           semester: officialSemester,
           examYear: year,
           captchaToken: officialCaptcha.token,
@@ -475,7 +514,7 @@ export const BTEBResultsScreen: React.FC = () => {
         return;
       }
       const r = data.result as BtebOfficialNativeResult;
-      if (r.roll !== roll || r.regNo !== reg || !r.studentName || !r.semester || r.semester.semester !== officialSemester || !Array.isArray(r.semester.subjects) || r.semester.subjects.length === 0) {
+      if (r.roll !== roll || r.regNo !== reg || r.curriculum?.code !== officialCurriculumId || !r.studentName || !r.semester || r.semester.semester !== officialSemester || !Array.isArray(r.semester.subjects) || r.semester.subjects.length === 0) {
         setOfficialError(t('results.officialNotFound'));
         return;
       }
@@ -2322,6 +2361,20 @@ export const BTEBResultsScreen: React.FC = () => {
               </button>
             ) : (
               <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-text-primary mb-1.5">
+                    {t('results.officialCurriculumLabel')}
+                  </label>
+                  <select
+                    value={officialCurriculumId}
+                    onChange={(e) => setOfficialCurriculumId(e.target.value)}
+                    className="dm-field w-full px-3.5 py-2.5 text-sm font-semibold text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-blue"
+                  >
+                    {officialCurriculums.map((c) => (
+                      <option key={c.code} value={c.code}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-text-primary mb-1.5">

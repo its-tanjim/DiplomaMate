@@ -10,8 +10,10 @@
 // (/assets/result-C1aOT_4Q.js) and verified live 2026-12-02:
 //   GET /captcha → {image (base64 PNG data URI), question, token,
 //     expiresIn}; GET /curriculums → real list (Diploma-in-Engineering
-//     id 4, code "14"); POST /result with {curriculumCode, rollNo, regNo,
-//     semester, examYear, captchaToken, captchaAnswer} →
+//     id 4, code "15" — code "14" is the NAVAL variant; the diploma
+//     group is ["14","15","16","19","20","23","72","74","75","76"] per
+//     the portal's own JS); POST /result with {curriculumCode, rollNo,
+//     regNo, semester, examYear, captchaToken, captchaAnswer} →
 //     {code, message, data}. A dummy POST returns INVALID_INPUT.
 //   The portal's own form rules: roll exactly 6 digits; reg 6 or 10
 //     digits; exam year 4 digits, 2000..current year; captcha answer
@@ -162,7 +164,7 @@ function stubData(semester: number, overStudent: Record<string, unknown> = {}, o
       studentRoll: '123456', studentName: 'Test Student', regNo: '123456',
       fatherName: 'Test Father', motherName: 'Test Mother',
       dateOfBirth: { numeric: '01-01-2005' }, studySession: '2022-2023',
-      curriculum: { code: '14', name: 'Diploma-in-Engineering' },
+      curriculum: { code: '15', name: 'Diploma-in-Engineering' },
       technology: { code: '85', name: 'Computer Science and Technology' },
       ...overStudent
     },
@@ -185,7 +187,9 @@ function startStub(): Promise<http.Server> {
     if (req.method === 'GET' && path === '/api/public/curriculums') {
       return send(200, [
         { id: 1, curriculumCode: '11', curriculumName: 'Diploma-in-Technical Education', totalSemesters: 2, isActive: true },
-        { id: 4, curriculumCode: '14', curriculumName: 'Diploma-in-Engineering', totalSemesters: 8, isActive: true }
+        { id: 4, curriculumCode: '14', curriculumName: 'Diploma-in-Engineering (Naval)', totalSemesters: 8, isActive: true },
+        { id: 5, curriculumCode: '15', curriculumName: 'Diploma-in-Engineering', totalSemesters: 8, isActive: true },
+        { id: 6, curriculumCode: '19', curriculumName: 'Diploma-in-Textile Engineering', totalSemesters: 8, isActive: true }
       ]);
     }
     if (req.method === 'GET' && path === '/api/public/active-publications') {
@@ -216,18 +220,32 @@ function startStub(): Promise<http.Server> {
         if (roll !== '123456' || reg !== '123456') {
           return send(200, { code: 'NOT_FOUND', success: false, message: 'Result is not found.', data: null });
         }
+        // The stub echoes the curriculumCode the server POSTed (the
+        // server must send the code the student selected, default
+        // "15"). Tamper cases override it explicitly.
+        const reqCurr = typeof body.curriculumCode === 'string' && body.curriculumCode ? body.curriculumCode : '15';
+        const CURR_NAME: Record<string, string> = {
+          '14': 'Diploma-in-Engineering (Naval)',
+          '15': 'Diploma-in-Engineering',
+          '19': 'Diploma-in-Textile Engineering'
+        };
+        const echoCurr = { code: reqCurr, name: CURR_NAME[reqCurr] || 'Diploma-in-Engineering' };
         // Tamper cases, keyed by semester so the server's validator is
         // proven against each one through the real endpoint.
-        if (sem === 5) return send(200, { code: 'SUCCESS', success: true, data: stubData(5, { studentRoll: '123457' }) });
+        if (sem === 5) return send(200, { code: 'SUCCESS', success: true, data: stubData(5, { studentRoll: '123457', curriculum: echoCurr }) });
         if (sem === 6) return send(200, { code: 'SUCCESS', success: true, data: stubData(6, { curriculum: { code: '11', name: 'Diploma-in-Technical Education' } }) });
-        if (sem === 7) return send(200, { code: 'SUCCESS', success: true, data: stubData(7, {}, { subjects: [stubSubject({ totalMark: 120, fullMark: 100 })] }) });
-        if (sem === 3) return send(200, { code: 'SUCCESS', success: true, data: stubData(3, {}, { subjects: [stubSubject({ gradePoint: 4.9 })] }) });
+        if (sem === 7) return send(200, { code: 'SUCCESS', success: true, data: stubData(7, { curriculum: echoCurr }, { subjects: [stubSubject({ totalMark: 120, fullMark: 100 })] }) });
+        if (sem === 3) return send(200, { code: 'SUCCESS', success: true, data: stubData(3, { curriculum: echoCurr }, { subjects: [stubSubject({ gradePoint: 4.9 })] }) });
         if (sem === 2) {
-          const d = stubData(2) as Record<string, unknown>;
+          const d = stubData(2, { curriculum: echoCurr }) as Record<string, unknown>;
           d.semesters = [stubSemester(2), stubSemester(1)];
           return send(200, { code: 'SUCCESS', success: true, data: d });
         }
-        if (sem === 4 || sem === 8) return send(200, { code: 'SUCCESS', success: true, data: stubData(sem) });
+        // Sem 1: the stub answers with the NAVAL curriculum (code 14)
+        // while the request asked for the plain diploma (15) — a
+        // curriculum mismatch the server must reject, never show.
+        if (sem === 1) return send(200, { code: 'SUCCESS', success: true, data: stubData(1, { curriculum: { code: '14', name: 'Diploma-in-Engineering (Naval)' } }) });
+        if (sem === 4 || sem === 8) return send(200, { code: 'SUCCESS', success: true, data: stubData(sem, { curriculum: echoCurr }) });
         return send(200, { code: 'NOT_FOUND', success: false, message: 'Result is not found.', data: null });
       });
       return;
@@ -246,12 +264,13 @@ async function phase0() {
   console.log('\n[phase 0] static checks');
   const serverSrc = readFileSync('server.ts', 'utf-8');
   check('server has bteb-official routes', serverSrc.includes('/api/results/bteb-official/captcha') && serverSrc.includes('/api/results/bteb-official/curriculums') && serverSrc.includes("app.post('/api/results/bteb-official'"));
-  check('server POSTs curriculumCode 14 to the portal', serverSrc.includes("curriculumCode: '14'") && serverSrc.includes("Origin: 'https://result.bteb.gov.bd'"));
+  check('server sends the selected curriculum code (diploma group, default 15)', serverSrc.includes('BTEB_OFFICIAL_DIPLOMA_CURRICULUM_CODES') && serverSrc.includes('BTEB_OFFICIAL_DEFAULT_CURRICULUM_CODE') && serverSrc.includes('curriculumCode: body.curriculumCode') && !serverSrc.includes("curriculumCode: '14'") && serverSrc.includes("Origin: 'https://result.bteb.gov.bd'"));
   check('server never logs regNumber/captchaAnswer', !serverSrc.split('\n').some(l => /console\.(log|warn|info|error)/.test(l) && (l.includes('regNo') || l.includes('captchaAnswer') || l.includes('regNumber'))));
   check('server never computes a CGPA for BTEB', !/cgpa\s*=.*\//.test(serverSrc) && serverSrc.includes('only the cgpa the board itself returns'));
   const screenSrc = readFileSync('src/components/screens/BTEBResultsScreen.tsx', 'utf-8');
   check('client has official native view', screenSrc.includes('official-bteb-native') && screenSrc.includes('BtebOfficialNativeResult'));
   check('client fetches captcha + posts lookup', screenSrc.includes('/api/results/bteb-official/captcha') && screenSrc.includes("apiFetch('/api/results/bteb-official'"));
+  check('client has curriculum picker (default 15)', screenSrc.includes('officialCurriculumId') && screenSrc.includes('/api/results/bteb-official/curriculums') && screenSrc.includes('BTEB_OFFICIAL_DEFAULT_CURRICULUM_CODE'));
   check('client credits Official BTEB', screenSrc.includes('Official BTEB') && screenSrc.includes('result.bteb.gov.bd'));
   check('Result Zone native page untouched', screenSrc.includes('result-zone-native') && screenSrc.includes('ResultZoneNativeResult'));
 }
@@ -265,7 +284,8 @@ async function phase1InvalidInputs(base: string) {
     ['bad year (1999)', VALID_BODY({ examYear: 1999 })],
     ['missing captchaToken', VALID_BODY({ captchaToken: '' })],
     ['missing captchaAnswer', VALID_BODY({ captchaAnswer: '' })],
-    ['non-Diploma curriculumId', VALID_BODY({ curriculumId: '11' })]
+    ['non-Diploma curriculumId', VALID_BODY({ curriculumId: '11' })],
+    ['non-diploma code 17 (Army)', VALID_BODY({ curriculumId: '17' })]
   ];
   for (const [name, body] of cases) {
     const res = await req(base, '/api/results/bteb-official', { method: 'POST', body });
@@ -287,8 +307,8 @@ async function phase3CaptchaAndCurriculums(base: string) {
   check('captcha returns image + token', cap.status === 200 && cap.data.success === true && typeof cap.data.image === 'string' && cap.data.image.startsWith('data:image/') && typeof cap.data.token === 'string' && cap.data.token.length > 0, `got ${JSON.stringify(cap.data).slice(0, 100)}`);
   const cur = await req(base, '/api/results/bteb-official/curriculums');
   const list = Array.isArray(cur.data.curriculums) ? cur.data.curriculums : [];
-  const dip = list.find((c: Record<string, unknown>) => String(c.curriculumCode) === '14');
-  check('curriculums contain Diploma-in-Engineering (code 14)', cur.status === 200 && cur.data.success === true && !!dip && String((dip as Record<string, unknown>).curriculumName).includes('Diploma-in-Engineering'), `got ${JSON.stringify(cur.data).slice(0, 150)}`);
+  const dip = list.find((c: Record<string, unknown>) => String(c.curriculumCode) === '15');
+  check('curriculums contain plain Diploma-in-Engineering (code 15)', cur.status === 200 && cur.data.success === true && !!dip && String((dip as Record<string, unknown>).curriculumName) === 'Diploma-in-Engineering', `got ${JSON.stringify(cur.data).slice(0, 150)}`);
 }
 
 async function phase4ValidLookup(base: string) {
@@ -298,6 +318,7 @@ async function phase4ValidLookup(base: string) {
   check('valid lookup → available:true', res.status === 200 && res.data.available === true && !!r, `got ${JSON.stringify(res.data).slice(0, 150)}`);
   if (!r) return;
   check('roll + reg + semester echo the request', r.roll === '123456' && r.regNo === '123456' && (r.semester as Record<string, unknown>).semester === 4);
+  check('curriculum is the plain diploma (code 15, default)', (r.curriculum as Record<string, unknown>).code === '15' && (r.curriculum as Record<string, unknown>).name === 'Diploma-in-Engineering', `got ${JSON.stringify(r.curriculum)}`);
   check('student + institute + technology present', r.studentName === 'Test Student' && ((r.semester as Record<string, unknown>).institute as Record<string, unknown>).name === 'Test Polytechnic Institute' && (r.technology as Record<string, unknown>).name === 'Computer Science and Technology');
   const sem = r.semester as Record<string, unknown>;
   check('3 subjects, sane marks/grades', Array.isArray(sem.subjects) && sem.subjects.length === 3 && (sem.subjects as Record<string, unknown>[]).every(s => typeof s.subjectCode === 'string' && typeof s.gradeLetter === 'string' && typeof s.totalMark === 'number'));
@@ -331,6 +352,14 @@ async function phase6Tampered(base: string) {
   // Wrong curriculum (code 11) is keyed to semester 6 in the stub.
   const res6 = await req(base, '/api/results/bteb-official', { method: 'POST', body: VALID_BODY({ semester: 6 }) });
   check('wrong curriculum (code 11) → not_found', res6.status === 200 && res6.data.available === false && res6.data.reason === 'not_found' && !res6.data.result, `got ${JSON.stringify(res6.data).slice(0, 120)}`);
+  // Curriculum echo: a response for another curriculum must be
+  // rejected, and an explicit Naval (14) request must validate when
+  // the response really is 14.
+  const res1 = await req(base, '/api/results/bteb-official', { method: 'POST', body: VALID_BODY({ semester: 1 }) });
+  check('curriculum mismatch (answered 14, asked 15) → not_found', res1.status === 200 && res1.data.available === false && res1.data.reason === 'not_found' && !res1.data.result, `got ${JSON.stringify(res1.data).slice(0, 120)}`);
+  const res14 = await req(base, '/api/results/bteb-official', { method: 'POST', body: VALID_BODY({ curriculumId: '14' }) });
+  const r14 = res14.data.result as Record<string, unknown> | undefined;
+  check('explicit Naval (14) lookup validates when the response is 14', res14.status === 200 && res14.data.available === true && !!r14 && (r14.curriculum as Record<string, unknown>).code === '14' && String((r14.curriculum as Record<string, unknown>).name).includes('Naval'), `got ${JSON.stringify(res14.data).slice(0, 150)}`);
 }
 
 async function phase7NotFound(base: string) {
@@ -429,7 +458,7 @@ async function main() {
       check('live captcha via real proxy → image + token', cap.status === 200 && cap.data.success === true && typeof cap.data.image === 'string' && cap.data.image.startsWith('data:image/') && typeof cap.data.token === 'string' && cap.data.token.length > 0, `got ${JSON.stringify(cap.data).slice(0, 100)}`);
       const cur = await req('http://127.0.0.1:3103', '/api/results/bteb-official/curriculums');
       const list = Array.isArray(cur.data.curriculums) ? cur.data.curriculums : [];
-      check('live curriculums via real proxy contain code 14', cur.status === 200 && cur.data.success === true && list.some((c: Record<string, unknown>) => String(c.curriculumCode) === '14'), `got ${JSON.stringify(cur.data).slice(0, 150)}`);
+      check('live curriculums via real proxy contain plain Diploma (code 15)', cur.status === 200 && cur.data.success === true && list.some((c: Record<string, unknown>) => String(c.curriculumCode) === '15' && String(c.curriculumName) === 'Diploma-in-Engineering'), `got ${JSON.stringify(cur.data).slice(0, 150)}`);
     }
     await killServer(bootL.server, 3103);
 
