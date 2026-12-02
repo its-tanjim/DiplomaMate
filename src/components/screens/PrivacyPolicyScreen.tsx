@@ -6,7 +6,7 @@ import { ArrowLeft, AlertTriangle, ShieldCheck } from 'lucide-react';
 // Privacy Policy — version 2026-11-26.
 // Grounded ONLY in real app behaviour verified in the 2026-11-26 compliance
 // audit: roll+PIN login, salted PIN hashes, JSON store + Supabase, Render
-// hosting, Gemini document scan, BTEB Result Zone + Official BTEB iframes,
+// hosting, Gemini document scan, BTEB Official Gazette results only,
 // Turnstile, social login only-if-enabled, no analytics SDK found in code,
 // SMS verification currently OFF. Facts the audit could not verify are
 // marked [PLACEHOLDER] — do not invent them.
@@ -57,7 +57,7 @@ const EN: { title: string; updated: string; intro: string[]; backupTitle: string
         'Supabase: where migrated, account and academic records are stored in Supabase Postgres and files in Supabase Storage (buckets such as community-files).',
         'Google Gemini (document scanning): when you upload a routine, note, assignment or other document for text extraction, the document is sent to Google’s Gemini API for OCR / text extraction.',
         'Cloudflare Turnstile (bot check): the sign-in and sign-up screens show a Turnstile check when a site key is configured, to stop automated abuse.',
-        'BTEB Result Zone and Official BTEB (result iframes): results are shown inside the app from btebresultszone.com and result.bteb.gov.bd. Those pages are run by their own owners, not by DiplomaMate — DiplomaMate cannot read what is inside them, and the roll you type on those pages is visible to that site. BTEB Result Zone is a third-party site; the official BTEB portal is BTEB’s own.',
+        'BTEB Official Gazette (bteb.gov.bd): results are shown only from BTEB’s own published gazettes. DiplomaMate downloads and indexes the gazette PDFs on its own server — no result is shown from any other website, and the roll you type is sent only to DiplomaMate’s own result service.',
         'Google / Facebook (social sign-in, only if enabled): Google and Facebook sign-in buttons appear only when the app is configured with their client IDs. In the current live build neither button appears, so no data goes to Google or Facebook for sign-in. If social sign-in is ever enabled, only your verified email is used, to link to an account you already registered.',
         'Google Fonts: the app loads its fonts (Plus Jakarta Sans, JetBrains Mono) from Google Fonts, which sees the usual request details (IP address, browser) when your device fetches them.',
         'SMS verification is currently OFF. No SMS provider receives your phone number or any code today. If SMS login codes are ever switched on, this policy will name the provider first.'
@@ -169,7 +169,7 @@ const BN: typeof EN = {
         'Supabase: যেখানে স্থানান্তর হয়েছে, অ্যাকাউন্ট ও একাডেমিক রেকর্ড Supabase Postgres-এ এবং ফাইল Supabase Storage-এ (যেমন community-files বাকেট) সংরক্ষিত হয়।',
         'Google Gemini (ডকুমেন্ট স্ক্যান): টেক্সট বের করার জন্য রুটিন, নোট, অ্যাসাইনমেন্ট বা অন্য কোনো ডকুমেন্ট আপলোড করলে ডকুমেন্টটি OCR / টেক্সট বের করার জন্য Google-এর Gemini API-তে পাঠানো হয়।',
         'Cloudflare Turnstile (বট যাচাই): সাইট কি কনফিগার করা থাকলে সাইন-ইন ও সাইন-আপ পর্দায় স্বয়ংক্রিয় অপব্যবহার ঠেকাতে Turnstile যাচাই দেখানো হয়।',
-        'BTEB Result Zone এবং Official BTEB (রেজাল্ট iframe): রেজাল্ট অ্যাপের ভেতরে btebresultszone.com ও result.bteb.gov.bd থেকে দেখানো হয়। এই পাতাগুলো তাদের নিজস্ব মালিকদের পরিচালিত, DiplomaMate-এর নয় — DiplomaMate এর ভেতরে কী আছে তা পড়তে পারে না, এবং ওই পাতায় আপনি যে রোল টাইপ করেন তা ওই সাইট দেখতে পায়। BTEB Result Zone একটি তৃতীয় পক্ষের সাইট; অফিসিয়াল BTEB পোর্টাল BTEB-এর নিজস্ব।',
+        'BTEB অফিসিয়াল গেজেট (bteb.gov.bd): ফলাফল শুধু BTEB-এর নিজস্ব প্রকাশিত গেজেট থেকে দেখানো হয়। DiplomaMate গেজেট PDF নিজের সার্ভারে ডাউনলোড করে ইনডেক্স করে — অন্য কোনো ওয়েবসাইট থেকে ফলাফল দেখানো হয় না, এবং আপনি যে রোল টাইপ করেন তা শুধু DiplomaMate-এর নিজের ফলাফল সেবায় পাঠানো হয়।',
         'Google / Facebook (সোশ্যাল সাইন-ইন, শুধু চালু থাকলে): Google ও Facebook সাইন-ইন বোতাম তখনই দেখা যায় যখন অ্যাপে তাদের ক্লায়েন্ট ID কনফিগার করা থাকে। বর্তমান লাইভ সংস্করণে কোনো বোতামই দেখা যায় না, তাই সাইন-ইনের জন্য Google বা Facebook-এ কোনো ডেটা যায় না। সোশ্যাল সাইন-ইন কখনো চালু হলে শুধু আপনার যাচাই করা ইমেইল ব্যবহার করা হবে, আপনার আগে থেকে নিবন্ধিত অ্যাকাউন্টের সঙ্গে যুক্ত করতে।',
         'Google Fonts: অ্যাপ তার ফন্ট (Plus Jakarta Sans, JetBrains Mono) Google Fonts থেকে লোড করে; আপনার ডিভাইস ফন্ট আনতে গেলে Google সাধারণ অনুরোধের তথ্য (IP ঠিকানা, ব্রাউজার) দেখতে পায়।',
         'SMS যাচাইকরণ বর্তমানে বন্ধ আছে। আজ কোনো SMS প্রদানকারীর কাছে আপনার ফোন নম্বর বা কোনো কোড যায় না। SMS লগইন কোড কখনো চালু হলে এই নীতিতে আগে প্রদানকারীর নাম লেখা হবে।'
