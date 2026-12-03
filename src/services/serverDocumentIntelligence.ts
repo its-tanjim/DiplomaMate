@@ -1,4 +1,10 @@
 import zlib from 'zlib';
+// pdf.js LEGACY build — the Node-safe entry point. The modern
+// `pdfjs-dist` build throws in Node ("Please use the `legacy` build in
+// Node.js environments", hashOriginal.toHex) — verified 2026-12-03.
+// The browser side (routineOcrService.ts) keeps using the modern build;
+// this import is server-only (gazette layout extraction below).
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
   callGeminiJson,
   formatValidationErrors,
@@ -647,6 +653,520 @@ export function extractPdfContentInBatches(
     isScannedPdf,
     embeddedOcrTextHint: embeddedOcrLines.join('\n').trim()
   };
+}
+
+/**
+ * Layout-ordered PDF text extraction via pdf.js (v1.0.64, gazette "v2").
+ *
+ * Why this exists: `extractPdfContentInBatches` above is a hand-rolled
+ * raw-stream parser — it scans PDF streams in FILE order, so Oracle
+ * Reports gazettes come out with section-intro paragraphs hoisted above
+ * all entries in each block, and multi-column entry rows interleaved.
+ * The gazette parser's section tracking (`useSectionContext`) is proven
+ * correct on layout-ordered text, but the server never had any — Render
+ * has no pdftotext binary. pdf.js gives real glyph positions, so this
+ * rebuilds the reading order from geometry instead of stream order.
+ *
+ * Reading order, per page (this is what makes the gazette parser work):
+ * - Items are grouped into visual lines by baseline y (tolerance 3pt:
+ *   distinct rows are >=11pt apart in gazettes; the 2.28pt offset of
+ *   the expelled-count digit / section numbers merges them onto their
+ *   line, which is what the parser expects).
+ * - Structural lines (institute headers, section intros, memo/footer)
+ *   are emitted in y order; they delimit entry bands.
+ * - Inside a band, entries are read COLUMN BY COLUMN (top to bottom
+ *   within each column, left to right across columns) — NOT row-major.
+ *   Row-major text loses every wrapped entry: its continuation shares
+ *   a row with the next entries, and the parser drops the entry as
+ *   "truncated by a page break" when the next entry start intervenes
+ *   (measured: 300 entries lost on the 2016 file, ~7,900 on the
+ *   Jan-Mar 2026 1st-sem file, under pdftotext -layout). Column-major
+ *   puts each entry's continuation immediately after its start.
+ * - Disciplinary "N Expelled:" markers are merged with their roll
+ *   entry (the marker and the roll sit on different baselines, ~27pt
+ *   apart, so a pure position sort detaches them and the roll would
+ *   parse as a normal referred Expelled_sub entry). The dangling " -"
+ *   separator on the marker line is stripped when joining, matching
+ *   the content-stream order pdftotext -raw produces.
+ *
+ * Page-by-page processing: only one page's TextItems are held at a
+ * time. The combined text itself is returned (the gazette indexer
+ * needs it whole); a 1,031-page file is ~5 MB of text.
+ */
+export interface ExtractedPdfLayoutResult {
+  pageCount: number;
+  processedPages: number[];
+  pages: ExtractedPdfPage[];
+  combinedText: string;
+  isScannedPdf: boolean;
+  embeddedOcrTextHint: string;
+}
+
+interface PdfLayoutItem {
+  x: number;
+  y: number;
+  width: number;
+  text: string;
+}
+
+interface PdfLayoutLine {
+  y: number;
+  items: PdfLayoutItem[];
+  text: string;
+}
+
+interface PdfLayoutCell {
+  column: number;
+  y: number;
+  text: string;
+}
+
+/** Distinct visual rows are >=11pt apart in gazettes; 3pt merges the
+ * 2.28pt-offset count/section digits onto their line and nothing else. */
+const LAYOUT_LINE_Y_TOLERANCE = 3;
+/** Column left edges are exact in gazettes; 6pt absorbs float jitter. */
+const LAYOUT_COLUMN_X_TOLERANCE = 6;
+/** A 6-digit roll opening a paren/brace body (or a 2010 `cgpa:` prefix). */
+const LAYOUT_ENTRY_START_RE = /\d{6}\s*(?:cgpa\s*:\s*[\d.]+\s*)?[\({]/;
+/** Continuation fragment: subject-code tokens / GPA fragments only. */
+const LAYOUT_CONTINUATION_RE = /(?:\d{4,5}\s*\(\s*[TP]\s*(?:,\s*[TP]\s*)?\)|gpa\d\s*:|ref_sub\s*:)/i;
+const LAYOUT_BARE_ROLL_RE = /^\d{6}$/;
+/** "4 Expelled: (Combined Disciplinary Rule 1.2) ..." (+ optional rest). */
+const LAYOUT_EXPELLED_MARKER_RE = /^(\d+)\s+Expelled:\s*\([^)]*\)\s*(.*)$/i;
+
+/** Join one visual line's items left-to-right: a space only where the
+ * glyphs are actually separated, so split words never gain a space. */
+function layoutJoinItems(items: PdfLayoutItem[]): string {
+  let out = items[0].text;
+  for (let i = 1; i < items.length; i += 1) {
+    const prev = items[i - 1];
+    const gap = items[i].x - (prev.x + prev.width);
+    out += (gap > 1 ? ' ' : '') + items[i].text;
+  }
+  return out;
+}
+
+/**
+ * True when a line is only subject-code / GPA / ref_sub: fragments —
+ * decided by stripping those tokens (plus digits and punctuation)
+ * and requiring nothing left. A fixed character class cannot work:
+ * the fragments contain "ref_sub:" (underscore + s/u/b), and any
+ * class wide enough for it would also admit prose. Prose always
+ * leaves letter runs behind ("The result is hereby...").
+ */
+function layoutIsContinuationFragment(text: string): boolean {
+  if (!LAYOUT_CONTINUATION_RE.test(text)) return false;
+  // Strip whole GPA pairs INCLUDING their value, and bare "ref"
+  // values: a GPA value can wrap onto the next line ("gpa4:" ends
+  // one line, "ref," starts the continuation) — leaving a bare "ref"
+  // behind misclassified every continuation carrying a referred
+  // semester and merged all four columns' continuations onto one line
+  // (Nov 2026 7th-sem file). \bref\b never matches inside "referred"
+  // or "ref_sub" (no word boundary there), so prose is unaffected.
+  const stripped = text
+    .replace(/\d{4,5}\s*\(\s*[TP]\s*(?:,\s*[TP]\s*)?\)/gi, '')
+    .replace(/gpa\d\s*:\s*(?:ref|\d+(?:\.\d+)?)/gi, '')
+    .replace(/ref_sub\s*:/gi, '')
+    .replace(/\bref\b/gi, '')
+    .replace(/[\d\s(),.;:{}-]/g, '');
+  return stripped === '';
+}
+
+function layoutLineKind(text: string): 'entry' | 'structural' {
+  const t = text.trim();
+  // A disciplinary "N Expelled:" line (merged with its roll entry or
+  // not) is ALWAYS structural: it must be emitted verbatim, in y
+  // order, as one line. If it were an entry line, its marker items
+  // (x=36 "4", x=54 "Expelled: ...") would be split into band cells
+  // by their own x positions — the merged text carrying the roll would
+  // be discarded and the roll lost (measured: 958677 on the 2016 file).
+  // It also must not pollute the column-edge detection.
+  if (LAYOUT_EXPELLED_MARKER_RE.test(t)) return 'structural';
+  if (LAYOUT_ENTRY_START_RE.test(t)) return 'entry';
+  if (LAYOUT_BARE_ROLL_RE.test(t)) return 'entry';
+  // A bare-roll LIST row: several 6-digit rolls side by side in
+  // different columns (the dropped-out bare list after an "N
+  // Expelled:" marker — e.g. 202030 at x=36 and 302037 at x=271 on
+  // one visual row). It must ride in the entry band so the per-column
+  // split turns each roll into its own line; as a structural line it
+  // would be emitted verbatim and the parser skips a line holding
+  // two rolls (measured: 202030/302037 and 261854/351454 on the
+  // Nov 2026 2nd-sem file, all 4 lost).
+  if (/^(?:\d{6}\s+)+\d{6}$/.test(t)) return 'entry';
+  if (layoutIsContinuationFragment(t)) return 'entry';
+  // A lone closing brace (or run of closers/commas) is the tail of a
+  // wrapped entry whose subject list exactly filled its column: the
+  // "}" sits on its own visual row, 11.4pt below the continuation.
+  // It MUST ride in the entry band — in its column, right after its
+  // entry. As a structural line it would flush the band and land after
+  // every other column's entries, and the parser would truncate the
+  // entry it closes (measured: 252 such lines on the Jan-Mar 2026
+  // 1st-sem file, ~276 truncated entries). A stray closer with no
+  // entry pending is ignored by the parser, so this is safe.
+  if (/^[\s}\)\],;]*[}\)][\s}\)\],;]*$/.test(t)) return 'entry';
+  return 'structural';
+}
+
+/**
+ * Merge each disciplinary "N Expelled:" marker line with its roll entry
+ * (and that entry's continuation lines while its brackets are open).
+ * The marker and the roll are on different baselines in the PDF, so
+ * without this the parser sees a detached Expelled_sub body and calls
+ * the student referred instead of dropped out. Lines consumed by a
+ * merge are dropped from the returned list. A marker whose roll is a
+ * bare number with no body ("5 Expelled: (...) 206501") is left alone
+ * — the parser's orphan-roll rule records it as dropped out.
+ */
+/**
+ * Split a y-line at its SECOND entry start (a roll opening a bracket).
+ * The roll row below an "N Expelled:" marker can hold the expelled
+ * roll in column 1 AND the next entry in column 2 — one y-line, two
+ * entries. Joining the whole line to the marker swallows the second
+ * entry (measured: 734642 on the Nov 2026 7th-sem file). Entry starts
+ * sit at item starts (one TextItem per column cell), so the split
+ * partitions items: head = up to the second entry-start item, tail =
+ * from it onward. Returns null when the line holds fewer than two
+ * entry starts.
+ */
+function layoutSplitAtSecondEntryStart(line: PdfLayoutLine): [PdfLayoutLine, PdfLayoutLine] | null {
+  const startIdx: number[] = [];
+  for (let k = 0; k < line.items.length; k += 1) {
+    if (/^\d{6}\s*[\({]/.test(line.items[k].text.trim())) startIdx.push(k);
+  }
+  if (startIdx.length < 2) return null;
+  const cut = startIdx[1];
+  const headItems = line.items.slice(0, cut);
+  const tailItems = line.items.slice(cut);
+  return [
+    { y: line.y, items: headItems, text: layoutJoinItems(headItems) },
+    { y: line.y, items: tailItems, text: layoutJoinItems(tailItems) }
+  ];
+}
+
+function layoutMergeExpelledLines(lines: PdfLayoutLine[]): PdfLayoutLine[] {
+  const consumed = new Set<number>();
+  const out: PdfLayoutLine[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (consumed.has(i)) continue;
+    const line = lines[i];
+    const marker = line.text.trim().match(LAYOUT_EXPELLED_MARKER_RE);
+    if (!marker) {
+      out.push(line);
+      continue;
+    }
+    const rest = (marker[2] || '').trim();
+    let merged = line.text.trim();
+    let j = i + 1;
+    const nextIsRollEntry = (idx: number): boolean =>
+      idx < lines.length &&
+      !consumed.has(idx) &&
+      layoutLineKind(lines[idx].text) === 'entry' &&
+      /^\d{6}\s*[\({]/.test(lines[idx].text.trim());
+    // The expelled roll may itself share its y-line with the next
+    // entry (roll row, several columns): join only up to the second
+    // entry start; the rest becomes its own line, banded normally.
+    let tail: PdfLayoutLine | null = null;
+    if (rest === '' || rest === '-') {
+      // Roll is on a following row: join it, dropping the dangling
+      // " -" separator (the parser's expelled regex expects the roll
+      // directly after the rule paren).
+      if (nextIsRollEntry(j)) {
+        const split = layoutSplitAtSecondEntryStart(lines[j]);
+        const headText = split ? split[0].text : lines[j].text.trim();
+        merged = `${merged.replace(/\s+-\s*$/, '')} ${headText}`;
+        consumed.add(j);
+        tail = split ? split[1] : null;
+        j += 1;
+      }
+    } else if (/^\d{6}$/.test(rest)) {
+      // Bare roll, no body — leave alone (parser orphan-roll rule).
+    }
+    // The marker line itself may also carry a second entry start
+    // (marker + two rolls on one y-line): same split.
+    if (!tail) {
+      const selfSplit = layoutSplitAtSecondEntryStart({ y: line.y, items: line.items, text: merged });
+      if (selfSplit) {
+        merged = selfSplit[0].text;
+        tail = selfSplit[1];
+      }
+    }
+    // NO balance-joining of continuation lines here: a continuation
+    // row holds one fragment per column, and appending the whole row
+    // would merge the neighbours' subjects into the expelled entry
+    // (and swallow the next entry's continuation). The merged line
+    // stays unbalanced when the body wraps; the parser's
+    // pending-expelled join appends the next line, which — by the
+    // column-major banding below — is the expelled entry's own
+    // continuation (first cell of the following band, same column).
+    out.push({ y: line.y, items: line.items, text: merged });
+    if (tail) out.push(tail);
+  }
+  return out;
+}
+
+/** A cell that continues an already-open entry (a continuation
+ * fragment or lone closer) rather than opening a new one. A bare
+ * roll is NOT a continuation — it opens a new entry whose bracket
+ * follows on the next line. */
+function layoutIsContinuationCell(cell: PdfLayoutCell): boolean {
+  const t = cell.text.trim();
+  return !/^\d{6}\s*[\({]/.test(t) && !LAYOUT_BARE_ROLL_RE.test(t);
+}
+
+/** Bracket balance of one cell's text: `{`/`(` open, `}`/`)` close.
+ * Subject tokens like `25911(T)` are balanced, so an entry start
+ * `323023 { 21011(P), ...` scores +1, a plain continuation 0, and a
+ * closer `26711(T,P) }` scores -1. */
+function layoutCellBalance(text: string): number {
+  let b = 0;
+  for (const ch of text) {
+    if (ch === '{' || ch === '(') b += 1;
+    else if (ch === '}' || ch === ')') b -= 1;
+  }
+  return b;
+}
+
+/**
+ * Leftmost column (if any) whose BOTTOM entry in this band is still
+ * unbalanced — i.e. the entry wraps past the band (to the next page
+ * when this is the page's last band). -1 when every column's last
+ * entry is complete.
+ *
+ * Per column, top-to-bottom: a new entry start truncates any
+ * still-open entry above it; a continuation adds its balance (a
+ * negative step clamps at 0 — it closed an entry opened outside this
+ * band, e.g. from an "N Expelled:" marker). A column whose first
+ * cell is a continuation starts with an entry already open (from
+ * the marker above, or pending from the previous page). A bare roll
+ * as the last cell is pending too — its bracket is on the next page.
+ */
+function layoutPendingColumn(cells: PdfLayoutCell[]): number {
+  const byColumn = new Map<number, PdfLayoutCell[]>();
+  for (const c of cells) {
+    const arr = byColumn.get(c.column);
+    if (arr) arr.push(c);
+    else byColumn.set(c.column, [c]);
+  }
+  const pendingCols: number[] = [];
+  for (const [col, colCells] of byColumn) {
+    const sorted = [...colCells].sort((a, b) => b.y - a.y);
+    let balance = 0;
+    let expectBracket = false;
+    for (let i = 0; i < sorted.length; i += 1) {
+      const t = sorted[i].text.trim();
+      const isStart = /^\d{6}\s*[\({]/.test(t) || LAYOUT_BARE_ROLL_RE.test(t);
+      if (i === 0 && !isStart) balance = 1; // entry opened outside this band
+      if (isStart) {
+        balance = layoutCellBalance(t);
+        expectBracket = LAYOUT_BARE_ROLL_RE.test(t);
+      } else {
+        balance += layoutCellBalance(t);
+        if (balance < 0) balance = 0;
+        expectBracket = false;
+      }
+    }
+    if (balance > 0 || expectBracket) pendingCols.push(col);
+  }
+  return pendingCols.length === 0 ? -1 : Math.min(...pendingCols);
+}
+
+/**
+ * Emit one entry band's cells column by column: within each column
+ * top-to-bottom (so a wrapped entry's continuation immediately follows
+ * its start), columns left-to-right.
+ *
+ * `lastColumn` (the page's last band only): the column whose bottom
+ * entry wraps past the page goes LAST, so that entry stays the
+ * parser's single pending entry across the page break and is
+ * completed by the next page's first line — which, in the gazette's
+ * sequential flow, is always that entry's continuation (it takes the
+ * first slot on the next page, whatever column the entry started in:
+ * e.g. 323023 starts in col 1 on p.180, its closer `26711(T,P) }`
+ * is col 0's top cell on p.181). Only the leftmost wrapping column
+ * can be rescued — the parser holds one pending entry — the others
+ * were already doomed. When the designated column is the leftmost,
+ * its leading continuation run still comes FIRST: it completes an
+ * entry pending from the previous page or from an "N Expelled:"
+ * marker just above, and must be the next line the parser sees.
+ * Reordering never crosses a band boundary, so section/institute
+ * attribution is unchanged.
+ */
+function layoutFlushBand(cells: PdfLayoutCell[], lastColumn = -1): string[] {
+  if (cells.length === 0) return [];
+  const sorted = [...cells].sort((a, b) => a.column - b.column || b.y - a.y);
+  if (lastColumn < 0) return sorted.map((c) => c.text);
+  const minCol = sorted[0].column;
+  const leftCol = sorted.filter((c) => c.column === minCol);
+  let run = 0;
+  while (run < leftCol.length && layoutIsContinuationCell(leftCol[run])) run += 1;
+  const leading = leftCol.slice(0, run);
+  const restLeft = leftCol.slice(run);
+  const others = sorted.filter((c) => c.column !== minCol);
+  if (lastColumn === minCol) {
+    return [...leading, ...others, ...restLeft].map((c) => c.text);
+  }
+  const lastCells = others.filter((c) => c.column === lastColumn);
+  const middle = others.filter((c) => c.column !== lastColumn);
+  return [...leading, ...middle, ...restLeft, ...lastCells].map((c) => c.text);
+}
+
+function layoutPageText(items: PdfLayoutItem[]): string {
+  if (items.length === 0) return '';
+  const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines: PdfLayoutLine[] = [];
+  for (const it of sorted) {
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(it.y - last.y) <= LAYOUT_LINE_Y_TOLERANCE) {
+      last.items.push(it);
+    } else {
+      lines.push({ y: it.y, items: [it], text: '' });
+    }
+  }
+  for (const line of lines) {
+    line.items.sort((a, b) => a.x - b.x);
+    line.text = layoutJoinItems(line.items);
+  }
+  const mergedLines = layoutMergeExpelledLines(lines);
+  // Column left edges, from the entry lines' item starts only
+  // (structural items sit at other x positions — intros at x=54,
+  // centred headers — and must not create columns).
+  const entryXs = [...new Set(
+    mergedLines
+      .filter((l) => layoutLineKind(l.text) === 'entry')
+      .flatMap((l) => l.items.map((it) => it.x))
+  )].sort((a, b) => a - b);
+  const columnEdges: number[] = [];
+  for (const x of entryXs) {
+    const last = columnEdges[columnEdges.length - 1];
+    if (last === undefined || x - last > LAYOUT_COLUMN_X_TOLERANCE) columnEdges.push(x);
+  }
+  const columnOf = (x: number): number => {
+    let best = 0;
+    let bestDist = Infinity;
+    for (let c = 0; c < columnEdges.length; c += 1) {
+      const d = Math.abs(x - columnEdges[c]);
+      if (d < bestDist) {
+        bestDist = d;
+        best = c;
+      }
+    }
+    return best;
+  };
+  const out: string[] = [];
+  const segments: Array<
+    | { kind: 'line'; text: string }
+    | { kind: 'band'; cells: PdfLayoutCell[] }
+  > = [];
+  let band: PdfLayoutCell[] = [];
+  const flushBand = () => {
+    if (band.length > 0) segments.push({ kind: 'band', cells: band });
+    band = [];
+  };
+  for (const line of mergedLines) {
+    if (layoutLineKind(line.text) === 'entry') {
+      // One cell per (line, column): items within a cell are joined,
+      // so a cell split across two TextItems stays one output line.
+      const byColumn = new Map<number, PdfLayoutItem[]>();
+      for (const it of line.items) {
+        const c = columnOf(it.x);
+        const arr = byColumn.get(c);
+        if (arr) arr.push(it);
+        else byColumn.set(c, [it]);
+      }
+      for (const [c, cellItems] of byColumn) {
+        band.push({ column: c, y: line.y, text: layoutJoinItems(cellItems) });
+      }
+    } else {
+      flushBand();
+      const t = line.text.trim();
+      if (t) segments.push({ kind: 'line', text: t });
+    }
+  }
+  flushBand();
+  // Only the page's last band can hold an entry pending across the
+  // page break: move its wrapping column to the end (see
+  // layoutFlushBand). Every earlier band renders in plain
+  // column-major order.
+  let lastBandIdx = -1;
+  for (let i = segments.length - 1; i >= 0; i -= 1) {
+    if (segments[i].kind === 'band') {
+      lastBandIdx = i;
+      break;
+    }
+  }
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    if (seg.kind === 'line') out.push(seg.text);
+    else {
+      out.push(
+        ...layoutFlushBand(
+          seg.cells,
+          i === lastBandIdx ? layoutPendingColumn(seg.cells) : -1
+        )
+      );
+    }
+  }
+  return out.join('\n').trim();
+}
+
+export async function extractPdfLayoutText(
+  pdfBuffer: Buffer,
+  options?: { startPage?: number; endPage?: number }
+): Promise<ExtractedPdfLayoutResult> {
+  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(pdfBuffer) });
+  const doc = await loadingTask.promise;
+  try {
+    const pageCount = doc.numPages;
+    const startPage = Math.max(1, options?.startPage || 1);
+    const endPage = Math.min(pageCount, options?.endPage || pageCount);
+    const pages: ExtractedPdfPage[] = [];
+    const processedPages: number[] = [];
+    const textParts: string[] = [];
+    for (let p = startPage; p <= endPage; p += 1) {
+      const page = await doc.getPage(p);
+      const content = await page.getTextContent();
+      const items: PdfLayoutItem[] = [];
+      for (const raw of content.items) {
+        if (!raw || typeof raw !== 'object' || !('str' in raw)) continue;
+        const item = raw as { str: unknown; transform?: unknown; width?: unknown };
+        if (typeof item.str !== 'string' || !item.str.trim()) continue;
+        const transform = item.transform as number[] | undefined;
+        if (!transform || transform.length < 6) continue;
+        items.push({
+          x: transform[4],
+          y: transform[5],
+          width: typeof item.width === 'number' ? item.width : 0,
+          text: item.str
+        });
+      }
+      const pageText = layoutPageText(items);
+      pages.push({
+        pageNumber: p,
+        text: pageText,
+        hasTable: pageText.includes('|')
+      });
+      processedPages.push(p);
+      if (pageText) textParts.push(pageCount > 1 ? `[Page ${p}]\n${pageText}` : pageText);
+      if (typeof (page as { cleanup?: unknown }).cleanup === 'function') {
+        (page as { cleanup: () => void }).cleanup();
+      }
+    }
+    const combinedText = textParts.join('\n\n').trim();
+    return {
+      pageCount,
+      processedPages,
+      pages,
+      combinedText,
+      isScannedPdf: combinedText.length < 10,
+      embeddedOcrTextHint: ''
+    };
+  } finally {
+    try {
+      await loadingTask.destroy();
+    } catch {
+      // Already destroyed / never fully loaded — nothing to clean up.
+    }
+  }
 }
 
 /**

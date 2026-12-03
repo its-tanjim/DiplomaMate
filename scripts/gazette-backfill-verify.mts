@@ -1,4 +1,4 @@
-// Gazette backfill verifier — v1.0.63.
+// Gazette backfill verifier — v2 (v1.0.64).
 //
 // For every diploma_in_engineering file in GAZETTE_MANIFEST with a Drive
 // file ID, proves (or disproves) that the SERVER's parse of the file is
@@ -10,13 +10,24 @@
 //     section ground truth (0 mismatches, 0 missing, 0 unattributed) is
 //     the ground truth. (Layout text interleaves multi-column entries
 //     and loses some; no-layout keeps entry order. Either may win.)
-//  3. Parses the production TS-extractor text with section context OFF
-//     — exactly what the server does — and compares entry-by-entry
+//  3. Parses the layout-ordered pdf.js text (extractPdfLayoutText) with
+//     section context ON — exactly what the server does now
+//     (gazetteIndexer: extractPdfLayoutText + parseGazetteText(...,
+//     { useSectionContext: true })) — and compares entry-by-entry
 //     with the ground truth: identical => server-safe, else the file
-//     is DEFERRED (it needs layout-ordered text on the server, which
-//     v1.0.63 does not have).
+//     is DEFERRED (fail-closed).
+//     EXCEPTION — proven-real extras: the layout extractor can recover
+//     entries pdftotext truncates across page breaks, so the ground
+//     truth parse lacks them. An extra roll counts as PROVEN REAL (not
+//     a failure) only when the INDEPENDENT pdftotext -layout text
+//     contains the roll token with all of the entry's result tokens
+//     nearby AND its own section attribution does not contradict the
+//     entry's status (see proveExtraRoll). An unproven extra still
+//     defers the file.
 //  4. Checks the file's semester from the "passed in all subjects in
 //     the Nth Semester" intro against the manifest semester.
+//  5. Records per-file extraction time (extractSecs) so chunk runtime
+//     on Render can be estimated.
 //
 // Usage:
 //   npx tsx scripts/gazette-backfill-verify.mts [--only <substring>] [--force] [--limit N]
@@ -29,7 +40,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GAZETTE_MANIFEST, type GazetteManifestFile } from '../server/gazetteIndexer';
 import { parseGazetteText, type GazetteEntry, type GazetteParseMeta } from '../server/gazetteParser';
-import { extractPdfContentInBatches } from '../src/services/serverDocumentIntelligence';
+import { extractPdfLayoutText } from '../src/services/serverDocumentIntelligence';
 
 const WORK_DIR = path.join(process.env.HOME || '', 'workspace', 'scratch-gazette-test', 'backfill-verify');
 const REPORT_FILE = path.join(WORK_DIR, 'report.json');
@@ -61,6 +72,12 @@ interface FileReport {
   serverSafe: boolean | null;
   serverDiff: { missing: number; extra: number; differing: number; instituteDiff: number; examples: string[] } | null;
   serverEntries: number | null;
+  /** Seconds spent in extractPdfLayoutText (the per-file cost the backfill pays on Render). */
+  extractSecs: number | null;
+  /** Seconds spent in parseGazetteText on the layout text. */
+  parseSecs: number | null;
+  /** Extra rolls proven real against pdftotext -layout text (see proveExtraRoll) — not failures. */
+  provenExtras: string[];
   reason: string;
 }
 
@@ -223,6 +240,59 @@ function detectSemester(text: string): number | null {
   return null;
 }
 
+/**
+ * Prove that an "extra" roll (in the server parse, absent from the
+ * pdftotext ground-truth parse) is a REAL gazette entry that pdftotext
+ * truncated across a page break — using the INDEPENDENT pdftotext
+ * -layout text, never the server's own text.
+ *
+ * Returns null when proven, else the reason it could not be proven
+ * (the file then stays deferred — fail-closed).
+ *
+ * Proof bar:
+ *  (a) the roll token appears in the -layout text;
+ *  (b) every checkable result token of the entry appears near the roll
+ *      in that text (referred subject codes; GPA values for a passed
+ *      entry; window ±5,000 chars, whitespace-insensitive, so a split
+ *      across a page break still matches);
+ *  (c) the -layout text's own section attribution for the roll does
+ *      not contradict the entry's status.
+ * A bare droppedOut entry has no result tokens, so (b) is vacuous and
+ * (c) must positively match (attributed section droppedOut/expelled).
+ */
+function proveExtraRoll(
+  roll: string,
+  entry: GazetteEntry,
+  layoutText: string,
+  layoutAttr: Map<string, { section: Section; startLine: string }>
+): string | null {
+  const idx = layoutText.indexOf(roll);
+  if (idx === -1) return 'roll token absent from pdftotext -layout text';
+  const tokens: string[] = [...entry.referred];
+  if (entry.status === 'passed') {
+    for (const [, g] of Object.entries(entry.gpas)) tokens.push(String(g));
+  }
+  const squash = (s: string): string => s.replace(/\s+/g, '');
+  const window = squash(layoutText.slice(Math.max(0, idx - 500), idx + 5000));
+  const missingTokens = tokens.filter((t) => !window.includes(squash(t)));
+  if (missingTokens.length > 0) {
+    return `result tokens missing from -layout text near roll: ${missingTokens.slice(0, 3).join(', ')}`;
+  }
+  const attr = layoutAttr.get(roll);
+  const want =
+    !attr ? null
+    : attr.section === 'expelled' ? 'droppedOut'
+    : attr.section === 'continuous' || attr.section === 'withheld' || attr.section === 'unknown' ? null
+    : attr.section;
+  if (want && want !== entry.status) {
+    return `-layout attribution says ${attr!.section}, entry is ${entry.status}`;
+  }
+  if (tokens.length === 0 && !want) {
+    return 'bare entry with no section attribution in -layout text';
+  }
+  return null;
+}
+
 async function downloadFromDrive(fileId: string, fileName: string, dest: string): Promise<number> {
   if (existsSync(dest)) {
     const buf = readFileSync(dest);
@@ -286,6 +356,9 @@ async function verifyFile(file: GazetteManifestFile): Promise<FileReport> {
     serverSafe: null,
     serverDiff: null,
     serverEntries: null,
+    extractSecs: null,
+    parseSecs: null,
+    provenExtras: [],
     reason: ''
   };
   // Work files are keyed by Drive file ID: several exams reuse the
@@ -390,20 +463,25 @@ async function verifyFile(file: GazetteManifestFile): Promise<FileReport> {
   base.groundTruthText = groundTruthText;
   base.groundTruth = groundTruthStats;
   if (base.detectedSemester !== null) base.semesterMatch = base.detectedSemester === file.semester;
-  // Server parse: production TS extractor text, section context OFF.
+  // Server parse (v2): layout-ordered pdf.js extraction + section
+  // context ON — exactly what the server does now (gazetteIndexer).
   const pdfBuf = readFileSync(pdfPath);
-  let tsText = '';
+  let layoutExtracted = '';
+  const tExtract0 = Date.now();
   try {
-    tsText = extractPdfContentInBatches(pdfBuf).combinedText || '';
+    layoutExtracted = (await extractPdfLayoutText(pdfBuf)).combinedText || '';
   } catch (err: any) {
-    base.reason = `TS extractor failed: ${err?.message || String(err)}`;
+    base.reason = `layout extractor failed: ${err?.message || String(err)}`;
     return base;
   }
-  if (tsText.trim().length < 100) {
-    base.reason = 'TS extractor returned almost no text';
+  base.extractSecs = +((Date.now() - tExtract0) / 1000).toFixed(1);
+  if (layoutExtracted.trim().length < 100) {
+    base.reason = 'layout extractor returned almost no text';
     return base;
   }
-  const serverParsed = parseGazetteText(tsText, meta);
+  const tParse0 = Date.now();
+  const serverParsed = parseGazetteText(layoutExtracted, meta, { useSectionContext: true });
+  base.parseSecs = +((Date.now() - tParse0) / 1000).toFixed(2);
   base.serverEntries = serverParsed.entryCount;
   const truthMap = new Map(groundTruth.entries.map((e) => [e.roll, entryKey(e)]));
   const serverMap = new Map(serverParsed.entries.map((e) => [e.roll, entryKey(e)]));
@@ -427,22 +505,66 @@ async function verifyFile(file: GazetteManifestFile): Promise<FileReport> {
       if (examples.length < 5) examples.push(`institute differs: ${roll} (server ${serverInst.get(roll)} vs truth ${truthInst.get(roll)})`);
     }
   }
+  const extraRolls: string[] = [];
   for (const roll of serverMap.keys()) {
     if (!truthMap.has(roll)) {
       extra += 1;
+      extraRolls.push(roll);
       if (examples.length < 5) examples.push(`extra in server parse: ${roll}`);
     }
   }
+  // Proven-real extras (see header): each extra roll is checked
+  // against the independent pdftotext -layout text. Only a proven
+  // extra stops counting as a failure; anything unproven keeps the
+  // file deferred.
+  let unprovenExtra = 0;
+  const unprovenReasons: string[] = [];
+  if (extraRolls.length > 0) {
+    const layoutText = layoutOk ? readFileSync(layoutPath, 'utf-8') : '';
+    const layoutAttr = layoutOk ? attributeSections(layoutText) : new Map();
+    const serverByRoll = new Map(serverParsed.entries.map((e) => [e.roll, e]));
+    for (const roll of extraRolls) {
+      const entry = serverByRoll.get(roll);
+      const fail = !entry
+        ? 'no server entry (internal error)'
+        : !layoutOk
+          ? 'no pdftotext -layout text to prove against'
+          : proveExtraRoll(roll, entry, layoutText, layoutAttr);
+      if (fail === null) {
+        base.provenExtras.push(roll);
+      } else {
+        unprovenExtra += 1;
+        unprovenReasons.push(`${roll}: ${fail}`);
+      }
+    }
+    // Proven extras are real entries, not errors — drop them from the
+    // examples so the reason line is not misleading.
+    if (base.provenExtras.length > 0) {
+      const provenSet = new Set(base.provenExtras);
+      for (let i = examples.length - 1; i >= 0; i -= 1) {
+        const m = examples[i].match(/extra in server parse: (\d{6})/);
+        if (m && provenSet.has(m[1])) examples.splice(i, 1);
+      }
+    }
+  }
   base.serverDiff = { missing, extra, differing, instituteDiff, examples };
-  base.serverSafe = missing === 0 && extra === 0 && differing === 0;
+  base.serverSafe = missing === 0 && unprovenExtra === 0 && differing === 0;
   const noteSuffix = groundTruthNote ? ` — ${groundTruthNote}` : '';
+  const provenSuffix =
+    base.provenExtras.length > 0
+      ? ` — ${base.provenExtras.length} extra roll(s) proven real vs pdftotext -layout text: ${base.provenExtras.join(', ')}`
+      : '';
+  const unprovenSuffix = unprovenExtra > 0 ? ` — unproven extras: ${unprovenReasons.slice(0, 3).join('; ')}` : '';
   if (!base.serverSafe) {
-    base.reason = `server parse differs from ground truth (missing ${missing}, extra ${extra}, differing ${differing}, institute-only ${instituteDiff})${noteSuffix}`;
+    base.reason = `server parse differs from ground truth (missing ${missing}, extra ${extra} (${base.provenExtras.length} proven real, ${unprovenExtra} unproven), differing ${differing}, institute-only ${instituteDiff})${unprovenSuffix}${noteSuffix}`;
   } else if (base.semesterMatch === false) {
     base.serverSafe = false;
     base.reason = `semester mismatch: manifest says ${file.semester}, PDF intro says ${base.detectedSemester}${noteSuffix}`;
   } else {
-    base.reason = instituteDiff > 0 ? `server-safe (result identical; institute differs for ${instituteDiff} rolls — TS-extractor header interleave)${noteSuffix}` : `server-safe${noteSuffix}`;
+    base.reason =
+      instituteDiff > 0
+        ? `server-safe (result identical; institute differs for ${instituteDiff} rolls — extractor header interleave)${provenSuffix}${noteSuffix}`
+        : `server-safe${provenSuffix}${noteSuffix}`;
   }
   return base;
 }
@@ -472,7 +594,9 @@ async function main(): Promise<void> {
         (row.groundTruth
           ? `${row.groundTruth.entries} entries, bare=${row.groundTruth.bareList}, byStatus=${JSON.stringify(row.groundTruth.byStatus)}, ` +
             `serverSafe=${row.serverSafe}, serverEntries=${row.serverEntries}, ` +
-            `diff=${JSON.stringify(row.serverDiff)}, semMatch=${row.semesterMatch}`
+            `diff=${JSON.stringify(row.serverDiff)}, semMatch=${row.semesterMatch}, ` +
+            `extract=${row.extractSecs ?? '?'}s parse=${row.parseSecs ?? '?'}s` +
+            (row.provenExtras.length > 0 ? ` provenExtras=[${row.provenExtras.join(',')}]` : '')
           : `FAILED — ${row.reason}`) +
         ` [${secs}s]`
     );
