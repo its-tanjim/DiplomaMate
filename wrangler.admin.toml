@@ -1,0 +1,31 @@
+# Wrangler config for the ADMIN web app only (Worker `diplomamate-admin`).
+#
+# The admin panel (https://admin.diplomamate.online) is a Workers Static
+# Assets worker: this file deploys the local `dist-admin/` build produced
+# by `npm run build:admin`. It is separate from the main app worker
+# (`diplomamate`) and the website worker (`diplomamate-website`, deployed
+# with website/deploy-worker.py) — do not merge the configs.
+#
+# Deploy (from a machine where wrangler is authenticated — the account
+# its.tanjim.06@gmail.com, which owns all 100+ prior uploads of this
+# worker):
+#   npm run build:admin
+#   npx wrangler deploy --config wrangler.admin.toml
+#
+# The admin.diplomamate.online route is managed in the Cloudflare
+# dashboard and is preserved across deploys (this config declares no
+# routes). After deploy, verify the live panel serves the new bundle:
+# the deployed index.html must reference the freshly built
+# assets/index-admin-*.js hash.
+#
+# No version bump is needed for a web-only admin change: the
+# ADMIN_VERSION_CODE in src/config/adminAppVersion.ts (31) and
+# releases/admin-latest.json belong to the admin APK update checker.
+# Bumping them without building a new admin APK would offer a
+# download that does not exist.
+
+name = "diplomamate-admin"
+compatibility_date = "2026-11-23"
+
+[assets]
+directory = "./dist-admin"

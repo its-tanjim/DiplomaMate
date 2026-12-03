@@ -59,6 +59,7 @@ import { AdminFlagsSection } from '../admin/AdminFlagsSection';
 import { AdminVersionSection } from '../admin/AdminVersionSection';
 import { AdminChangePasswordSection } from '../admin/AdminChangePasswordSection';
 import { AdminReportsSection } from '../admin/AdminReportsSection';
+import { AdminGazetteBackfillSection } from '../admin/AdminGazetteBackfillSection';
 import { AdminRolesSection } from '../admin/AdminRolesSection';
 import { AdminSessionsSection } from '../admin/AdminSessionsSection';
 import { AdminTicketsSection } from '../admin/AdminTicketsSection';
@@ -95,7 +96,7 @@ export const AdminPortalScreen: React.FC = () => {
   });
   // Sub-sections inside the grouped Content / Operations / Settings tabs.
   const [contentSub, setContentSub] = useState<'notices' | 'notifications' | 'routines'>('notices');
-  const [opsSub, setOpsSub] = useState<'reports' | 'roles' | 'sessions' | 'tickets' | 'analytics'>('reports');
+  const [opsSub, setOpsSub] = useState<'reports' | 'backfill' | 'roles' | 'sessions' | 'tickets' | 'analytics'>('reports');
   const [settingsSub, setSettingsSub] = useState<'flags' | 'version' | 'password'>('flags');
 
   // Pill sub-nav shared by the grouped tabs (Content / Operations / Settings).
@@ -870,6 +871,7 @@ export const AdminPortalScreen: React.FC = () => {
             {renderSubNav(
               [
                 { id: 'reports', label: 'Reports & Export' },
+                { id: 'backfill', label: 'Gazette Backfill' },
                 { id: 'roles', label: 'Admin Team' },
                 { id: 'sessions', label: 'Sessions' },
                 { id: 'tickets', label: 'Support Tickets' },
@@ -880,6 +882,7 @@ export const AdminPortalScreen: React.FC = () => {
             )}
             <div className="mt-3">
               {opsSub === 'reports' && <AdminReportsSection />}
+              {opsSub === 'backfill' && <AdminGazetteBackfillSection />}
               {opsSub === 'roles' && <AdminRolesSection />}
               {opsSub === 'sessions' && <AdminSessionsSection />}
               {opsSub === 'tickets' && <AdminTicketsSection />}
