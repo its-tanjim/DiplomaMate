@@ -837,6 +837,14 @@ export function startGazetteIndexBuild(): Promise<void> {
  * upsert only the touched rows. Untouched rolls are never read or
  * rewritten, so the live index keeps serving throughout.
  *
+ * v1.0.65 — PER-FILE streaming: chunk 0 (11 files, 124,809 entries)
+ * OOM'd at 20:26:34 on 2026-12-03 because the old code parsed ALL
+ * files first, then merged + upserted everything at the end — the
+ * whole chunk sat in memory on a 512 MB box (~256 MB Node heap) and
+ * died before ANY row was written. Each file is now parsed, merged
+ * and upserted on its own, then released, so peak memory is bounded
+ * by the single largest file (~39k entries), not the chunk.
+ *
  * Merge direction is safe for old exams: an older file's
  * publishedDate is earlier than the Nov 2026 slot for the same
  * semester, so it only FILLS semesters the roll does not have yet
@@ -940,8 +948,27 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
     resolved.push(file);
   }
 
-  const perFile: Array<{ file: (typeof GAZETTE_MANIFEST)[number]; entries: GazetteEntry[]; meta: GazetteParseMeta }> = [];
+  // v1.0.65 — PER-FILE streaming (chunk-0 OOM fix): each file is
+  // parsed, merged and upserted on its own, then released before the
+  // next file starts. The old code parsed ALL files into a `perFile`
+  // array, then fetched + merged + upserted everything at the end —
+  // chunk 0 (124,809 entries) OOM'd the 512 MB free-tier box
+  // (~256 MB Node heap there) during that final merge, before ANY
+  // row was written. Peak memory is now bounded by the single
+  // largest file (2nd-sem, ~39k entries), not the whole chunk.
+  // Merge semantics are unchanged: each file re-reads current
+  // Postgres state (which already includes earlier files of this
+  // chunk), so a roll touched by two files in one chunk still
+  // merges correctly. A file that fails mid-chunk (parse, fetch or
+  // upsert) is recorded in `failures` and the chunk continues —
+  // files already written stay written.
   const fileResults: GazetteBackfillChunkFileResult[] = [];
+  const allTouched = new Set<string>();
+  let totalAdded = 0;
+  let totalUpdated = 0;
+  let totalWritten = 0;
+  let filesWritten = 0;
+  let pgOk = false;
   for (const file of resolved) {
     const meta: GazetteParseMeta = {
       semester: file.semester,
@@ -977,18 +1004,42 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
       if (parsed.entries.length === 0) {
         throw new Error('parsed 0 entries from the extracted text');
       }
-      perFile.push({ file, entries: parsed.entries, meta });
+      // Merge + upsert THIS file now, then release it.
+      const touched = new Set<string>();
+      for (const e of parsed.entries) touched.add(e.roll);
+      const next = await fetchExistingRollRecords([...touched]);
+      const merged = mergeGazetteEntries(next, parsed.entries, meta);
+      let written = 0;
+      if (next.size > 0) {
+        if (isSupabaseConfigured()) {
+          const pg = await persistToPostgres([...next.values()]);
+          written = pg.written;
+          if (!pg.skippedMissingTable) pgOk = true;
+        } else {
+          // No Postgres: update the in-memory map and rewrite the JSON.
+          for (const r of next.values()) rolls.set(r.roll, r);
+          await persistToJson([...rolls.values()], state.filesIndexed + filesWritten + 1);
+          written = next.size;
+        }
+      }
+      for (const roll of touched) allTouched.add(roll);
+      totalAdded += merged.added;
+      totalUpdated += merged.updated;
+      totalWritten += written;
+      filesWritten += 1;
       fileResults.push({
         fileName: file.fileName,
         semester: file.semester,
         regulation: file.regulation,
         publishedDate: file.publishedDate,
         entries: parsed.entries.length,
-        added: 0,
-        updated: 0
+        added: merged.added,
+        updated: merged.updated
       });
-      log('chunk-file', `${file.fileName}: ${parsed.entries.length} entries, ${parsed.instituteCount} institutes` +
+      log('chunk-file', `${file.fileName}: ${parsed.entries.length} entries, ${parsed.instituteCount} institutes — ${merged.added} added, ${merged.updated} updated, ${written} upserted` +
         (parsed.warnings.length > 0 ? ` — ${parsed.warnings.length} warnings, first: ${parsed.warnings[0]}` : ''));
+      // `parsed`, `next` and `pdf` go out of scope here; nothing from
+      // this file is retained, so the next file starts with a clean heap.
     } catch (err: any) {
       const msg = err?.message || String(err);
       failures.push(`${file.fileName}: ${msg}`);
@@ -996,43 +1047,13 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
     }
   }
 
-  // Touch only the rolls these files mention.
-  const touched = new Set<string>();
-  for (const { entries } of perFile) for (const e of entries) touched.add(e.roll);
-  const next = await fetchExistingRollRecords([...touched]);
-  let added = 0;
-  let updated = 0;
-  for (const { entries, meta } of perFile) {
-    const merged = mergeGazetteEntries(next, entries, meta);
-    added += merged.added;
-    updated += merged.updated;
-    const fr = fileResults.find((r) => r.fileName === meta.fileName);
-    if (fr) {
-      fr.added = merged.added;
-      fr.updated = merged.updated;
-    }
+  if (pgOk) {
+    pgCountCache = null;
+    state.postgresRollCount = await getGazettePostgresCountCached().then((n) => n ?? state.postgresRollCount);
   }
-
-  const records = [...next.values()];
-  let written = 0;
-  if (records.length > 0) {
-    if (isSupabaseConfigured()) {
-      const pg = await persistToPostgres(records);
-      written = pg.written;
-      if (!pg.skippedMissingTable) {
-        pgCountCache = null;
-        state.postgresRollCount = await getGazettePostgresCountCached().then((n) => n ?? state.postgresRollCount);
-      }
-    } else {
-      // No Postgres: update the in-memory map and rewrite the JSON.
-      for (const r of records) rolls.set(r.roll, r);
-      await persistToJson([...rolls.values()], state.filesIndexed + fileResults.length);
-      written = records.length;
-    }
-  }
-  log('chunk-done', `${fileResults.length} file(s), ${records.length} rolls touched (${added} new, ${updated} updated), ${written} upserted` +
+  log('chunk-done', `${fileResults.length} file(s), ${allTouched.size} rolls touched (${totalAdded} new, ${totalUpdated} updated), ${totalWritten} upserted` +
     (failures.length > 0 ? `; ${failures.length} file(s) failed: ${failures.join('; ')}` : ''));
-  return { files: fileResults, rollsTouched: records.length, written, skippedFiles, failures };
+  return { files: fileResults, rollsTouched: allTouched.size, written: totalWritten, skippedFiles, failures };
 }
 
 /**
