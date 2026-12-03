@@ -224,11 +224,11 @@ async function waitForGazetteReady(base: string, roll: string, timeoutMs = 180_0
 async function phase2Endpoint(base: string, logFn: () => string) {
   console.log('\n[phase 2] gazette endpoint — real index from the seed PDFs');
   // v1.0.63: the readiness roll is 856401 (4th semester, Nov 2026) —
-  // the 4th-sem file is server-safe (verifier-proven). 843906's file
-  // (3rd sem) is flagged requiresLayoutText, so a FRESH boot skips it
-  // and 843906 answers not_indexed (checked below); the LIVE index
-  // still serves 843906 from Postgres, which a fresh boot does not
-  // have. The institute code is asserted only as present: the TS
+  // the 4th-sem file is server-safe (verifier-proven). v1.0.64: the
+  // 3rd-sem file is ALSO server-safe now (layout extractor, verifier-
+  // proven 0/0/0 + 7 proven-real extras), so a FRESH boot indexes it
+  // and 843906 answers available:true (checked below). The institute
+  // code is asserted only as present: the TS
   // extractor interleaves institute headers, so 856401's live label
   // (50276) differs from the ground truth (50402) — result-correct,
   // label-wrong, a known caveat.
@@ -269,27 +269,30 @@ async function phase2Endpoint(base: string, logFn: () => string) {
   }
   check('fresh index becomes ready (rebuild done in server log)', indexReady, 'rebuild did not finish in 180s');
   if (!indexReady) return;
-  // The flagged 3rd-sem file is skipped from a fresh boot, so 843906
-  // (whose only result is sem 3) is absent from the fresh index and
-  // answers not_found — the index IS built (safe files only), the roll
-  // just isn't in it. (not_indexed would mean the index never built.)
-  // The LIVE server still serves it from the Postgres index built
-  // before the flag existed — this check documents the fresh-boot
-  // behaviour, not a live regression.
+  // v1.0.64: the 3rd-sem file is server-safe now (layout extractor,
+  // verifier-proven 0/0/0 + 7 proven-real extras), so a fresh boot
+  // indexes it and 843906 answers available:true with the correct
+  // result — the v1.0.63 expectation (not_found, file flagged) is
+  // stale. This is the v2 proof that 843906's own file parses right.
   const r843906 = await req(base, '/api/results/gazette?roll=843906');
-  check('843906 not_found from a fresh boot (3rd-sem file flagged)', r843906.data.available === false && r843906.data.reason === 'not_found', JSON.stringify(r843906.data).slice(0, 160));
-  check('843906 response has NO marks (no totalMark/fullMark)', !blob.includes('totalMark') && !blob.includes('fullMark'), blob.slice(0, 200));
+  const d843906 = r843906.data.data as Record<string, unknown> | undefined;
+  const s843906 = ((d843906?.semesterResults as Array<Record<string, unknown>>) || []).find(s => s.semester === 3);
+  const f843906 = ((d843906?.currentFailedSubjects as Array<Record<string, unknown>>) || []).map(s => Number(s.subCode)).sort((a, b) => a - b);
+  const g843906 = (s843906?.gpaBySemester as Record<string, unknown> | undefined)?.['1'];
+  check('843906 available from a fresh boot (3rd-sem file safe in v2)', r843906.data.available === true && !!d843906 && (d843906.institute as Record<string, unknown>).code === 42045 && !!s843906 && s843906.status === 'referred' && s843906.promoted === true && JSON.stringify(f843906) === JSON.stringify([25921, 25922, 25931, 28531]) && g843906 === 3.13, JSON.stringify(r843906.data).slice(0, 200));
+  check('843906 response has NO cgpa/marks', !JSON.stringify(r843906.data).includes('cgpa') && !JSON.stringify(r843906.data).includes('totalMark') && !JSON.stringify(r843906.data).includes('fullMark'), JSON.stringify(r843906.data).slice(0, 200));
 
   // v1.0.63: 182364 is a 7th-SEMESTER 2016-regulation roll (safe file).
-  // (600629 was a 7th-2022 roll — that file is flagged, so a fresh boot
-  // no longer indexes it.)
+  // (600629 was a 7th-2022 roll — that file was flagged in v1.0.63;
+  // the Nov 2026 7th-2022 file is server-safe in v1.0.64.)
   const r600 = await req(base, '/api/results/gazette?roll=182364');
   const d600 = r600.data.data as Record<string, unknown> | undefined;
   const s600 = ((d600?.semesterResults as Array<Record<string, unknown>>) || []).find(s => s.semester === 7);
   check('182364 → available, sem 7 passed GPA 3.62', r600.data.available === true && !!s600 && s600.status === 'passed' && s600.gpa === 3.62, JSON.stringify(s600));
 
   // v1.0.63: 700973 is a 4th-semester dropped-out roll (safe file).
-  // (200162 was a 3rd-sem roll — that file is flagged.)
+  // (200162 was a 3rd-sem roll — that file was flagged in v1.0.63;
+  // the 3rd-sem file is server-safe in v1.0.64.)
   const r200 = await req(base, '/api/results/gazette?roll=700973');
   const d200 = r200.data.data as Record<string, unknown> | undefined;
   const s200 = ((d200?.semesterResults as Array<Record<string, unknown>>) || []).find(s => s.semester === 4);
