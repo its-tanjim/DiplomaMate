@@ -217,6 +217,18 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.gazettePromoted': 'Promoted to the next semester',
     'results.gazettePublished': 'Published',
     'results.gazetteGpa': 'GPA',
+    // ---- v1.0.68: result header actions (mockup layout) ----
+    'results.gazetteSave': 'Save',
+    'results.gazetteCopy': 'Copy',
+    'results.gazetteDownload': 'Download',
+    'results.gazetteShare': 'Share',
+    'results.gazetteResultImageSaved': 'Result image saved to your device',
+    'results.gazetteResultImageDownloaded': 'Result image downloaded',
+    'results.gazetteResultCopied': 'Result copied to clipboard',
+    'results.gazetteResultShared': 'Result shared',
+    'results.gazetteExportFailed': 'Could not create the result image — please try again',
+    'results.gazetteShareFallbackCopied':
+      'Sharing is not available here — the result was copied instead',
     // ---- v1.0.63: GPA-history summary for semesters with no full card ----
     'results.gazettePreviousSemesters': 'Previous semesters',
     'results.gazetteReferred': 'Referred',
@@ -587,8 +599,18 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.gazettePromoted': 'পরের সেমিস্টারে উত্তীর্ণ',
     'results.gazettePublished': 'প্রকাশিত',
     'results.gazetteGpa': 'GPA',
-    // ---- v1.0.63: GPA-history summary for semesters with no full card ----
-    'results.gazettePreviousSemesters': 'আগের সেমিস্টারগুলো',
+    // ---- v1.0.68: result header actions (mockup layout) ----
+    'results.gazetteSave': 'সংরক্ষণ',
+    'results.gazetteCopy': 'কপি',
+    'results.gazetteDownload': 'ডাউনলোড',
+    'results.gazetteShare': 'শেয়ার',
+    'results.gazetteResultImageSaved': 'ফলাফলের ছবি আপনার ডিভাইসে সংরক্ষিত হয়েছে',
+    'results.gazetteResultImageDownloaded': 'ফলাফলের ছবি ডাউনলোড হয়েছে',
+    'results.gazetteResultCopied': 'ফলাফল ক্লিপবোর্ডে কপি হয়েছে',
+    'results.gazetteResultShared': 'ফলাফল শেয়ার হয়েছে',
+    'results.gazetteExportFailed': 'ফলাফলের ছবি তৈরি করা যায়নি — আবার চেষ্টা করুন',
+    'results.gazetteShareFallbackCopied':
+      'এখানে শেয়ার করা যাচ্ছে না — ফলাফল কপি করা হয়েছে',
     'results.gazetteReferred': 'রেফার্ড',
     'results.gazetteGpaHistoryNote':
       'গেজেট রেকর্ড থেকে GPA — এই সেমিস্টারগুলোর পূর্ণ বিষয়ভিত্তিক বিবরণ এখনো ইনডেক্স করা হয়নি।',
