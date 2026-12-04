@@ -1,0 +1,41 @@
+# Wrangler config for the MAIN web app (Worker `diplomamate`).
+#
+# The public web app (https://diplomamate.online) is a Workers Static
+# Assets worker: this file deploys the local `dist/` build produced by
+# `npm run build`. It is separate from the admin worker
+# (`diplomamate-admin`, wrangler.admin.toml) and the website worker
+# (`diplomamate-website`, deployed with website/deploy-worker.py) — do
+# not merge the configs.
+#
+# WHY THIS FILE EXISTS (2026-12-05, v1.0.68): the worker serves its OWN
+# copy of the app's static assets — it does NOT proxy to Render, and a
+# Render deploy never updates it (Render's dist/ only serves
+# api.diplomamate.online). A client-visible change reaches
+# diplomamate.online ONLY after this worker is redeployed.
+#
+# Deploy (from a machine where wrangler is authenticated — the account
+# its.tanjim.06@gmail.com, which owns all prior uploads of this worker;
+# last deploy 2026-12-05 ~02:38 +06, versions #117/#118):
+#   git pull
+#   (check .env exists with VITE_API_BASE_URL=https://api.diplomamate.online —
+#    without it the build silently bakes an EMPTY api base, see 2026-12-03)
+#   npm run build
+#   npx wrangler deploy --config wrangler.app.toml
+#
+# The diplomamate.online route is managed in the Cloudflare dashboard and
+# is preserved across deploys (this config declares no routes). After
+# deploy, verify the live site serves the new bundle: the deployed
+# index.html must reference the freshly built assets/index-*.js hash.
+# (Check with: curl -s https://diplomamate.online/ | grep -o
+# 'assets/index-[A-Za-z0-9_-]*\.js')
+#
+# No version bump is needed for a web-only change: the versionCode in
+# android/app/build.gradle and src/config/appVersion.ts belongs to the
+# APK update checker. The worker serves whatever `npm run build`
+# produces from the pulled commit.
+
+name = "diplomamate"
+compatibility_date = "2026-11-23"
+
+[assets]
+directory = "./dist"
