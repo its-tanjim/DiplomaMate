@@ -2,6 +2,10 @@ import { apiFetch } from '../../services/apiClient';
 import { LiquidFillLoader } from '../LiquidFillLoader';
 import { buildGazetteResultView } from '../../utils/gazetteResultView';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import html2canvas from 'html2canvas';
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
@@ -19,7 +23,11 @@ import {
   BarChart3,
   Calendar,
   GraduationCap,
-  Clock
+  Clock,
+  Save,
+  Copy,
+  Download,
+  Share2
 } from 'lucide-react';
 import {
   BtebResultBatch,
@@ -166,6 +174,14 @@ export const BTEBResultsScreen: React.FC = () => {
   const [isShowingCached, setIsShowingCached] = useState(false);
   // Roll of the saved result, so the search view can say what is available offline.
   const [cachedRoll, setCachedRoll] = useState<string | null>(() => loadCachedGazetteResult()?.roll ?? null);
+
+  // v1.0.68 — result export (Save / Copy / Download / Share). While an
+  // export runs, a hidden plain-styled copy of the result is rendered
+  // (exportRef) for html2canvas — the live page uses Tailwind v4
+  // (oklch colours), which html2canvas cannot parse, so the export
+  // node uses inline hex styles only.
+  const [exportBusy, setExportBusy] = useState<null | 'save' | 'copy' | 'download' | 'share'>(null);
+  const exportRef = useRef<HTMLDivElement>(null);
 
   // Online/offline detection: navigator.onLine + online/offline events,
   // with a fetch-failure fallback in handleViewResult.
@@ -555,6 +571,200 @@ export const BTEBResultsScreen: React.FC = () => {
       if (Number.isNaN(d.getTime())) return iso;
       return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
     };
+
+    // ---- v1.0.68: result export (Save / Copy / Download / Share) ----
+    const resultFileName = `DiplomaMate-Result-${native.roll}.png`;
+    const failedCountForSemester = (sem: { subjects: { status: string }[] }) =>
+      sem.subjects.filter((s) => s.status === 'failed').length;
+
+    // Plain-text summary for Copy / Share (same facts as the page,
+    // never anything the gazette did not say).
+    const buildResultText = () => {
+      const lines: string[] = [
+        `DiplomaMate — BTEB Result`,
+        `${t('results.boardRollNumberLabel')}: ${native.roll}`,
+        `${DIPLOMA_CURRICULUM_LABEL} · ${t('results.gazetteRegulation')} ${native.regulation}`,
+        native.institute.name,
+        failedNow.length > 0
+          ? `${failedNow.length} ${t('results.gazetteYetToPass')}`
+          : t('results.gazetteAllPassed')
+      ];
+      for (const sem of view.semesters) {
+        const isPassed = sem.status === 'passed';
+        const failedCount = failedCountForSemester(sem);
+        const head =
+          `${formatOrdinal(sem.semester)} ${t('results.semesterWord')} — ` +
+          (sem.published
+            ? isPassed
+              ? `${t('results.gazettePassed')}${typeof sem.gpa === 'number' ? ` · ${t('results.gazetteGpa')} ${sem.gpa.toFixed(2)}` : ''}`
+              : failedCount > 0
+                ? `${failedCount} ${t('results.gazetteYetToPass')}`
+                : sem.status
+            : t('results.gazetteNotYetGraded'));
+        lines.push(head);
+        if (!isPassed) {
+          for (const sub of sem.subjects) {
+            lines.push(`  ${sub.code} ${sub.name} — ${sub.status === 'failed' ? t('results.gazetteYetToPassBadge') : sub.status === 'not_graded' ? t('results.gazetteNotYetGraded') : t('results.gazettePassed')}`);
+          }
+        }
+      }
+      if (view.gpaHistory.length > 0) {
+        lines.push(t('results.gazettePreviousSemesters'));
+        for (const row of view.gpaHistory) {
+          lines.push(
+            `  ${formatOrdinal(row.semester)} ${t('results.semesterWord')} — ` +
+              (row.status === 'referred'
+                ? t('results.gazetteReferred')
+                : `${t('results.gazettePassed')}${typeof row.gpa === 'number' ? ` · ${t('results.gazetteGpa')} ${row.gpa.toFixed(2)}` : ''}`)
+          );
+        }
+      }
+      lines.push(t('results.gazetteSourceCredit'));
+      return lines.join('\n');
+    };
+
+    // Render the hidden export node to a PNG blob (scale 2 = crisp on
+    // phones). The node only exists while exportBusy is set.
+    const renderResultPng = async (): Promise<Blob | null> => {
+      // Let React mount the export node first.
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const node = exportRef.current;
+      if (!node) return null;
+      const canvas = await html2canvas(node, { backgroundColor: '#ffffff', scale: 2, logging: false });
+      return await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
+    };
+
+    const blobToBase64 = (blob: Blob): Promise<string> =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || '');
+          resolve(result.includes('base64,') ? result.split('base64,')[1] : result);
+        };
+        reader.onerror = () => reject(new Error('Could not read file.'));
+        reader.readAsDataURL(blob);
+      });
+
+    const handleSaveResult = async () => {
+      if (exportBusy) return;
+      setExportBusy('save');
+      try {
+        const blob = await renderResultPng();
+        if (!blob) throw new Error('no image');
+        if (Capacitor.isNativePlatform()) {
+          const base64 = await blobToBase64(blob);
+          try {
+            await Filesystem.writeFile({
+              path: `Download/${resultFileName}`,
+              data: base64,
+              directory: Directory.Documents
+            });
+          } catch {
+            await Filesystem.writeFile({ path: resultFileName, data: base64, directory: Directory.Data });
+          }
+          showToast(t('results.gazetteResultImageSaved'));
+        } else {
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = resultFileName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          showToast(t('results.gazetteResultImageDownloaded'));
+        }
+      } catch (err) {
+        console.warn('Save result failed:', err);
+        showToast(t('results.gazetteExportFailed'));
+      } finally {
+        setExportBusy(null);
+      }
+    };
+
+    const handleDownloadResult = async () => {
+      if (exportBusy) return;
+      setExportBusy('download');
+      try {
+        const blob = await renderResultPng();
+        if (!blob) throw new Error('no image');
+        if (Capacitor.isNativePlatform()) {
+          // Inside the WebView an anchor download does nothing, so the
+          // file goes to the app cache and the system sheet opens it —
+          // the same pattern the app uses for document downloads.
+          const base64 = await blobToBase64(blob);
+          const saved = await Filesystem.writeFile({ path: resultFileName, data: base64, directory: Directory.Cache });
+          await Share.share({ title: resultFileName, url: saved.uri, dialogTitle: resultFileName });
+          showToast(t('results.gazetteResultImageDownloaded'));
+        } else {
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = resultFileName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          showToast(t('results.gazetteResultImageDownloaded'));
+        }
+      } catch (err) {
+        console.warn('Download result failed:', err);
+        showToast(t('results.gazetteExportFailed'));
+      } finally {
+        setExportBusy(null);
+      }
+    };
+
+    const handleCopyResult = async () => {
+      if (exportBusy) return;
+      setExportBusy('copy');
+      try {
+        const text = buildResultText();
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        showToast(t('results.gazetteResultCopied'));
+      } catch (err) {
+        console.warn('Copy result failed:', err);
+        showToast(t('results.gazetteExportFailed'));
+      } finally {
+        setExportBusy(null);
+      }
+    };
+
+    const handleShareResult = async () => {
+      if (exportBusy) return;
+      setExportBusy('share');
+      try {
+        const text = buildResultText();
+        if (Capacitor.isNativePlatform()) {
+          const blob = await renderResultPng();
+          if (!blob) throw new Error('no image');
+          const base64 = await blobToBase64(blob);
+          const saved = await Filesystem.writeFile({ path: resultFileName, data: base64, directory: Directory.Cache });
+          await Share.share({ title: resultFileName, text, files: [saved.uri], dialogTitle: resultFileName });
+          showToast(t('results.gazetteResultShared'));
+        } else if (typeof navigator.share === 'function') {
+          await navigator.share({ title: `DiplomaMate — ${native.roll}`, text });
+          showToast(t('results.gazetteResultShared'));
+        } else {
+          await navigator.clipboard.writeText(text);
+          showToast(t('results.gazetteShareFallbackCopied'));
+        }
+      } catch (err) {
+        console.warn('Share result failed:', err);
+        showToast(t('results.gazetteExportFailed'));
+      } finally {
+        setExportBusy(null);
+      }
+    };
     return (
       <div className="space-y-4 pb-12">
         {/* Navigation & Action Bar */}
@@ -620,52 +830,88 @@ export const BTEBResultsScreen: React.FC = () => {
           </p>
         </div>
 
-        {/* Student / institute summary */}
-        <div className="dm-card p-4 sm:p-5 space-y-2">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-brand-blue flex items-center justify-center shrink-0">
-              <GraduationCap aria-hidden="true" className="w-5 h-5" />
-            </div>
+        {/* Result header (v1.0.68 mockup layout): roll first, then
+            regulation + institute, with Save / Copy / Download / Share.
+            No GPA/CGPA buttons — gazettes publish no CGPA and no
+            subject marks; no "Bd" tag — the catalog has no such field. */}
+        <div className="bg-surface rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="font-bold text-base text-text-primary leading-tight">{native.institute.name}</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {t('results.gazetteInstituteCode')}: <span className="font-mono font-semibold text-text-primary">{native.institute.code ?? '—'}</span> · {native.institute.district}
+              <h1 className="text-2xl font-extrabold tracking-tight text-text-primary font-mono">{native.roll}</h1>
+              <p className="text-sm text-slate-500 mt-1">
+                {DIPLOMA_CURRICULUM_LABEL} · {t('results.gazetteRegulation')} {native.regulation}
               </p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {t('results.gazetteRegulation')} {native.regulation} · {t('results.boardRollNumberLabel')} <span className="font-mono font-semibold text-text-primary">{native.roll}</span>
+              <p className="text-sm text-slate-500 mt-0.5">{native.institute.name}</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {t('results.gazetteInstituteCode')}: <span className="font-mono font-semibold text-slate-500">{native.institute.code ?? '—'}</span> · {native.institute.district}
               </p>
+            </div>
+            <div className="flex flex-wrap gap-2 print:hidden">
+              <button
+                type="button"
+                onClick={() => void handleSaveResult()}
+                disabled={exportBusy !== null}
+                className="min-h-[40px] px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Save aria-hidden="true" className="w-4 h-4" />
+                <span>{t('results.gazetteSave')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyResult()}
+                disabled={exportBusy !== null}
+                className="min-h-[40px] px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Copy aria-hidden="true" className="w-4 h-4" />
+                <span>{t('results.gazetteCopy')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDownloadResult()}
+                disabled={exportBusy !== null}
+                className="min-h-[40px] px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Download aria-hidden="true" className="w-4 h-4" />
+                <span>{t('results.gazetteDownload')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleShareResult()}
+                disabled={exportBusy !== null}
+                className="min-h-[40px] px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Share2 aria-hidden="true" className="w-4 h-4" />
+                <span>{t('results.gazetteShare')}</span>
+              </button>
             </div>
           </div>
-          {failedNow.length > 0 ? (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5">
-              <p className="text-sm font-bold text-rose-700">
-                {failedNow.length} {t('results.gazetteYetToPass')}
-              </p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {failedNow.map((f) => {
-                  return (
-                    <span key={f.code} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-100 border border-rose-200 text-[11px] font-semibold text-rose-800">
-                      <span className="font-mono">{f.code}</span> {f.name}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 flex items-center gap-2">
-              <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
-              <p className="text-sm font-bold text-emerald-700">{t('results.gazetteAllPassed')}</p>
-            </div>
-          )}
         </div>
 
-        {/* Per-semester result cards (newest semester first) — v1.0.62
-            Result Zone format: every semester shows its FULL subject
-            list from the catalog (failed red, passed green), and the
-            next semester shows all subjects as "Not yet graded". */}
+        {/* Yet-to-pass alert banner */}
+        {failedNow.length > 0 ? (
+          <div className="rounded-2xl bg-rose-100 border border-rose-200 px-4 py-3 text-center shadow-xs" role="status">
+            <p className="text-sm font-bold text-rose-700">
+              {failedNow.length} {t('results.gazetteYetToPass')}
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 shadow-xs flex items-center justify-center gap-2" role="status">
+            <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
+            <p className="text-sm font-bold text-emerald-700">{t('results.gazetteAllPassed')}</p>
+          </div>
+        )}
+
+        {/* Per-semester result cards (newest first) — v1.0.68 mockup
+            layout: header chips (Promoted / Passed / "N subjects yet
+            to pass"), one attempt block with its published date,
+            subject rows (code, name red when failed, Theory /
+            Practical tag). A passed semester shows only its GPA —
+            no subject list. The next semester still shows all
+            subjects as "Not yet graded". */}
         {view.semesters.map((sem) => {
           const isPassed = sem.status === 'passed';
           const isNotGraded = !sem.published;
+          const failedCount = failedCountForSemester(sem);
           // The gazette says a student is promoted when the publication
           // marks it so; a passed semester below the final one is a
           // promotion by definition. A failed semester shows the badge
@@ -681,20 +927,19 @@ export const BTEBResultsScreen: React.FC = () => {
                   {formatOrdinal(sem.semester)} {t('results.semesterWord')}
                 </h3>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {typeof sem.gpa === 'number' && (
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-extrabold">
-                      {t('results.gazetteGpa')} {sem.gpa.toFixed(2)}
-                    </span>
-                  )}
                   {isNotGraded ? (
                     <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-pink-100 text-pink-800 text-[11px] font-extrabold">
                       {t('results.gazetteNotYetGraded')}
                     </span>
-                  ) : (
-                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold ${isPassed ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                      {isPassed ? t('results.gazettePassed') : sem.status === 'failed' ? t('results.gazetteFailed') : sem.status}
+                  ) : isPassed ? (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                      {t('results.gazettePassed')}
                     </span>
-                  )}
+                  ) : failedCount > 0 ? (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-extrabold">
+                      {failedCount} {t('results.gazetteYetToPass')}
+                    </span>
+                  ) : null}
                   {isPromoted && (
                     <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-teal-100 text-teal-800 text-[11px] font-extrabold">
                       {t('results.gazettePromoted')}
@@ -708,7 +953,6 @@ export const BTEBResultsScreen: React.FC = () => {
                   <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
                     <Calendar aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
                     <span>{t('results.gazettePublished')}: <strong className="text-slate-700">{formatPubDate(sem.publishedDate)}</strong></span>
-                    {sem.fileName && <span className="font-mono truncate max-w-[220px]">{sem.fileName}</span>}
                   </div>
                 ) : (
                   <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
@@ -716,7 +960,18 @@ export const BTEBResultsScreen: React.FC = () => {
                     <span>{t('results.gazetteNotPublishedYet')}</span>
                   </div>
                 )}
-                {sem.subjects.length > 0 ? (
+                {isPassed ? (
+                  typeof sem.gpa === 'number' ? (
+                    <p className="px-3 py-3 text-xl font-bold text-emerald-700">
+                      {t('results.gazetteGpa')} {sem.gpa.toFixed(2)}
+                    </p>
+                  ) : (
+                    <p className="px-3 py-2 text-xs text-emerald-700 flex items-center gap-1.5">
+                      <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
+                      {t('results.gazetteAllPassed')}
+                    </p>
+                  )
+                ) : sem.subjects.length > 0 ? (
                   <ul className="divide-y divide-slate-100">
                     {sem.subjects.map((sub) => {
                       const typeLabel = sub.type === 'P'
@@ -724,31 +979,22 @@ export const BTEBResultsScreen: React.FC = () => {
                         : sub.type === 'T,P'
                           ? `${t('results.gazetteTheory')} & ${t('results.gazettePractical')}`
                           : t('results.gazetteTheory');
-                      const badgeClass =
-                        sub.status === 'failed'
-                          ? 'bg-rose-100 text-rose-800'
-                          : sub.status === 'not_graded'
-                            ? 'bg-pink-100 text-pink-800'
-                            : 'bg-emerald-100 text-emerald-800';
-                      const badgeLabel =
-                        sub.status === 'failed'
-                          ? t('results.gazetteYetToPassBadge')
-                          : sub.status === 'not_graded'
-                            ? t('results.gazetteNotYetGraded')
-                            : t('results.gazettePassed');
+                      const isFailed = sub.status === 'failed';
                       return (
-                        <li key={`${sub.code}-${sub.originSemester}`} className="px-3 py-2 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className={`text-sm font-semibold truncate ${sub.status === 'failed' ? 'text-rose-700' : 'text-text-primary'}`}>
-                              <span className="font-mono text-brand-blue">{sub.code}</span> {sub.name}
-                            </p>
-                            <p className="text-[11px] text-slate-500">
-                              {t('results.originLabel')} {formatOrdinal(sub.originSemester)} {t('results.semesterWord')} · {typeLabel}
-                            </p>
-                          </div>
-                          <span className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${badgeClass}`}>
-                            {badgeLabel}
+                        <li key={`${sub.code}-${sub.originSemester}`} className="px-3 py-2 flex items-center gap-2.5">
+                          <code className="text-[13px] text-slate-500 font-mono shrink-0 w-[52px]">{sub.code}</code>
+                          <span className={`flex-1 min-w-0 text-[15px] truncate ${isFailed ? 'text-rose-700 font-semibold' : 'text-text-primary'}`}>
+                            {sub.name}
                           </span>
+                          {sub.status === 'not_graded' ? (
+                            <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-pink-100 text-pink-800 text-[11px] font-bold">
+                              {t('results.gazetteNotYetGraded')}
+                            </span>
+                          ) : (
+                            <span className="shrink-0 text-xs text-slate-500 border border-slate-200 rounded-md px-1.5 py-0.5">
+                              {typeLabel}
+                            </span>
+                          )}
                         </li>
                       );
                     })}
@@ -800,6 +1046,113 @@ export const BTEBResultsScreen: React.FC = () => {
             <p className="text-[11px] text-slate-500 leading-relaxed">
               {t('results.gazetteGpaHistoryNote')}
             </p>
+          </div>
+        )}
+
+        {/* Hidden export card (v1.0.68) — rendered only while an
+            export runs. Inline hex styles ONLY (no Tailwind classes):
+            html2canvas cannot parse Tailwind v4's oklch colours, so
+            this node is deliberately plain. It mirrors the on-screen
+            mockup layout so the shared image matches the page. */}
+        {exportBusy && (
+          <div
+            ref={exportRef}
+            style={{
+              position: 'fixed',
+              left: -10000,
+              top: 0,
+              width: 900,
+              background: '#ffffff',
+              color: '#0f172a',
+              fontFamily: 'system-ui, -apple-system, sans-serif',
+              padding: 24
+            }}
+          >
+            <div style={{ border: '1px solid #e2e8f0', borderRadius: 20, padding: 20, background: '#ffffff' }}>
+              <div style={{ fontSize: 26, fontWeight: 800 }}>{native.roll}</div>
+              <div style={{ fontSize: 14, color: '#64748b', marginTop: 4 }}>
+                {DIPLOMA_CURRICULUM_LABEL} · {t('results.gazetteRegulation')} {native.regulation}
+              </div>
+              <div style={{ fontSize: 14, color: '#64748b', marginTop: 2 }}>{native.institute.name}</div>
+            </div>
+            {failedNow.length > 0 ? (
+              <div style={{ marginTop: 16, background: '#ffe4e6', color: '#be123c', borderRadius: 14, padding: '12px 16px', fontWeight: 700, textAlign: 'center' }}>
+                {failedNow.length} {t('results.gazetteYetToPass')}
+              </div>
+            ) : (
+              <div style={{ marginTop: 16, background: '#ccfbf1', color: '#0f766e', borderRadius: 14, padding: '12px 16px', fontWeight: 700, textAlign: 'center' }}>
+                {t('results.gazetteAllPassed')}
+              </div>
+            )}
+            {view.semesters.map((sem) => {
+              const isPassed = sem.status === 'passed';
+              const failedCount = failedCountForSemester(sem);
+              return (
+                <div key={sem.semester} style={{ marginTop: 14, border: '1px solid #e2e8f0', borderRadius: 20, padding: 18, background: '#ffffff' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ fontSize: 17, fontWeight: 700 }}>
+                      {formatOrdinal(sem.semester)} {t('results.semesterWord')}
+                    </div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: isPassed ? '#0f766e' : failedCount > 0 ? '#be123c' : '#64748b' }}>
+                      {!sem.published
+                        ? t('results.gazetteNotYetGraded')
+                        : isPassed
+                          ? t('results.gazettePassed')
+                          : failedCount > 0
+                            ? `${failedCount} ${t('results.gazetteYetToPass')}`
+                            : sem.status}
+                      {sem.promoted === true || (isPassed && sem.semester < 8) ? ` · ${t('results.gazettePromoted')}` : ''}
+                    </div>
+                  </div>
+                  {sem.published && sem.publishedDate && (
+                    <div style={{ fontSize: 13, color: '#64748b', marginTop: 8, borderTop: '1px dashed #e2e8f0', paddingTop: 10 }}>
+                      {t('results.gazettePublished')}: {formatPubDate(sem.publishedDate)}
+                    </div>
+                  )}
+                  {isPassed ? (
+                    typeof sem.gpa === 'number' ? (
+                      <div style={{ marginTop: 12, fontSize: 20, fontWeight: 700, color: '#0f766e' }}>
+                        {t('results.gazetteGpa')} {sem.gpa.toFixed(2)}
+                      </div>
+                    ) : null
+                  ) : (
+                    sem.subjects.map((sub) => {
+                      const typeLabel = sub.type === 'P'
+                        ? t('results.gazettePractical')
+                        : sub.type === 'T,P'
+                          ? `${t('results.gazetteTheory')} & ${t('results.gazettePractical')}`
+                          : t('results.gazetteTheory');
+                      const isFailed = sub.status === 'failed';
+                      return (
+                        <div key={`${sub.code}-${sub.originSemester}`} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid #e2e8f0', fontSize: 15 }}>
+                          <span style={{ color: '#64748b', fontSize: 13, minWidth: 52, fontFamily: 'monospace' }}>{sub.code}</span>
+                          <span style={{ flex: 1, color: isFailed ? '#be123c' : '#0f172a', fontWeight: isFailed ? 700 : 400 }}>{sub.name}</span>
+                          <span style={{ fontSize: 12, color: '#64748b', border: '1px solid #e2e8f0', borderRadius: 6, padding: '1px 6px' }}>{typeLabel}</span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })}
+            {view.gpaHistory.length > 0 && (
+              <div style={{ marginTop: 14, border: '1px solid #e2e8f0', borderRadius: 20, padding: 18, background: '#ffffff' }}>
+                <div style={{ fontSize: 17, fontWeight: 700 }}>{t('results.gazettePreviousSemesters')}</div>
+                {view.gpaHistory.map((row) => (
+                  <div key={row.semester} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #e2e8f0', fontSize: 15 }}>
+                    <span>{formatOrdinal(row.semester)} {t('results.semesterWord')}</span>
+                    <span style={{ fontWeight: 700, color: row.status === 'referred' ? '#be123c' : '#0f766e' }}>
+                      {row.status === 'referred'
+                        ? t('results.gazetteReferred')
+                        : `${t('results.gazettePassed')}${typeof row.gpa === 'number' ? ` · ${t('results.gazetteGpa')} ${row.gpa.toFixed(2)}` : ''}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ marginTop: 16, fontSize: 12, color: '#64748b', textAlign: 'center' }}>
+              {t('results.gazetteSourceCredit')} · DiplomaMate
+            </div>
           </div>
         )}
 
