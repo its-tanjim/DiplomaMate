@@ -11016,13 +11016,40 @@ app.get('/api/reminders', requireAuth, async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * Reminders, Postgres-first single-record lookup (v1.0.66).
+ * GET /api/reminders already reads Postgres first, but PUT and DELETE
+ * only searched the JSON store — so a reminder that survived only in
+ * Postgres (the JSON store resets to the committed seed on every
+ * Render deploy/restart) showed in the list yet 404'd on toggle or
+ * delete. Returns the reminder and whether it lives in the JSON
+ * store; null when it is in neither. A Postgres read failure falls
+ * back to the JSON store only, never to a 500.
+ */
+async function findReminderPostgresFirst(
+  id: string
+): Promise<{ reminder: StoredReminder; inJson: boolean } | null> {
+  const inJson = academicStore.reminders.find(r => r.id === id) as StoredReminder | undefined;
+  if (inJson) return { reminder: inJson, inJson: true };
+  if (!isSupabaseConfigured()) return null;
+  try {
+    const row = await getRecordByIdFromSupabase('reminders', id);
+    const mapped = row ? fromReminderRow(row) : null;
+    return mapped ? { reminder: mapped, inJson: false } : null;
+  } catch (err) {
+    console.warn('[ReminderUpdate] Supabase read failed, falling back to JSON store:', err);
+    return null;
+  }
+}
+
 app.put('/api/reminders/:id', requireAuth, async (req: Request, res: Response) => {
   try {
     const session = (req as unknown as { session: ServerSession }).session;
-    const reminder = academicStore.reminders.find(r => r.id === req.params.id) as StoredReminder | undefined;
-    if (!reminder) {
+    const found = await findReminderPostgresFirst(req.params.id);
+    if (!found) {
       return res.status(404).json({ success: false, error: 'Reminder not found.' });
     }
+    const reminder = found.reminder;
     if (reminder.ownerId !== session.userId) {
       return res.status(403).json({ success: false, error: 'Forbidden: This reminder belongs to another user.' });
     }
@@ -11043,6 +11070,11 @@ app.put('/api/reminders/:id', requireAuth, async (req: Request, res: Response) =
     if (body.section !== undefined) reminder.section = (body.section as ReminderItem['section']) || undefined;
     if (body.routineId !== undefined) reminder.routineId = typeof body.routineId === 'string' ? body.routineId.trim() : undefined;
     reminder.updatedAt = new Date().toISOString();
+    if (!found.inJson) {
+      // Heal: bring the Postgres-only reminder back into the JSON
+      // store so later reads/writes see it in both places, as POST does.
+      academicStore.reminders.unshift(reminder);
+    }
     saveAcademicStore(academicStore);
     await persistReminderToSupabase(reminder, 'ReminderUpdate');
     return res.status(200).json({ success: true, reminder });
@@ -11055,16 +11087,19 @@ app.put('/api/reminders/:id', requireAuth, async (req: Request, res: Response) =
 app.delete('/api/reminders/:id', requireAuth, async (req: Request, res: Response) => {
   try {
     const session = (req as unknown as { session: ServerSession }).session;
-    const idx = academicStore.reminders.findIndex(r => r.id === req.params.id);
-    if (idx === -1) {
+    const found = await findReminderPostgresFirst(req.params.id);
+    if (!found) {
       return res.status(404).json({ success: false, error: 'Reminder not found.' });
     }
-    const reminder = academicStore.reminders[idx] as StoredReminder;
+    const reminder = found.reminder;
     if (reminder.ownerId !== session.userId) {
       return res.status(403).json({ success: false, error: 'Forbidden: This reminder belongs to another user.' });
     }
-    academicStore.reminders.splice(idx, 1);
-    saveAcademicStore(academicStore);
+    if (found.inJson) {
+      const idx = academicStore.reminders.findIndex(r => r.id === req.params.id);
+      if (idx !== -1) academicStore.reminders.splice(idx, 1);
+      saveAcademicStore(academicStore);
+    }
     await persistReminderDeleteToSupabase(reminder.id, 'ReminderDelete');
     return res.status(200).json({ success: true, message: 'Reminder deleted.' });
   } catch (error) {
