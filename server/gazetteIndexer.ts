@@ -1089,14 +1089,44 @@ export function startGazetteSubsetBuild(fileNames: string[]): Promise<GazetteBac
 }
 
 /**
- * Boot gate (v1.0.60): decide whether a backfill is needed at all.
- * Postgres holds the index — if the table already has rows, NO
- * rebuild runs, NO Drive download happens, NO 104 MB index is held
- * in memory, and boot RSS stays small. A rebuild starts only when
- * the table is empty or unreachable (first deploy / new publication
+ * Cheap "does the table hold anything?" probe (v1.0.67). The boot
+ * gate used to ask for an EXACT count (count=exact HEAD over the
+ * whole table); on the live 260k-row table that query fails, and the
+ * gate then started a full Drive rebuild — which holds every roll in
+ * one Map and OOM-restarts the 512 MB Render box, every boot, in a
+ * loop (2026-12-05: three OOM crashes in 12 minutes after the
+ * v1.0.66 deploy). A limit-1 probe answers the only question the
+ * gate needs — is there anything in the table? — in milliseconds.
+ * Returns true when >= 1 row exists, false when the table is empty,
+ * null when the probe itself throws (fail closed: NO rebuild — the
+ * per-roll Postgres lookups keep working, and a blind rebuild is
+ * what kills the server).
+ */
+async function gazettePostgresHasRows(): Promise<boolean | null> {
+  if (!isSupabaseConfigured()) return null;
+  try {
+    const client = getSupabaseClient();
+    const { data, error } = await client.from(GAZETTE_TABLE).select('roll').limit(1);
+    if (error) throw error;
+    return Array.isArray(data) && data.length > 0;
+  } catch (err) {
+    console.warn('[Gazette Index] boot probe failed, NOT starting a rebuild:', err);
+    return null;
+  }
+}
+
+/**
+ * Boot gate (v1.0.60, probe v1.0.67): decide whether a backfill is
+ * needed at all. Postgres holds the index — if the table already has
+ * rows, NO rebuild runs, NO Drive download happens, NO 104 MB index
+ * is held in memory, and boot RSS stays small. A rebuild starts only
+ * when the table is genuinely EMPTY (first deploy / new publication
  * not yet backfilled), or when there is no Postgres at all (local
  * dev / tests — then the JSON file, if any, is the store, else the
- * build runs from GAZETTE_SEED_DIR / Drive as in v1.0.59).
+ * build runs from GAZETTE_SEED_DIR / Drive as in v1.0.59). When the
+ * probe itself fails the gate FAILS CLOSED (no rebuild): per-roll
+ * Postgres lookups are PK SELECTs and keep working, while a blind
+ * rebuild OOM-restarts the server in a loop.
  */
 export async function ensureGazetteStoreReady(): Promise<void> {
   const rssMB = (process.memoryUsage().rss / 1048576).toFixed(1);
@@ -1109,19 +1139,24 @@ export async function ensureGazetteStoreReady(): Promise<void> {
     void startGazetteIndexBuild();
     return;
   }
-  const count = await getGazettePostgresCountCached();
-  if (count !== null && count > 0) {
+  const hasRows = await gazettePostgresHasRows();
+  if (hasRows === true) {
     state.postgresAvailable = true;
-    state.postgresRollCount = count;
-    log('boot', `Postgres gazette index present (${count} rolls) — no rebuild, no Drive download (RSS ${rssMB} MB)`);
+    // Best-effort count for the status display only — a failure here
+    // must never trigger a rebuild (that is what the probe is for).
+    const count = await getGazettePostgresCountCached();
+    if (count !== null && count > 0) state.postgresRollCount = count;
+    log('boot', `Postgres gazette index present${count !== null && count > 0 ? ` (${count} rolls)` : ''} — no rebuild, no Drive download (RSS ${rssMB} MB)`);
     return;
   }
-  if (count === 0) {
+  if (hasRows === false) {
     log('boot', 'Postgres gazette_results is EMPTY — starting backfill from Drive/seeds');
-  } else {
-    log('boot', 'Postgres gazette_results unreachable or table missing — starting backfill (JSON fallback if Postgres persist fails)');
+    void startGazetteIndexBuild();
+    return;
   }
-  void startGazetteIndexBuild();
+  // Probe failed: fail closed. An admin can trigger the backfill
+  // manually once Postgres answers again.
+  log('boot', 'Postgres gazette_results probe failed — NOT rebuilding (fail closed; per-roll lookups still read Postgres)');
 }
 
 // Load a previous JSON index at import time so lookups can be served
