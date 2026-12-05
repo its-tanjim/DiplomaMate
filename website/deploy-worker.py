@@ -29,7 +29,7 @@ WORKER_FETCH = """addEventListener('fetch', (event) => {
     event.respondWith(new Response('ok', {headers: {'content-type': 'text/plain'}}));
     return;
   }
-  event.respondWith(new Response(HTML, {headers: {'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300'}}));
+  event.respondWith(new Response(HTML, {headers: {'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300', 'strict-transport-security': 'max-age=31536000; includeSubDomains', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://api.diplomamate.online https://cdn.jsdelivr.net; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"}}));
 });"""
 assert "`" not in WORKER_FETCH and "${" not in WORKER_FETCH
 
