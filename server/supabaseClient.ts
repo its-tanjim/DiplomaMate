@@ -195,9 +195,11 @@ export function isUniqueViolationError(error: unknown): boolean {
  * the table yet (e.g. `pin_hash_version` before
  * `supabase-schema-phase4.sql` has been run in the SQL Editor). The
  * student / teacher write helpers below retry once without that column
- * instead of failing the whole write.
+ * instead of failing the whole write. Exported for the profile-photo
+ * endpoints (server.ts), which must NOT retry silently — a missing
+ * `photo_url` column is a setup error answered 503 with the ALTER.
  */
-function isMissingColumnError(error: unknown, column: string): boolean {
+export function isMissingColumnError(error: unknown, column: string): boolean {
   if (!error || typeof error !== 'object') return false;
   const err = error as { code?: unknown; message?: unknown };
   return (
@@ -419,6 +421,11 @@ export interface StudentRow {
   // is run. Whether the student's email was proved with a Resend
   // verification code (or a Google sign-in to the same address).
   email_verified: boolean | null;
+  // Added by `alter table students add column if not exists photo_url
+  // text;` (v1.0.72 — run in the SQL Editor; already run 2026-12-05).
+  // Public URL of the student's profile photo in the `profile-photos`
+  // Storage bucket. Null until a photo is uploaded.
+  photo_url: string | null;
   notification_preferences: unknown | null;
   failed_pin_attempts: number | null;
   lockout_until: string | null;
@@ -714,6 +721,10 @@ export function toStudent(row: StudentRow): EnrolledStudent {
     // undefined (= unverified); the JSON store stays the record of
     // verification until then.
     emailVerified: row.email_verified ?? undefined,
+    // photo_url is added by the v1.0.72 ALTER (see StudentRow). Until
+    // that ALTER runs the column is absent and this is null (= no
+    // photo); the client shows initials instead.
+    photoUrl: row.photo_url ?? null,
     // academic_session / regulation / notification_preferences are
     // added by supabase-audit-batch-v1.0.29.sql. EnrolledStudent (src)
     // carries no such fields, so they ride as an extension (same
@@ -1387,6 +1398,23 @@ export async function updateStudentById(
 }
 
 /**
+ * v1.0.72 — write ONLY the students.photo_url column (plus
+ * updated_at). Unlike updateStudentById(), this does NOT retry
+ * without the column on PGRST204: a missing photo_url column is a
+ * setup error the caller must surface (503 + the ALTER), never a
+ * silent no-op — otherwise the upload would "succeed" while the
+ * photo URL was never stored.
+ */
+export async function updateStudentPhotoUrl(id: string, photoUrl: string | null): Promise<void> {
+  const client = getSupabaseClient();
+  const { error } = await client
+    .from('students')
+    .update({ photo_url: photoUrl, updated_at: new Date().toISOString() })
+    .eq('id', id);
+  throwIfError(error, 'updateStudentPhotoUrl');
+}
+
+/**
  * Insert helper for write route 3 (student register). Inserts one row
  * into `students` and returns the mapped student. Throws on any query
  * error (callers catch and fall back to JSON-only), following the same
@@ -1469,6 +1497,10 @@ export async function insertStudent(student: EnrolledStudent): Promise<EnrolledS
     // supabase-email-verified-v1.0.50.sql; the retry below drops it
     // when that ALTER has not been run yet.
     email_verified: student.emailVerified ?? false,
+    // v1.0.72 profile photo: new registrations carry no photo (it is
+    // chosen later from the home hero). Null until POST
+    // /api/profile/photo writes one.
+    photo_url: student.photoUrl ?? null,
     auth_user_id: null,
     created_at: student.createdAt ?? new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -1555,6 +1587,14 @@ export async function insertStudent(student: EnrolledStudent): Promise<EnrolledS
     // verification then stays JSON-store only until the SQL runs.
     const { email_verified: _droppedEmailVerified, ...rowWithoutEmailVerified } = insertRow;
     insertRow = rowWithoutEmailVerified;
+    ({ data, error } = await client.from('students').insert(insertRow).select('*').single());
+  }
+  if (error && isMissingColumnError(error, 'photo_url')) {
+    // The v1.0.72 photo_url ALTER has not been run yet: retry without
+    // the column so the registration still lands; the photo is chosen
+    // later from the home hero once the SQL runs.
+    const { photo_url: _droppedPhotoUrl, ...rowWithoutPhotoUrl } = insertRow;
+    insertRow = rowWithoutPhotoUrl;
     ({ data, error } = await client.from('students').insert(insertRow).select('*').single());
   }
   throwIfError(error, 'insertStudent');
@@ -3323,6 +3363,73 @@ export async function downloadRoutineDocumentFile(storagePath: string): Promise<
     // same error shape, so a genuinely missing file still surfaces.
     return downloadStorageFile('community-files', storagePath);
   }
+}
+
+// ---------------------------------------------------------------------------
+// v1.0.72 — profile photos: one public photo per student.
+// ---------------------------------------------------------------------------
+
+/** Public Storage bucket for profile photos (one object per student). */
+export const PROFILE_PHOTOS_BUCKET = 'profile-photos';
+
+/** SQL the user must run in the Supabase SQL Editor before photos work. */
+export const PROFILE_PHOTO_COLUMN_SQL =
+  'alter table students add column if not exists photo_url text;';
+
+let profilePhotosBucketEnsured = false;
+
+/**
+ * Lazily create the `profile-photos` bucket (public) on first upload.
+ * "Already exists" is ignored — the bucket is normally created by this
+ * same call on the first photo upload. Any other error throws so the
+ * caller can answer 503.
+ */
+export async function ensureProfilePhotosBucket(): Promise<void> {
+  if (profilePhotosBucketEnsured) return;
+  const client = getSupabaseClient();
+  const { error } = await client.storage.createBucket(PROFILE_PHOTOS_BUCKET, { public: true });
+  if (error && !/already exists/i.test(error.message || '')) {
+    throwIfError(error, 'storage createBucket');
+  }
+  profilePhotosBucketEnsured = true;
+}
+
+/** Public URL of a profile photo object (pure URL building — no network call). */
+export function getProfilePhotoPublicUrl(path: string): string {
+  const { url } = getSupabaseConfig();
+  return `${url.replace(/\/+$/, '')}/storage/v1/object/public/${PROFILE_PHOTOS_BUCKET}/${path}`;
+}
+
+/**
+ * Upload one student's profile photo bytes to `profile-photos`.
+ * `upsert: true` — one photo per user, re-upload replaces it. Unlike
+ * uploadStorageFile() (upsert:false, for attachments whose collision
+ * means a bug), overwriting here is the feature. Ensures the bucket
+ * exists first. Returns the object path.
+ */
+export async function uploadProfilePhotoFile(
+  path: string,
+  data: Buffer,
+  mimeType: string,
+): Promise<StoragePath> {
+  await ensureProfilePhotosBucket();
+  const client = getSupabaseClient();
+  const { error } = await client.storage.from(PROFILE_PHOTOS_BUCKET).upload(path, data, {
+    contentType: mimeType,
+    upsert: true,
+  });
+  throwIfError(error, 'storage profile photo upload');
+  return path;
+}
+
+/**
+ * Delete one profile photo object. Throws on error — callers that
+ * treat a missing object as "already gone" catch and ignore.
+ */
+export async function deleteProfilePhotoFile(path: string): Promise<void> {
+  const client = getSupabaseClient();
+  const { error } = await client.storage.from(PROFILE_PHOTOS_BUCKET).remove([path]);
+  throwIfError(error, 'storage profile photo delete');
 }
 
 // ---------------------------------------------------------------------------

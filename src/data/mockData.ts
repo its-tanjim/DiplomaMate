@@ -211,6 +211,10 @@ export interface EnrolledStudent {
   // sign-in to the same address. Undefined = unverified (all accounts
   // created before v1.0.50).
   emailVerified?: boolean;
+  // v1.0.72 — profile photo: public URL of the photo in the
+  // `profile-photos` Storage bucket (students.photo_url). Null /
+  // undefined = no photo yet — the home hero shows initials instead.
+  photoUrl?: string | null;
 }
 
 // No seeded students (compliance audit 2026-11-26, §6 item 1).

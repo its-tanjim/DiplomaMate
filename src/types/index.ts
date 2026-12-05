@@ -122,6 +122,9 @@ export interface StudentProfile {
   // proved with a Resend verification code (signup / Profile Edit) or
   // a Google sign-in to the same address. Undefined = unverified.
   emailVerified?: boolean;
+  // v1.0.72 — profile photo URL (students.photo_url via the server).
+  // Null/undefined = no photo — the home hero shows initials.
+  photoUrl?: string | null;
 }
 
 export interface CaptainApplication {

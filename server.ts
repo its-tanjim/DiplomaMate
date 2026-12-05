@@ -197,6 +197,7 @@ import {
   getPendingTeacherEndorsement,
   getRecordByIdFromSupabase,
   getStudentByBoardRoll,
+  getProfilePhotoPublicUrl,
   getStudentByEmail,
   getStudentById,
   getStudentRowByBoardRoll,
@@ -219,6 +220,7 @@ import {
   insertRoutineNotification,
   insertStudent,
   insertTeacher,
+  isMissingColumnError,
   isUniqueViolationError,
   listAdminNotifications,
   listAllCaptainRecords,
@@ -241,6 +243,7 @@ import {
   listTeacherContacts,
   listTeachers,
   ROUTINE_DOCUMENTS_BUCKET,
+  PROFILE_PHOTO_COLUMN_SQL,
   sanitizeStorageFileName,
   toAttendanceSheetRow,
   toCampusNoticeRow,
@@ -260,9 +263,12 @@ import {
   updateRecordsByColumnToSupabase,
   updateRoutineById,
   updateStudentById,
+  updateStudentPhotoUrl,
   updateTeacherById,
+  deleteProfilePhotoFile,
   deleteRecordByIdToSupabase,
   uploadCommunityFile,
+  uploadProfilePhotoFile,
   uploadRoutineDocumentFile,
   uploadStorageFile,
   upsertAdminPinLockout,
@@ -10784,6 +10790,117 @@ app.patch('/api/me/profile', requireAuth, async (req: Request, res: Response) =>
   } catch (error) {
     console.error('Update profile error:', error);
     return res.status(500).json({ success: false, error: 'Could not save your profile. Please try again.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Profile photo (v1.0.72) — one photo per student.
+//
+// POST /api/profile/photo: the student uploads one photo (JPEG/PNG/WebP,
+// ≤5 MB). The bytes go to the public `profile-photos` Storage bucket at
+// `<userId>.jpg` (upsert — re-upload replaces), and the public URL is
+// recorded on students.photo_url. The photo flows back to the client
+// through toStudent() -> sanitizeStudent() -> applyStudentSession().
+// DELETE /api/profile/photo: clears photo_url (and best-effort deletes
+// the Storage object).
+//
+// PGRST204: if the students.photo_url column does not exist yet, the
+// write is NOT retried without it (unlike updateStudentById) — a
+// silent success would leave the photo unstored. The endpoint answers
+// 503 naming the exact ALTER to run in the Supabase SQL Editor (same
+// "grace" idea as the consent columns, but fail-loud instead of
+// JSON-store-only, because a photo has no JSON-store home).
+// ---------------------------------------------------------------------------
+
+const PROFILE_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+const PROFILE_PHOTO_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+
+app.post('/api/profile/photo', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const session = (req as unknown as { session: ServerSession }).session;
+    if (session.role !== 'student' && session.role !== 'class_captain') {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only students can set a profile photo.' });
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const dataUrl = normaliseUploadInput(body.base64_data);
+    if (!dataUrl) {
+      return res.status(400).json({ success: false, error: 'No photo data received.' });
+    }
+    const fileName =
+      typeof body.fileName === 'string' && body.fileName.trim() ? body.fileName.trim() : 'photo.jpg';
+    let inspected: InspectedUpload;
+    try {
+      inspected = inspectUploadedFile(dataUrl, fileName);
+    } catch (err) {
+      return res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Invalid photo.' });
+    }
+    if (!PROFILE_PHOTO_MIME_TYPES.includes(inspected.mimeType as (typeof PROFILE_PHOTO_MIME_TYPES)[number])) {
+      return res.status(400).json({ success: false, error: 'Only JPEG, PNG or WebP photos are allowed.' });
+    }
+    if (inspected.fileSizeBytes > PROFILE_PHOTO_MAX_BYTES) {
+      return res.status(400).json({ success: false, error: 'Photo must be 5 MB or smaller.' });
+    }
+    if (!isSupabaseConfigured()) {
+      return res.status(503).json({ success: false, error: 'Profile photos need Supabase storage — SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not configured on the server.' });
+    }
+    const storagePath = `${session.userId}.jpg`;
+    try {
+      await uploadProfilePhotoFile(storagePath, Buffer.from(inspected.fileData, 'base64'), inspected.mimeType);
+    } catch (err) {
+      console.error('[ProfilePhoto] Storage upload failed:', err);
+      return res.status(503).json({ success: false, error: 'Could not store the photo right now. Please try again.' });
+    }
+    const photoUrl = getProfilePhotoPublicUrl(storagePath);
+    try {
+      await updateStudentPhotoUrl(session.userId, photoUrl);
+    } catch (err) {
+      if (isMissingColumnError(err, 'photo_url')) {
+        return res.status(503).json({
+          success: false,
+          error: `Profile photos need the students.photo_url column. Run this in the Supabase SQL Editor: ${PROFILE_PHOTO_COLUMN_SQL}`,
+        });
+      }
+      console.error('[ProfilePhoto] students.photo_url write failed:', err);
+      return res.status(500).json({ success: false, error: 'Could not save your profile photo. Please try again.' });
+    }
+    return res.status(200).json({ success: true, photoUrl });
+  } catch (error) {
+    console.error('Upload profile photo error:', error);
+    return res.status(500).json({ success: false, error: 'Could not save your profile photo. Please try again.' });
+  }
+});
+
+app.delete('/api/profile/photo', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const session = (req as unknown as { session: ServerSession }).session;
+    if (session.role !== 'student' && session.role !== 'class_captain') {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only students can remove a profile photo.' });
+    }
+    if (!isSupabaseConfigured()) {
+      return res.status(503).json({ success: false, error: 'Profile photos need Supabase storage — SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not configured on the server.' });
+    }
+    // Best-effort Storage delete — a missing object is not a failure.
+    try {
+      await deleteProfilePhotoFile(`${session.userId}.jpg`);
+    } catch (err) {
+      console.warn('[ProfilePhoto] Storage delete failed (ignored):', err);
+    }
+    try {
+      await updateStudentPhotoUrl(session.userId, null);
+    } catch (err) {
+      if (isMissingColumnError(err, 'photo_url')) {
+        return res.status(503).json({
+          success: false,
+          error: `Profile photos need the students.photo_url column. Run this in the Supabase SQL Editor: ${PROFILE_PHOTO_COLUMN_SQL}`,
+        });
+      }
+      console.error('[ProfilePhoto] students.photo_url clear failed:', err);
+      return res.status(500).json({ success: false, error: 'Could not remove your profile photo. Please try again.' });
+    }
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error('Remove profile photo error:', error);
+    return res.status(500).json({ success: false, error: 'Could not remove your profile photo. Please try again.' });
   }
 });
 

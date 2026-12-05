@@ -1084,7 +1084,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Profile Edit gate (App.tsx) renders while either is true.
       hasPassword: account.hasPassword === true,
       needsSetup: data.needsSetup === true,
-      profileIncomplete: data.profileIncomplete === true
+      profileIncomplete: data.profileIncomplete === true,
+      // v1.0.72 — profile photo: the server value wins when present —
+      // even an explicit null (photo removed), because a removed photo
+      // must not come back from the saved local profile. An undefined
+      // server value (older JSON-store record) keeps the saved local
+      // URL for the same account instead of wiping it.
+      photoUrl:
+        typeof account.photoUrl === 'string'
+          ? account.photoUrl
+          : account.photoUrl === null
+            ? null
+            : (sameAccount && savedProfile ? savedProfile.photoUrl ?? null : null)
     };
 
     // Notification preferences (B6): install the server copy when the
