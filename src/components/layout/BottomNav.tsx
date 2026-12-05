@@ -34,7 +34,7 @@ export const BottomNav: React.FC = () => {
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 no-print">
-      <div className="mx-auto max-w-lg border-t border-border-app bg-surface/80 backdrop-blur-xl">
+      <div className="mx-auto max-w-lg border-t border-border-app bg-surface/60 backdrop-blur-xl backdrop-saturate-150">
         <div className="grid grid-cols-7 h-14 items-center px-1 pb-[env(safe-area-inset-bottom)]">
           {navItems.map((item) => {
             const Icon = item.icon;
