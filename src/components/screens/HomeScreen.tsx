@@ -34,6 +34,9 @@ export const HomeScreen: React.FC = () => {
     userProfile, 
     accountType, 
     setActiveScreen, 
+    setUserProfile,
+    authToken,
+    showToast,
     openNotesSection,
     routine, 
     assignments, 
@@ -222,6 +225,93 @@ export const HomeScreen: React.FC = () => {
     .join('')
     .toUpperCase();
 
+  // v1.0.72 — profile photo: tap the hero avatar to choose / remove a
+  // photo. The file is downscaled client-side (max 512px long edge,
+  // JPEG 0.85) so the upload stays small; the server validates the
+  // bytes again (image-only, ≤5 MB) and stores one photo per user.
+  const [showPhotoMenu, setShowPhotoMenu] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const downscalePhotoToJpeg = async (file: File): Promise<string> => {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not read the photo.'));
+      reader.readAsDataURL(file);
+    });
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Could not read the photo.'));
+      image.src = dataUrl;
+    });
+    const maxEdge = 512;
+    const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not read the photo.');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.85);
+  };
+
+  const handlePhotoFile = async (file: File | undefined | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast(t('home.photoNotImage'));
+      return;
+    }
+    setUploadingPhoto(true);
+    try {
+      const jpegDataUrl = await downscalePhotoToJpeg(file);
+      const res = await apiFetch('/api/profile/photo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({ base64_data: jpegDataUrl, fileName: file.name }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok || data.success !== true || typeof data.photoUrl !== 'string') {
+        showToast(typeof data.error === 'string' && data.error ? data.error : t('home.photoUploadFailed'));
+        return;
+      }
+      setUserProfile((prev) => ({ ...prev, photoUrl: data.photoUrl as string }));
+      showToast(t('home.photoSaved'));
+    } catch {
+      showToast(t('home.photoUploadFailed'));
+    } finally {
+      setUploadingPhoto(false);
+      setShowPhotoMenu(false);
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    setUploadingPhoto(true);
+    try {
+      const res = await apiFetch('/api/profile/photo', {
+        method: 'DELETE',
+        headers: { ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok || data.success !== true) {
+        showToast(typeof data.error === 'string' && data.error ? data.error : t('home.photoUploadFailed'));
+        return;
+      }
+      setUserProfile((prev) => ({ ...prev, photoUrl: null }));
+      showToast(t('home.photoRemoved'));
+    } catch {
+      showToast(t('home.photoUploadFailed'));
+    } finally {
+      setUploadingPhoto(false);
+      setShowPhotoMenu(false);
+    }
+  };
+
   const handlePostNotice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!noticeTitle.trim() || !noticeContent.trim()) return;
@@ -237,9 +327,19 @@ export const HomeScreen: React.FC = () => {
       {/* Student Profile Hero Card (mockup style: avatar + pills + solid white button) */}
       <div className="bg-brand-blue rounded-3xl p-5 sm:p-7 text-white shadow-[0_10px_24px_-14px_rgba(37,99,235,0.5)] relative overflow-hidden">
         <div className="grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto] gap-4 sm:gap-5 items-center relative z-10">
-          <div aria-hidden="true" className="grid h-[60px] w-[60px] sm:h-[76px] sm:w-[76px] shrink-0 place-items-center rounded-full border-2 border-white/30 bg-white/20 text-xl sm:text-[26px] font-extrabold tracking-wide text-white">
-            {profileInitials}
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowPhotoMenu(true)}
+            aria-label={t('home.changePhoto')}
+            title={t('home.changePhoto')}
+            className="grid h-[60px] w-[60px] sm:h-[76px] sm:w-[76px] shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full border-2 border-white/30 bg-white/20 text-xl sm:text-[26px] font-extrabold tracking-wide text-white transition-transform hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-white"
+          >
+            {userProfile.photoUrl ? (
+              <img src={userProfile.photoUrl} alt="" className="h-full w-full object-cover" />
+            ) : (
+              profileInitials
+            )}
+          </button>
 
           <div>
             <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white/80">
@@ -286,6 +386,55 @@ export const HomeScreen: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* v1.0.72 — profile photo picker (hidden file input + chooser) */}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => { void handlePhotoFile(e.target.files?.[0]); }}
+      />
+      {showPhotoMenu && (
+        <Modal
+          onClose={() => setShowPhotoMenu(false)}
+          labelledBy="home-photo-title"
+          panelClassName="bg-surface rounded-2xl max-w-xs w-full p-5 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
+          overlayClassName="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          showCloseButton={false}
+        >
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <h3 id="home-photo-title" className="font-bold text-text-primary text-base">{t('home.photoTitle')}</h3>
+            <button
+              onClick={() => setShowPhotoMenu(false)}
+              className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="mt-4 space-y-2">
+            <button
+              onClick={() => photoInputRef.current?.click()}
+              disabled={uploadingPhoto}
+              className="w-full rounded-xl bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+            >
+              {uploadingPhoto ? t('home.photoUploading') : t('home.choosePhoto')}
+            </button>
+            {userProfile.photoUrl ? (
+              <button
+                onClick={() => void handleRemovePhoto()}
+                disabled={uploadingPhoto}
+                className="w-full rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-100 disabled:opacity-60 cursor-pointer"
+              >
+                {t('home.removePhoto')}
+              </button>
+            ) : null}
+          </div>
+        </Modal>
+      )}
 
       {/* Class Captain Quick Broadcast Bar (If CR) */}
       {accountType === 'class_captain' && (
