@@ -7,8 +7,7 @@ import {
   Users,
   FileText,
   Bell,
-  Contact2,
-  UserCircle
+  Contact2
 } from 'lucide-react';
 import { ScreenType } from '../../types';
 
@@ -29,13 +28,12 @@ export const BottomNav: React.FC = () => {
     { label: t('nav.notes'), screen: 'notes', icon: FileText },
     { label: t('nav.reminders'), screen: 'reminders', icon: Bell },
     { label: t('nav.teachers'), screen: 'teachers', icon: Contact2 },
-    { label: t('nav.profile'), screen: 'profile', icon: UserCircle },
   ];
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 no-print">
       <div className="mx-auto max-w-lg border-t border-border-app bg-surface/60 backdrop-blur-xl backdrop-saturate-150">
-        <div className="grid grid-cols-7 h-14 items-center px-1 pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-6 h-14 items-center px-1 pb-[env(safe-area-inset-bottom)]">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeScreen === item.screen;

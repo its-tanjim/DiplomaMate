@@ -214,6 +214,14 @@ export const HomeScreen: React.FC = () => {
 
   const pendingAssignments = assignments.filter(a => a.status === 'Pending');
 
+  const profileInitials = (userProfile.name || '?')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+
   const handlePostNotice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!noticeTitle.trim() || !noticeContent.trim()) return;
@@ -226,52 +234,56 @@ export const HomeScreen: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-6">
-      {/* Student Profile Hero Card */}
-      <div className="bg-brand-blue rounded-2xl p-5 sm:p-6 text-white shadow-md shadow-blue-900/10 relative overflow-hidden">
-        {/* Soft decorative accent */}
-        <div className="absolute -right-8 -bottom-8 w-40 h-40 bg-teal-500/10 rounded-full blur-2xl pointer-events-none" />
-        
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10">
+      {/* Student Profile Hero Card (mockup style: avatar + pills + solid white button) */}
+      <div className="bg-brand-blue rounded-3xl p-5 sm:p-7 text-white shadow-[0_10px_24px_-14px_rgba(37,99,235,0.5)] relative overflow-hidden">
+        <div className="grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto] gap-4 sm:gap-5 items-center relative z-10">
+          <div aria-hidden="true" className="grid h-[60px] w-[60px] sm:h-[76px] sm:w-[76px] shrink-0 place-items-center rounded-full border-2 border-white/30 bg-white/20 text-xl sm:text-[26px] font-extrabold tracking-wide text-white">
+            {profileInitials}
+          </div>
+
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-white text-xs font-medium">{t('home.greeting')}</span>
+            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white/80">
+              <span>{t('home.greeting')}</span>
               {accountType === 'class_captain' ? (
-                <span className="inline-flex items-center gap-1 bg-teal-500/20 text-white border border-teal-400/30 text-[11px] font-semibold px-2 py-0.5 rounded-full">
-                  <ShieldCheck aria-hidden="true" className="w-3 h-3 text-white" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/15 px-2.5 py-1 text-xs font-bold text-white">
+                  <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5 text-white" />
                   {t('home.classCaptain')}
                 </span>
               ) : (
-                <span className="text-white text-xs">· {t('home.diplomaStudent')}</span>
+                <span className="text-white/80 text-sm">· {t('home.diplomaStudent')}</span>
               )}
             </div>
 
-            <h1 className="ios-large-title text-xl sm:text-2xl font-bold tracking-tight text-white">
+            <h1 className="mt-2 text-[26px] sm:text-4xl leading-[1.1] font-bold tracking-tight text-white">
               {userProfile.name}
             </h1>
 
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white mt-1">
-              <span className="font-medium text-white">{userProfile.department}</span>
-              <span className="text-white/70">·</span>
-              <span>{t('welcome.semester')} {userProfile.semester}</span>
-              <span className="text-white/70">·</span>
-              <span>{userProfile.shift} {t('welcome.shift')} ({t('home.sectionShort')} {userProfile.section})</span>
+            <div className="mt-1.5 text-[15px] font-semibold text-white">
+              {userProfile.department}
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] text-white mt-1.5 font-mono">
-              <span>{t('home.roll')} {userProfile.boardRoll}</span>
-              <span>{t('home.reg')} {userProfile.regNumber}</span>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <span className="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white">
+                {t('welcome.semester')} {userProfile.semester}
+              </span>
+              <span className="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white">
+                {userProfile.shift} {t('welcome.shift')} ({t('home.sectionShort')} {userProfile.section})
+              </span>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-x-3.5 gap-y-1 font-mono text-[13px] font-semibold text-white/80">
+              <span>{t('home.roll')} <b className="font-bold text-white">{userProfile.boardRoll}</b></span>
+              <span>{t('home.reg')} <b className="font-bold text-white">{userProfile.regNumber}</b></span>
             </div>
           </div>
 
-          <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 border-t sm:border-t-0 border-blue-600/50 pt-2 sm:pt-0">
-            <button
-              onClick={() => setActiveScreen('profile')}
-              className="text-xs bg-surface/10 hover:bg-surface/20 text-white px-3 py-1.5 rounded-lg border border-white/20 transition-all flex items-center gap-1 cursor-pointer"
-            >
-              <span>{t('home.viewProfile')}</span>
-              <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <button
+            onClick={() => setActiveScreen('profile')}
+            className="col-span-2 sm:col-span-1 inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 whitespace-nowrap rounded-[14px] bg-white px-[18px] text-[15px] font-bold text-[#1d4ed8] shadow-lg shadow-black/25 transition-all hover:-translate-y-px cursor-pointer"
+          >
+            <span>{t('home.viewProfile')}</span>
+            <ChevronRight aria-hidden="true" className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
