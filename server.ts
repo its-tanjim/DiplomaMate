@@ -362,9 +362,13 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // CSP connect-src lists HTTPS origins only: allowedAppOrigins also holds
+  // the local-dev origins for CORS, but an http:// entry (localhost:3000)
+  // makes Mozilla Observatory fail the CSP test ("allows resources over
+  // HTTP"). Local dev is unaffected — Vite serves no CSP there.
   const cspConnectSrc = [
     "'self'",
-    ...Array.from(allowedAppOrigins),
+    ...Array.from(allowedAppOrigins).filter(o => o.startsWith('https://')),
     'https://api.github.com',
     'https://raw.githubusercontent.com',
     'https://cdn.jsdelivr.net',
