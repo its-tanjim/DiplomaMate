@@ -24634,6 +24634,70 @@ function enrichJobCircular(job: JobCircular): JobCircular {
   };
 }
 
+/**
+ * v1.0.69 — Jobs dedupe key. CareerJet re-lists the same job with a new
+ * tracking URL on every sync, so the URL can never be the identity. The
+ * live pile-up proves title+company is the identity: all 503 rows group
+ * into 29 title+company groups with identical location + description
+ * (verified 2026-12-05); the 6 groups with two published dates are the
+ * same job re-listed the next day, not distinct postings.
+ */
+function jobDedupeKey(job: { title?: string; company?: string }): string {
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+  return `${norm(job.title || '')}||${norm(job.company || '')}`;
+}
+
+/**
+ * v1.0.69 — collapse duplicate job rows to one per title+company, keeping
+ * the freshest copy per group (latest postedAt/updatedAt = freshest
+ * tracking link). Deletes from Postgres AND the JSON store. Idempotent:
+ * a second run finds no group with >1 row and removes nothing. Never
+ * throws — a Postgres failure only warns and keeps all rows (the sync
+ * fix stops new duplicates either way).
+ */
+async function dedupeJobsStore(reason: string): Promise<{
+  totalBefore: number;
+  kept: number;
+  removed: number;
+  removedIds: string[];
+}> {
+  const empty = { totalBefore: 0, kept: 0, removed: 0, removedIds: [] as string[] };
+  try {
+    const merged = await listPostgresFirstMerged('jobs', academicStore.jobs, fromJobRow, 'Jobs');
+    if (merged.length === 0) return empty;
+    const groups = new Map<string, JobCircular[]>();
+    for (const job of merged) {
+      const key = jobDedupeKey(job);
+      const list = groups.get(key);
+      if (list) list.push(job);
+      else groups.set(key, [job]);
+    }
+    const freshness = (j: JobCircular) => Date.parse(j.postedAt || j.updatedAt || '') || 0;
+    const staleIds = new Set<string>();
+    for (const list of groups.values()) {
+      if (list.length <= 1) continue;
+      const sorted = [...list].sort((a, b) => freshness(b) - freshness(a));
+      for (const stale of sorted.slice(1)) staleIds.add(stale.id);
+    }
+    if (staleIds.size === 0) {
+      console.log(`[Jobs Dedupe] ${reason}: no duplicates (${merged.length} jobs).`);
+      return { totalBefore: merged.length, kept: merged.length, removed: 0, removedIds: [] };
+    }
+    academicStore.jobs = academicStore.jobs.filter((j) => !staleIds.has(j.id));
+    saveAcademicStore(academicStore);
+    const ids = [...staleIds];
+    const BATCH = 10;
+    for (let i = 0; i < ids.length; i += BATCH) {
+      await Promise.all(ids.slice(i, i + BATCH).map((id) => persistJobDeleteToSupabase(id, 'JobDedupe')));
+    }
+    console.log(`[Jobs Dedupe] ${reason}: removed ${ids.length} stale duplicate rows, kept ${merged.length - ids.length} of ${merged.length}.`);
+    return { totalBefore: merged.length, kept: merged.length - ids.length, removed: ids.length, removedIds: ids };
+  } catch (err) {
+    console.warn('[Jobs Dedupe] Failed, keeping all rows:', err);
+    return empty;
+  }
+}
+
 async function syncCareerjetJobs(): Promise<{
   syncedFromApi: boolean;
   insertedCount: number;
@@ -24654,7 +24718,9 @@ async function syncCareerjetJobs(): Promise<{
 
   try {
     const authHeader = 'Basic ' + Buffer.from(`${apiKey}:`).toString('base64');
-    const url = new URL('https://search.api.careerjet.net/v4/query');
+    // v1.0.69: base URL overridable for the harness (CAREERJET_API_BASE_URL);
+    // production default unchanged.
+    const url = new URL(process.env.CAREERJET_API_BASE_URL || 'https://search.api.careerjet.net/v4/query');
     url.searchParams.set('locale_code', 'en_BD');
     url.searchParams.set('keywords', 'diploma engineer');
     url.searchParams.set('location', 'bangladesh');
@@ -24687,6 +24753,11 @@ async function syncCareerjetJobs(): Promise<{
     const nowIso = new Date().toISOString();
     // B19 dual-write: jobs changed by this sync, persisted below.
     const changedJobs: JobCircular[] = [];
+    // v1.0.69: match against the Postgres-first merged list, not only the
+    // ephemeral JSON store. The seed holds 0 jobs, so after every deploy
+    // the JSON-only check found nothing and every re-listed job became a
+    // brand-new Postgres row under its new tracking-URL id.
+    const mergedJobs = await listPostgresFirstMerged('jobs', academicStore.jobs, fromJobRow, 'Jobs');
 
     for (const item of rawJobs) {
       const title = String(item.title || '').replace(/<[^>]+>/g, '').trim();
@@ -24694,30 +24765,36 @@ async function syncCareerjetJobs(): Promise<{
       const jobUrl = String(item.url || '').trim();
       if (!title || !jobUrl) continue;
 
-      const existingIdx = academicStore.jobs.findIndex(
-        j => j.applyUrl === jobUrl || j.sourceUrl === jobUrl || (j.title.toLowerCase() === title.toLowerCase() && j.company.toLowerCase() === company.toLowerCase())
-      );
-
       const descClean = String(item.description || '').replace(/<[^>]+>/g, '').trim();
       const salaryClean = String(item.salary || 'Negotiable (See Employer Circular)').trim();
       const locClean = String(item.locations || 'Bangladesh').trim();
       const pubDate = item.date ? new Date(item.date).toISOString().slice(0, 10) : nowIso.slice(0, 10);
 
-      if (existingIdx >= 0) {
-        const existing = academicStore.jobs[existingIdx];
-        academicStore.jobs[existingIdx] = {
-          ...existing,
+      // v1.0.69: same match rule the old code used (same URL, or same
+      // title+company), but against the merged list. A Postgres-only
+      // match is updated in place (same id, fresh apply URL) and healed
+      // back into the JSON store — never a new row.
+      const mergedMatch = mergedJobs.find(
+        (j) => j.applyUrl === jobUrl || j.sourceUrl === jobUrl || jobDedupeKey(j) === jobDedupeKey({ title, company })
+      );
+
+      if (mergedMatch) {
+        const updated: JobCircular = {
+          ...mergedMatch,
           title,
           company,
           location: locClean,
           stipendOrSalary: salaryClean,
-          description: descClean || existing.description,
+          description: descClean || mergedMatch.description,
           sourceName: 'Careerjet Bangladesh (Official API v4)',
           sourceUrl: jobUrl,
           applyUrl: jobUrl,
           updatedAt: nowIso
         };
-        changedJobs.push(academicStore.jobs[existingIdx]);
+        const jsonIdx = academicStore.jobs.findIndex((j) => j.id === mergedMatch.id);
+        if (jsonIdx >= 0) academicStore.jobs[jsonIdx] = updated;
+        else academicStore.jobs.unshift(updated);
+        changedJobs.push(updated);
         updatedCount += 1;
       } else {
         insertedCount += 1;
@@ -24803,7 +24880,12 @@ function runCareerjetAutoSync(reason: string): void {
     });
 }
 
-setTimeout(() => runCareerjetAutoSync('boot'), 1000);
+// v1.0.69: the boot sync waits for the one-shot dedupe — otherwise a
+// sync racing the deletes could re-create a stale copy that was just
+// removed. Both are fire-and-forget; neither blocks boot.
+setTimeout(() => {
+  void dedupeJobsStore('boot').finally(() => runCareerjetAutoSync('boot'));
+}, 500);
 
 // v1.0.60: gazette-only results — Postgres holds the index, so boot
 // only CHECKS whether a backfill is needed (table empty/missing) and
@@ -25329,6 +25411,29 @@ app.delete('/api/jobs/:id', (req: Request, res: Response) => {
   } catch (err) {
     console.error('[DELETE /api/jobs/:id] Error:', err);
     return res.status(500).json({ success: false, error: 'Failed to delete job circular.' });
+  }
+});
+
+/**
+ * 16C-4. DEDUPE JOB CIRCULARS (`POST /api/admin/jobs/dedupe`)
+ * v1.0.69: one-shot cleanup for the CareerJet duplicate pile-up (503
+ * rows for 29 real jobs). Collapses to one row per title+company, keeps
+ * the freshest copy, deletes the rest from Postgres + JSON store. The
+ * boot hook runs the same cleanup, so this is for manual re-runs.
+ */
+app.post('/api/admin/jobs/dedupe', requireSystemAdmin, async (req: Request, res: Response) => {
+  try {
+    const result = await dedupeJobsStore('admin');
+    const after = await listPostgresFirstMerged('jobs', academicStore.jobs, fromJobRow, 'Jobs');
+    return res.status(200).json({
+      success: true,
+      ...result,
+      totalAfter: after.length,
+      message: `Removed ${result.removed} stale duplicate job rows; ${after.length} distinct jobs remain.`
+    });
+  } catch (err) {
+    console.error('[POST /api/admin/jobs/dedupe] Error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to dedupe job circulars.' });
   }
 });
 
