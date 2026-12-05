@@ -13865,8 +13865,20 @@ app.post('/api/assignments', async (req: Request, res: Response) => {
 
     academicStore.assignments.unshift(newAsg);
     saveAcademicStore(academicStore);
-    // B19 dual-write.
-    await persistAssignmentToSupabase(newAsg, 'AssignmentCreate');
+    // B19 dual-write — v1.0.75 fail-loud: persistAssignmentToSupabase
+    // throws on a Postgres failure; roll back the JSON write so the
+    // client never sees a fake 201 for an assignment that will vanish
+    // at the next deploy.
+    try {
+      await persistAssignmentToSupabase(newAsg, 'AssignmentCreate');
+    } catch (err) {
+      academicStore.assignments = academicStore.assignments.filter(a => a.id !== asgId);
+      saveAcademicStore(academicStore);
+      return res.status(500).json({
+        success: false,
+        error: `Failed to publish assignment: ${(err as Error).message || 'Postgres write failed.'}`
+      });
+    }
 
     const enriched: AssignmentItem = {
       ...newAsg,
@@ -16357,12 +16369,21 @@ async function persistNoteToSupabase(note: NoteItem, logTag: string): Promise<vo
   }
 }
 
+// B19 dual-write for assignments — FAIL LOUD (v1.0.75). Unlike the
+// sibling persist helpers, this one THROWS on a Postgres write failure
+// instead of warn-and-continue: a swallowed failure once returned 201
+// for assignments that lived only in the JSON store and were wiped by
+// the next deploy. The POST /api/assignments handler catches the throw,
+// rolls back the JSON write, and returns 500 with the real error.
+// When Supabase is not configured (local dev) it still returns early
+// and the JSON-only publish succeeds.
 async function persistAssignmentToSupabase(asg: AssignmentItem, logTag: string): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
     await insertRecordToSupabase('assignments', toAssignmentRow(asg));
   } catch (err) {
-    console.warn(`[${logTag}] Supabase write failed, continuing with JSON store:`, err);
+    console.error(`[${logTag}] Supabase write failed, rolling back the JSON publish:`, err);
+    throw err;
   }
 }
 
