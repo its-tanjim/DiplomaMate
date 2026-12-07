@@ -184,6 +184,15 @@ table.data tr.total td{font-weight:800;background:var(--bg);border-bottom:0}
 .roll-row input{font:inherit;font-size:15px;color:var(--ink);background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-height:44px;flex:1;min-width:160px}
 .roll-row input:focus{outline:2px solid var(--primary);outline-offset:1px;border-color:var(--primary)}
 .hint{font-size:13px;margin-top:8px}
+/* result card (matches the app's gazette page: roll first, alert, semester cards) */
+.btn-ghost{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:#fff;color:#292929;font-size:14px;font-weight:600;cursor:pointer}
+.btn-ghost:hover{background:#f5f5f5}
+.btn-ghost:disabled{opacity:.6;cursor:not-allowed}
+.rchip{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800}
+.rchip-green{background:#d1fae5;color:#065f46}
+.rchip-rose{background:#ffe4e6;color:#9f1239}
+.rchip-teal{background:#ccfbf1;color:#115e59}
+.rchip-blue{background:#2b6fe0;color:#fff}
 @media(max-width:820px){
   .grid{grid-template-columns:repeat(2,1fr)}
   .stats{grid-template-columns:repeat(2,1fr)}
@@ -1158,28 +1167,281 @@ document.addEventListener('DOMContentLoaded', function(){
     if (s === 'droppedOut') return 'Dropped out';
     return s || '—';
   }
-  function renderRollResult(d){
-    if (!rollResult) return;
-    var html = '';
-    var inst = d.institute || {};
-    html += '<div style="border:1px solid var(--line);border-radius:14px;padding:14px;background:#f8fbff">';
-    html += '<p style="margin:0 0 4px"><strong>Board Roll ' + esc(d.roll) + '</strong> · Diploma in Engineering</p>';
-    if (inst.name) html += '<p class="muted" style="margin:0 0 10px">' + esc(inst.name) + (inst.district ? ' · ' + esc(inst.district) : '') + '</p>';
-    var sems = Array.isArray(d.semesterResults) ? d.semesterResults : [];
-    sems.forEach(function(sm){
-      var gpa = (typeof sm.gpa === 'number') ? sm.gpa.toFixed(2) : null;
-      var pub = (sm.publications && sm.publications[0]) || {};
-      var failed = (pub.subjects || []).filter(function(x){ return !x.passed; }).map(function(x){ return x.subCode; });
-      html += '<div style="border-top:1px dashed var(--line);padding:10px 0 2px;margin-top:8px">';
-      html += '<p style="margin:0;display:flex;justify-content:space-between;gap:8px"><strong>Semester ' + sm.semester + '</strong><span>' + (gpa ? 'GPA <strong>' + gpa + '</strong>' : esc(rollStatusText(sm.status))) + (sm.promoted ? ' · Promoted' : '') + '</span></p>';
-      if (failed.length) html += '<p class="muted" style="margin:4px 0 0">Subjects yet to pass: ' + failed.map(esc).join(', ') + '</p>';
-      else if (gpa) html += '<p class="muted" style="margin:4px 0 0">' + esc(rollStatusText(sm.status)) + '</p>';
-      html += '</div>';
+  function formatOrdinal(n){
+    if (n === 1) return '1st';
+    if (n === 2) return '2nd';
+    if (n === 3) return '3rd';
+    return n + 'th';
+  }
+  function formatPubDate(iso){
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  function typeLabelFor(t){
+    if (t === 'P') return 'Practical';
+    if (t === 'T,P') return 'Theory & Practical';
+    return 'Theory';
+  }
+  function setRollHint(msg){ if (rollHint){ rollHint.textContent = msg; rollHint.style.color = ''; } }
+  // Subject names for referred rows: first from the built-in booklist data
+  // (already on the page), then from the live catalogue for codes it lacks.
+  var subjectNameCache = {};
+  function staticSubjectNames(){
+    if (typeof SYLLABUS_DATA === 'undefined') return {};
+    var map = {};
+    Object.keys(SYLLABUS_DATA).forEach(function(reg){
+      var byTech = SYLLABUS_DATA[reg] || {};
+      Object.keys(byTech).forEach(function(t){
+        var bySem = byTech[t] || {};
+        Object.keys(bySem).forEach(function(sm){
+          (bySem[sm] || []).forEach(function(s){
+            if (s.code && (s.name || s.title) && !map[String(s.code)]) map[String(s.code)] = s.name || s.title;
+          });
+        });
+      });
     });
-    html += '<p class="src-note" style="margin:10px 0 0">Source: BTEB Official Gazette (bteb.gov.bd) — via DiplomaMate. <a href="https://btebresultszone.com/results/' + esc(d.roll) + '?curriculumId=diploma_in_engineering" target="_blank" rel="noopener">Also check on BTEB Result Zone &rarr;</a></p>';
-    html += '</div>';
-    rollResult.innerHTML = html;
-    rollResult.hidden = false;
+    return map;
+  }
+  function resolveSubjectNames(codes){
+    var map = staticSubjectNames();
+    Object.keys(subjectNameCache).forEach(function(c){ map[c] = subjectNameCache[c]; });
+    var missing = codes.filter(function(c){ return !map[String(c)]; });
+    if (missing.length === 0) return Promise.resolve(map);
+    return Promise.all(missing.map(function(c){
+      var ctl = ('AbortController' in window) ? new AbortController() : null;
+      var timer = null;
+      if (ctl) { timer = setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 9000); }
+      return fetch(API + '/api/catalog/subjects?search=' + encodeURIComponent(c), {signal: ctl ? ctl.signal : undefined, cache: 'no-store'})
+        .then(function(r){ if (timer) clearTimeout(timer); if (!r.ok) return null; return r.json(); })
+        .then(function(j){
+          var recs = (j && Array.isArray(j.records)) ? j.records : [];
+          if (recs.length === 0) return null;
+          var verified = recs.filter(function(x){ return x.verification_status === 'verified'; });
+          var pick = verified[0] || recs[0];
+          if (pick && pick.subject_name){ subjectNameCache[String(c)] = pick.subject_name; map[String(c)] = pick.subject_name; }
+          return null;
+        })
+        .catch(function(){ if (timer) clearTimeout(timer); return null; });
+    })).then(function(){ return map; });
+  }
+  // Lazy html2canvas (the same library the app uses for its PNG export).
+  var html2canvasPromise = null;
+  function loadHtml2Canvas(){
+    if (window.html2canvas) return Promise.resolve(window.html2canvas);
+    if (html2canvasPromise) return html2canvasPromise;
+    html2canvasPromise = new Promise(function(resolve, reject){
+      var s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+      s.onload = function(){ resolve(window.html2canvas); };
+      s.onerror = function(){ reject(new Error('html2canvas failed to load')); };
+      document.head.appendChild(s);
+    });
+    return html2canvasPromise;
+  }
+  function resultCardNode(){ return document.getElementById('rollResultCard'); }
+  function renderResultPng(){
+    var node = resultCardNode();
+    if (!node) return Promise.resolve(null);
+    var actions = node.querySelector('.rollResultActions');
+    if (actions) actions.style.display = 'none'; // buttons stay off the image, like the app
+    return loadHtml2Canvas().then(function(h2c){
+      return h2c(node, { backgroundColor: '#ffffff', scale: 2, logging: false });
+    }).then(function(canvas){
+      if (actions) actions.style.display = '';
+      return new Promise(function(resolve){ canvas.toBlob(function(b){ resolve(b); }, 'image/png'); });
+    }).catch(function(err){
+      if (actions) actions.style.display = '';
+      throw err;
+    });
+  }
+  function downloadBlob(blob, filename){
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1000);
+  }
+  // Plain-text summary for Copy / Share — same facts as the page.
+  function buildResultText(d){
+    var lines = ['DiplomaMate — BTEB Result', 'Board Roll: ' + d.roll, 'Diploma in Engineering · Regulation ' + d.regulation, (d.institute || {}).name || ''];
+    var yet = (d.currentFailedSubjects || []).length;
+    lines.push(yet > 0 ? yet + ' subjects yet to pass' : 'All passed');
+    var sems = (d.semesterResults || []).slice().sort(function(a,b){ return b.semester - a.semester; });
+    sems.forEach(function(sm){
+      var failed = ((sm.publications && sm.publications[0] && sm.publications[0].subjects) || []).filter(function(x){ return !x.passed; });
+      var head = formatOrdinal(sm.semester) + ' Semester — ' + (sm.status === 'passed' ? 'Passed' + (typeof sm.gpa === 'number' ? ' · GPA ' + sm.gpa.toFixed(2) : '') : failed.length + ' subjects yet to pass');
+      lines.push(head);
+      if (sm.status !== 'passed'){
+        failed.forEach(function(x){
+          lines.push('  ' + x.subCode + ' ' + (subjectNameCache[String(x.subCode)] || '') + ' — ' + typeLabelFor(x.type));
+        });
+      }
+    });
+    lines.push('Source: BTEB Official Gazette (bteb.gov.bd)');
+    return lines.join('\n');
+  }
+  function wireResultActions(d){
+    var card = resultCardNode();
+    if (!card) return;
+    var fileName = 'DiplomaMate-Result-' + d.roll + '.png';
+    var btns = Array.prototype.slice.call(card.querySelectorAll('[data-act]'));
+    function setBusy(busy){ btns.forEach(function(b){ b.disabled = busy; }); }
+    function exportPng(){
+      setBusy(true);
+      return renderResultPng().then(function(blob){
+        setBusy(false);
+        if (!blob){ setRollHint('PNG export failed — try again.'); return null; }
+        return blob;
+      }).catch(function(){ setBusy(false); setRollHint('PNG export failed — try again.'); return null; });
+    }
+    function act(name){
+      if (name === 'copy'){
+        var text = buildResultText(d);
+        function done(ok){ setRollHint(ok ? 'Result copied.' : 'Copy failed — select the text manually.'); }
+        if (navigator.clipboard && navigator.clipboard.writeText){
+          navigator.clipboard.writeText(text).then(function(){ done(true); }, function(){ done(false); });
+        } else {
+          var ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy'); done(true); } catch(e){ done(false); }
+          document.body.removeChild(ta);
+        }
+      } else if (name === 'save'){
+        exportPng().then(function(blob){
+          if (!blob) return;
+          downloadBlob(blob, fileName);
+          setRollHint('Result image saved.');
+        });
+      } else if (name === 'download'){
+        exportPng().then(function(blob){
+          if (!blob) return;
+          downloadBlob(blob, fileName);
+          if (navigator.share && navigator.canShare){
+            try {
+              var file = new File([blob], fileName, { type: 'image/png' });
+              if (navigator.canShare({ files: [file] })){
+                navigator.share({ title: fileName, text: buildResultText(d), files: [file] }).catch(function(){});
+              }
+            } catch(e){}
+          }
+          setRollHint('Result image downloaded.');
+        });
+      } else if (name === 'share'){
+        var text = buildResultText(d);
+        if (navigator.share){
+          exportPng().then(function(blob){
+            if (blob && navigator.canShare){
+              try {
+                var file = new File([blob], fileName, { type: 'image/png' });
+                if (navigator.canShare({ files: [file] })){ navigator.share({ title: fileName, text: text, files: [file] }).catch(function(){}); return; }
+              } catch(e){}
+            }
+            navigator.share({ title: 'DiplomaMate — ' + d.roll, text: text }).catch(function(){});
+          });
+        } else if (navigator.clipboard && navigator.clipboard.writeText){
+          navigator.clipboard.writeText(text).then(function(){ setRollHint('Sharing is not supported here — result copied instead.'); });
+        }
+      }
+    }
+    btns.forEach(function(b){
+      b.addEventListener('click', function(){ act(b.getAttribute('data-act')); });
+    });
+  }
+  // The app's gazette page, rebuilt for the website: roll first, then
+  // regulation + institute, Save / Copy / Download / Share, a centred
+  // yet-to-pass alert, and per-semester cards (newest first) where a
+  // passed semester shows only its GPA. No CGPA, no marks, no guessed
+  // subject names — the gazette publishes none of those.
+  function renderRollResult(d){
+    if (!rollResult) return Promise.resolve();
+    var sems = (d.semesterResults || []).slice().sort(function(a,b){ return b.semester - a.semester; });
+    var yet = (d.currentFailedSubjects || []).length;
+    var codes = [];
+    sems.forEach(function(sm){
+      var failed = ((sm.publications && sm.publications[0] && sm.publications[0].subjects) || []).filter(function(x){ return !x.passed; });
+      failed.forEach(function(x){ if (codes.indexOf(x.subCode) === -1) codes.push(x.subCode); });
+    });
+    return resolveSubjectNames(codes).then(function(names){
+      var inst = d.institute || {};
+      var html = '<div id="rollResultCard" style="background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px">';
+      // Header — roll first, then regulation + institute, actions on the right.
+      html += '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start">';
+      html += '<div style="min-width:0"><h3 style="margin:0;font-size:26px;font-weight:800;letter-spacing:-0.5px;font-family:monospace">' + esc(d.roll) + '</h3>';
+      html += '<p class="muted" style="margin:6px 0 0;font-size:14px">Diploma in Engineering · Regulation ' + esc(d.regulation) + '</p>';
+      if (inst.name) html += '<p class="muted" style="margin:2px 0 0;font-size:14px">' + esc(inst.name) + '</p>';
+      html += '<p class="muted" style="margin:2px 0 0;font-size:12px">Institute Code: <strong>' + esc(inst.code != null ? inst.code : '—') + '</strong> · ' + esc(inst.district || '') + '</p></div>';
+      html += '<div class="rollResultActions" style="display:flex;flex-wrap:wrap;gap:8px">';
+      html += '<button type="button" data-act="save" class="btn-ghost">Save</button>';
+      html += '<button type="button" data-act="copy" class="btn-ghost">Copy</button>';
+      html += '<button type="button" data-act="download" class="btn-ghost">Download</button>';
+      html += '<button type="button" data-act="share" class="btn-ghost">Share</button>';
+      html += '</div></div>';
+      // Yet-to-pass alert — centred, red when pending, green when all passed.
+      if (yet > 0){
+        html += '<div style="margin-top:14px;background:#fff1f2;border:1px solid #fecdd3;border-radius:14px;padding:12px 16px;text-align:center"><strong style="color:#be123c;font-size:14px">' + yet + ' subjects yet to pass</strong></div>';
+      } else {
+        html += '<div style="margin-top:14px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:14px;padding:12px 16px;text-align:center"><strong style="color:#047857;font-size:14px">✓ All passed</strong></div>';
+      }
+      // Per-semester cards — newest first.
+      sems.forEach(function(sm){
+        var isPassed = sm.status === 'passed';
+        var pub = (sm.publications && sm.publications[0]) || {};
+        var failed = (pub.subjects || []).filter(function(x){ return !x.passed; });
+        html += '<div style="margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:14px">';
+        html += '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center">';
+        html += '<h4 style="margin:0;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px"><span style="display:inline-flex;width:32px;height:32px;border-radius:8px;background:#ebf3ff;color:#2b6fe0;align-items:center;justify-content:center;font-size:13px;font-weight:800">' + sm.semester + '</span>' + formatOrdinal(sm.semester) + ' Semester</h4>';
+        html += '<div style="display:flex;flex-wrap:wrap;gap:6px">';
+        if (isPassed) html += '<span class="rchip rchip-green">Passed</span>';
+        else if (failed.length > 0) html += '<span class="rchip rchip-rose">' + failed.length + ' subjects yet to pass</span>';
+        if (sm.promoted) html += '<span class="rchip rchip-teal">Promoted</span>';
+        html += '</div></div>';
+        html += '<div style="margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden">';
+        if (pub.publishedDate){
+          html += '<div style="padding:8px 12px;background:#f5f5f5;border-bottom:1px solid var(--line);font-size:11px;color:#626262">Published: <strong>' + esc(formatPubDate(pub.publishedDate)) + '</strong></div>';
+        }
+        if (isPassed){
+          if (typeof sm.gpa === 'number') html += '<p style="margin:0;padding:12px;font-size:20px;font-weight:800;color:#047857">GPA ' + sm.gpa.toFixed(2) + '</p>';
+          else html += '<p style="margin:0;padding:10px 12px;font-size:13px;color:#047857">✓ All passed</p>';
+        } else if (failed.length > 0){
+          failed.forEach(function(x){
+            var nm = names[String(x.subCode)] || '';
+            html += '<div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid #f0f0f0">';
+            html += '<code style="font-family:monospace;font-size:13px;color:#626262;min-width:52px">' + esc(x.subCode) + '</code>';
+            html += '<span style="flex:1;min-width:0;font-size:15px;color:#be123c;font-weight:600">' + esc(nm) + '</span>';
+            html += '<span style="font-size:12px;color:#626262;border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap">' + esc(typeLabelFor(x.type)) + '</span></div>';
+          });
+        } else {
+          html += '<p style="margin:0;padding:10px 12px;font-size:13px;color:#047857">✓ All passed</p>';
+        }
+        html += '</div></div>';
+      });
+      // Previous semesters — compact GPA history from the latest gazette's
+      // ladder: only semesters with no full card above, never invented.
+      var latest = sems.length ? sems[0] : null;
+      var ladder = (latest && latest.gpaBySemester) || {};
+      var haveCard = {};
+      sems.forEach(function(sm){ haveCard[sm.semester] = true; });
+      var hist = Object.keys(ladder).map(Number).filter(function(n){ return !haveCard[n]; }).sort(function(a,b){ return a - b; });
+      if (hist.length > 0){
+        html += '<div style="margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:14px"><h4 style="margin:0 0 6px;font-size:16px;font-weight:700">Previous semesters</h4>';
+        hist.forEach(function(n){
+          var v = ladder[String(n)];
+          var passed = (typeof v === 'number');
+          html += '<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #f0f0f0"><span style="font-size:14px;font-weight:600">' + formatOrdinal(n) + ' Semester</span><span style="display:flex;gap:6px;align-items:center">';
+          if (passed) html += '<span class="rchip rchip-blue">GPA ' + Number(v).toFixed(2) + '</span><span class="rchip rchip-green">Passed</span>';
+          else html += '<span class="rchip rchip-rose">Referred</span>';
+          html += '</span></div>';
+        });
+        html += '<p class="muted" style="margin:8px 0 0;font-size:11px">From the latest gazette&rsquo;s GPA ladder — a GPA + Passed, or Referred. Nothing is guessed.</p></div>';
+      }
+      html += '<p class="src-note" style="margin:12px 0 0">Source: BTEB Official Gazette (bteb.gov.bd) — via DiplomaMate. <a href="https://btebresultszone.com/results/' + esc(d.roll) + '?curriculumId=diploma_in_engineering" target="_blank" rel="noopener">Also check on BTEB Result Zone &rarr;</a></p>';
+      html += '</div>';
+      rollResult.innerHTML = html;
+      rollResult.hidden = false;
+      wireResultActions(d);
+      setRollHint('Gazette result — Diploma in Engineering only.');
+    });
   }
   function rollGo(){
     var roll = (rollInput.value || '').trim();
