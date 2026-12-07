@@ -20731,25 +20731,42 @@ app.delete('/api/routines/:id', async (req: Request, res: Response) => {
 
 /**
  * Map a stored CaptainRecord to the CaptainApplication shape the admin
- * portal / teacher dashboard render. Fields are 1:1; `status` is cast
- * to CaptainVerificationStatus and endorsement / decision / rejection
+ * portal / teacher dashboard render. `status` is cast to
+ * CaptainVerificationStatus and endorsement / decision / rejection
  * pass through untouched. Optional record fields default to '' so the
  * required CaptainApplication string fields are always present.
+ *
+ * v1.0.77 — live identity enrichment: the application snapshots the
+ * student's identity fields at apply time (see submitCaptainApplication)
+ * and nothing ever syncs the record afterwards, so the card showed the
+ * apply-time copy while the profile showed the live record (e.g.
+ * session 2021-2022 on the card vs 2023-2024 on the profile). When a
+ * live student record is passed, its identity fields win; a live field
+ * that is missing/empty falls back to the application copy, so a field
+ * never renders blank. The application's own fields (status,
+ * appliedAt, endorsement, decision, rejection) are never overridden.
  */
-function toCaptainApplication(record: CaptainRecord): CaptainApplication {
+function liveIdentityValue(liveValue: string | undefined, storedValue: string): string {
+  const v = typeof liveValue === 'string' ? liveValue.trim() : '';
+  return v !== '' ? v : storedValue;
+}
+
+function toCaptainApplication(record: CaptainRecord, liveStudent?: EnrolledStudent): CaptainApplication {
+  const live = liveStudent;
+  const liveSession = live ? getStudentProfileExtension(live).session : undefined;
   return {
     id: record.id,
     studentId: record.studentId,
     studentName: record.studentName,
-    college: record.college,
-    department: record.department,
-    semester: record.semester,
-    shift: record.shift,
-    section: record.section,
-    boardRoll: record.boardRoll || '',
-    regNumber: record.regNumber || '',
-    phone: record.phone || '',
-    session: record.session || '',
+    college: liveIdentityValue(live?.college, record.college),
+    department: liveIdentityValue(live?.department, record.department),
+    semester: (typeof live?.semester === 'number' && Number.isFinite(live.semester) ? live.semester : record.semester) as CaptainApplication['semester'],
+    shift: (live?.shift === 'Morning' || live?.shift === 'Day' ? live.shift : record.shift) as CaptainApplication['shift'],
+    section: (live?.section === 'A1' || live?.section === 'B1' || live?.section === 'A2' || live?.section === 'B2' ? live.section : record.section) as CaptainApplication['section'],
+    boardRoll: liveIdentityValue(live?.boardRoll, record.boardRoll || ''),
+    regNumber: liveIdentityValue(live?.regNumber, record.regNumber || ''),
+    phone: liveIdentityValue(live?.phone, record.phone || ''),
+    session: liveIdentityValue(liveSession, record.session || ''),
     status: record.status as CaptainApplication['status'],
     appliedAt: record.appliedAt,
     verificationFormUrl: record.verificationFormUrl,
@@ -20758,6 +20775,25 @@ function toCaptainApplication(record: CaptainRecord): CaptainApplication {
     adminDecision: record.adminDecision,
     rejectionReason: record.rejectionReason
   };
+}
+
+/**
+ * v1.0.77 — live student record for captain-application display
+ * enrichment. Postgres-first (same as the student login): a missing
+ * Postgres row or a failed query falls back to the JSON store, and a
+ * student in neither store returns undefined (the caller then shows
+ * the application copy). Read-only: this never writes or syncs.
+ */
+async function getLiveStudentForCaptainDisplay(studentId: string): Promise<EnrolledStudent | undefined> {
+  if (isSupabaseConfigured()) {
+    try {
+      const pgStudent = await getStudentById(studentId);
+      if (pgStudent) return pgStudent;
+    } catch (err) {
+      console.warn('[Captains List] Supabase student read failed, falling back to JSON store:', err);
+    }
+  }
+  return academicStore.students.find((account) => account.id === studentId);
 }
 
 /**
@@ -20852,8 +20888,20 @@ app.get('/api/captains', async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, error: 'Forbidden: Your role is not authorized to view captain applications.' });
     }
 
+    // v1.0.77 — display enrichment: identity fields come from the
+    // live student record when one exists (the application copy is a
+    // frozen apply-time snapshot). Looked up once per student, AFTER
+    // role gating, so teacher scoping still reads the stored record's
+    // cohort fields and a missing student falls back to the copy.
+    const liveStudents = new Map<string, EnrolledStudent>();
+    for (const record of visible) {
+      if (liveStudents.has(record.studentId)) continue;
+      const live = await getLiveStudentForCaptainDisplay(record.studentId);
+      if (live) liveStudents.set(record.studentId, live);
+    }
+
     const applications = visible
-      .map(toCaptainApplication)
+      .map((record) => toCaptainApplication(record, liveStudents.get(record.studentId)))
       .sort((a, b) => (Date.parse(b.appliedAt) || 0) - (Date.parse(a.appliedAt) || 0));
 
     return res.status(200).json({ success: true, applications });
