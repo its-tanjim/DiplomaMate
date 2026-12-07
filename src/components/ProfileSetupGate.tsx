@@ -103,8 +103,8 @@ export const ProfileSetupGate: React.FC = () => {
           <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 flex items-start gap-2">
             <Lock className="w-4 h-4 shrink-0 text-blue-600 mt-px" />
             <div>
-              <p className="text-xs font-bold text-slate-800">{t('gate.teacherProfileTitle')}</p>
-              <p className="text-[11px] text-slate-500 mt-0.5">{t('gate.teacherProfileHint')}</p>
+              <p className="text-xs font-bold text-[#292929]">{t('gate.teacherProfileTitle')}</p>
+              <p className="text-[11px] text-[#626262] mt-0.5">{t('gate.teacherProfileHint')}</p>
             </div>
           </div>
         </div>

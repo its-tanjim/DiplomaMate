@@ -3619,7 +3619,7 @@ export const NotesAssignmentsScreen: React.FC = () => {
           onClose={() => setInspectingAssignment(null)}
           labelledBy="notes-submissions-title"
           panelClassName="bg-surface rounded-2xl max-w-2xl w-full p-5 shadow-2xl border border-slate-200 my-8 space-y-4 max-h-[90vh] overflow-y-auto"
-          overlayClassName="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
           showCloseButton={false}
         >
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">

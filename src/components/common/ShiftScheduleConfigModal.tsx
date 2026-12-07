@@ -247,7 +247,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
       onClose={onClose}
       labelledBy="shift-schedule-title"
       panelClassName="bg-surface w-full max-w-2xl rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] flex flex-col shadow-2xl animate-in slide-in-from-bottom duration-200"
-      overlayClassName="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      overlayClassName="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
       showCloseButton={false}
     >
         {/* Header */}
@@ -434,7 +434,7 @@ export const ShiftScheduleConfigModal: React.FC<ShiftScheduleConfigModalProps> =
                       <span className="px-2.5 py-0.5 rounded-lg bg-blue-950 text-white text-xs font-bold">
                         {t('schedule.periodWord')} {slot.periodNumber}
                       </span>
-                      <span className="text-xs font-semibold text-slate-700">
+                      <span className="text-xs font-semibold text-[#292929]">
                         {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">

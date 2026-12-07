@@ -481,6 +481,33 @@
   color: #ffb96e;
 }
 
+/* --- Dark-mode dark fills -------------------------------------------------
+   bg-slate-700/800/900 are used as always-dark fills (dark buttons, the
+   Reminders category segment, the routine day-count badge, the admin lock
+   toggle) with white/light text. The slate remap turns those fills
+   near-white in dark mode (white text on a near-white fill). Restore real
+   dark fills here. Overlays (bg-slate-900/60 etc.) are NOT covered — they
+   were switched to bg-black/* in source instead, which is dark in both
+   themes. Hover variants included: the admin toggle uses hover:bg-slate-800. */
+[data-theme="dark"] .bg-slate-700 {
+  background-color: #333333;
+}
+[data-theme="dark"] .bg-slate-800 {
+  background-color: #262626;
+}
+[data-theme="dark"] .bg-slate-900 {
+  background-color: #292929;
+}
+[data-theme="dark"] .hover\:bg-slate-700:hover {
+  background-color: #404040;
+}
+[data-theme="dark"] .hover\:bg-slate-800:hover {
+  background-color: #333333;
+}
+[data-theme="dark"] .hover\:bg-slate-900:hover {
+  background-color: #333333;
+}
+
 /* --- Error text ---------------------------------------------------------
    #FF3939 error text on white is 3.56:1 — light-theme error text uses
    #DC2626 (4.83:1). Dark mode keeps #FF3939: on dark surfaces it is

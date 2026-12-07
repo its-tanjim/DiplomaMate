@@ -904,7 +904,7 @@ export const WelcomeScreen: React.FC = () => {
                           type="button"
                           onClick={handleGoogleNativeLogin}
                           disabled={socialLoading}
-                          className="w-full py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-bold shadow-sm flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                          className="w-full py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-[#f5f5f5] text-[#292929] text-sm font-bold shadow-sm flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
                         >
                           {socialLoading ? <LiquidFillLoader size={18} /> : (
                             <svg className="w-4 h-4" viewBox="0 0 48 48" aria-hidden="true">

@@ -443,15 +443,15 @@ export const CaptainVerificationScreen: React.FC = () => {
               {/* Teacher Endorsement Info */}
               {myApplication.teacherEndorsement ? (
                 <div className="p-3 bg-teal-50 border border-teal-200 rounded-xl text-xs space-y-1">
-                  <div className="font-bold text-brand-teal flex items-center gap-1">
+                  <div className="font-bold text-[#0f766e] flex items-center gap-1">
                     <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
                     <span>{t('captain.endorsedBy')} {myApplication.teacherEndorsement.teacherName}</span>
                   </div>
-                  <div className="text-slate-600">
+                  <div className="text-[#626262]">
                     {t('captain.designation')} {myApplication.teacherEndorsement.teacherDesignation}
                   </div>
                   {myApplication.teacherEndorsement.comments && (
-                    <div className="italic text-slate-500 text-[11px]">
+                    <div className="italic text-[#6b6b6b] text-[11px]">
                       "{myApplication.teacherEndorsement.comments}"
                     </div>
                   )}

@@ -1902,7 +1902,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           onClose={() => setShowSelectAllConfirm(false)}
           labelledBy="attendance-select-all-title"
           panelClassName="bg-surface rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200"
-          overlayClassName="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-green-100 text-green-700 flex items-center justify-center shrink-0">
@@ -1949,7 +1949,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           onClose={() => setShowOcrModal(false)}
           labelledBy="attendance-ocr-title"
           panelClassName="bg-surface rounded-2xl max-w-2xl w-full p-5 space-y-4 shadow-2xl border border-slate-200 my-8 max-h-[90vh] overflow-y-auto"
-          overlayClassName="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
           showCloseButton={false}
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2242,7 +2242,7 @@ export const TeacherAttendanceSection: React.FC<TeacherAttendanceSectionProps> =
           onClose={() => setShowAuditModal(false)}
           labelledBy="attendance-audit-title"
           panelClassName="bg-surface rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200"
-          overlayClassName="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
           showCloseButton={false}
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
