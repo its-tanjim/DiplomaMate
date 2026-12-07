@@ -10304,7 +10304,14 @@ async function eraseAccountFromSupabase(
     { table: 'campus_notice_reports', column: 'reporter_id', accountTypes: ['student', 'teacher'] },
     // Endorsements a teacher gave are keyed by teacher_id; a deleted
     // teacher's endorsements must not keep endorsing captains.
-    { table: 'pending_teacher_endorsements', column: 'teacher_id', accountTypes: ['teacher'] }
+    { table: 'pending_teacher_endorsements', column: 'teacher_id', accountTypes: ['teacher'] },
+    // v1.0.78 — teacher directory contacts: contacts live in Postgres
+    // ONLY (never in the JSON store) and the boot loader reloads them
+    // from Postgres into the in-memory map. Without this step the
+    // in-memory erase in hardEraseAccountData was undone by the next
+    // restart — Sakibur Rahman (2026-12-07): account deleted, contact
+    // back in Teachers' Contacts after the v1.0.77 deploy reboot.
+    { table: 'teacher_contacts', column: 'teacher_id', accountTypes: ['teacher'] }
   ];
   for (const step of eraseSteps) {
     if (!step.accountTypes.includes(accountType)) continue;
