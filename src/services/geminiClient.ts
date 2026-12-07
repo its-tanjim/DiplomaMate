@@ -1,10 +1,21 @@
+import { JWT } from 'google-auth-library';
+
 /**
  * Gemini document-scan client (server-side only) — item 4.
  *
- * Talks to the Google Gemini API over plain REST:
- *   POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent
- * with the API key in the `x-goog-api-key` header (see
- * https://ai.google.dev/gemini-api/docs/models and the generateContent reference).
+ * Two backends, same models / request shape / retry chain:
+ *   - Vertex AI (preferred when configured): POST
+ *     https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/google/models/{model}:generateContent
+ *     with a service-account OAuth2 Bearer token. This is the fix for the
+ *     AI Studio 400 "User location is not supported" error (2026-12-07):
+ *     the AI Studio call is geo-blocked from Render Singapore even with a
+ *     paid key, so the server calls the same Gemini models through
+ *     Vertex AI instead. Needs VERTEX_PROJECT_ID + VERTEX_LOCATION +
+ *     VERTEX_SERVICE_ACCOUNT_JSON on Render.
+ *   - AI Studio (fallback): POST
+ *     https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent
+ *     with the API key in the `x-goog-api-key` header (see
+ *     https://ai.google.dev/gemini-api/docs/models and the generateContent reference).
  *
  * Model (verified against the official models page, 2026-11-24):
  *   - Default `gemini-3.8-flash` — listed as Stable ("previous-generation Flash").
@@ -40,8 +51,128 @@ export function getGeminiApiKey(): string {
   return (process.env.GEMINI_API_KEY || '').trim();
 }
 
+/**
+ * Vertex AI backend (see the file header). Location defaults to
+ * us-central1 — the region with the widest Gemini model availability.
+ * Override with VERTEX_LOCATION if a nearer region is ever needed.
+ */
+export const VERTEX_DEFAULT_LOCATION = 'us-central1';
+
+export function getVertexProjectId(): string {
+  return (process.env.VERTEX_PROJECT_ID || '').trim();
+}
+
+export function getVertexLocation(): string {
+  return (process.env.VERTEX_LOCATION || '').trim() || VERTEX_DEFAULT_LOCATION;
+}
+
+let cachedVertexRaw = '';
+let cachedVertexParsed: Record<string, unknown> | null = null;
+let vertexJsonErrorLogged = false;
+
+/** Parsed service-account key from VERTEX_SERVICE_ACCOUNT_JSON, or null. */
+export function getVertexServiceAccount(): Record<string, unknown> | null {
+  const raw = (process.env.VERTEX_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) return null;
+  if (raw !== cachedVertexRaw) {
+    cachedVertexRaw = raw;
+    vertexJsonErrorLogged = false;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (typeof parsed.client_email !== 'string' || typeof parsed.private_key !== 'string') {
+        if (!vertexJsonErrorLogged) {
+          vertexJsonErrorLogged = true;
+          console.error('[Vertex] VERTEX_SERVICE_ACCOUNT_JSON is not a service-account key (missing client_email/private_key).');
+        }
+        cachedVertexParsed = null;
+      } else {
+        cachedVertexParsed = parsed;
+      }
+    } catch {
+      if (!vertexJsonErrorLogged) {
+        vertexJsonErrorLogged = true;
+        console.error('[Vertex] VERTEX_SERVICE_ACCOUNT_JSON is not valid JSON.');
+      }
+      cachedVertexParsed = null;
+    }
+  }
+  return cachedVertexParsed;
+}
+
+export function isVertexConfigured(): boolean {
+  return getVertexProjectId().length > 0 && getVertexServiceAccount() !== null;
+}
+
 export function isGeminiConfigured(): boolean {
-  return getGeminiApiKey().length > 0;
+  return isVertexConfigured() || getGeminiApiKey().length > 0;
+}
+
+let vertexJwt: JWT | null = null;
+let vertexBackendLogged = false;
+
+/** Short-lived OAuth2 token for the Vertex service account (auto-refreshed). */
+async function getVertexAccessToken(): Promise<string | null> {
+  const creds = getVertexServiceAccount();
+  if (!creds) return null;
+  try {
+    if (!vertexJwt) {
+      vertexJwt = new JWT({
+        email: creds.client_email as string,
+        key: creds.private_key as string,
+        scopes: ['https://www.googleapis.com/auth/cloud-platform']
+      });
+    }
+    const { token } = await vertexJwt.getAccessToken();
+    if (typeof token === 'string' && token.length > 0) {
+      if (!vertexBackendLogged) {
+        vertexBackendLogged = true;
+        console.log(`[Vertex] using Vertex AI backend (project ${getVertexProjectId()}, location ${getVertexLocation()}).`);
+      }
+      return token;
+    }
+    return null;
+  } catch (err: any) {
+    // Never log the credential — only the failure reason.
+    console.error(`[Vertex] could not mint an access token (${err?.message || 'unknown error'}).`);
+    return null;
+  }
+}
+
+export type GeminiBackend = 'vertex' | 'aistudio';
+
+export interface GeminiRequestTarget {
+  backend: GeminiBackend;
+  url: string;
+  headers: Record<string, string>;
+}
+
+/**
+ * Where one Gemini attempt goes: the Vertex regional endpoint with a
+ * Bearer token when Vertex is configured, else the AI Studio endpoint
+ * with the API key. Returns null only when Vertex is configured but a
+ * token could not be minted (logged by the token helper).
+ */
+export function getVertexEndpoint(model: string): string {
+  const project = getVertexProjectId();
+  const location = getVertexLocation();
+  return `https://${location}-aiplatform.googleapis.com/v1/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(location)}/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
+}
+
+export async function getGeminiRequestTarget(model: string): Promise<GeminiRequestTarget | null> {
+  if (isVertexConfigured()) {
+    const token = await getVertexAccessToken();
+    if (!token) return null;
+    return {
+      backend: 'vertex',
+      url: getVertexEndpoint(model),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+    };
+  }
+  return {
+    backend: 'aistudio',
+    url: `${GEMINI_API_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`,
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': getGeminiApiKey() }
+  };
 }
 
 /**
@@ -225,10 +356,10 @@ function stripJsonFences(text: string): string {
   return t.trim();
 }
 
-function mapGeminiHttpError(status: number, bodyText: string, model: string): { error: string; status: number; retryable: boolean } {
+function mapGeminiHttpError(status: number, bodyText: string, model: string, backend: GeminiBackend = 'aistudio'): { error: string; status: number; retryable: boolean } {
   const body = String(bodyText || '').slice(0, 500);
   const lower = body.toLowerCase();
-  if (status === 400 && (lower.includes('api_key_invalid') || lower.includes('api key not valid') || lower.includes('api-key'))) {
+  if (status === 400 && backend === 'aistudio' && (lower.includes('api_key_invalid') || lower.includes('api key not valid') || lower.includes('api-key'))) {
     return {
       status: 503,
       retryable: false,
@@ -241,7 +372,9 @@ function mapGeminiHttpError(status: number, bodyText: string, model: string): { 
       status: 503,
       retryable: false,
       error:
-        'Gemini rejected the request (unauthorized — HTTP ' + status + '). The GEMINI_API_KEY on Render is missing, invalid, or not enabled for the Gemini API. Check the key in Google AI Studio. No scan data was fabricated.'
+        backend === 'vertex'
+          ? 'Vertex AI rejected the request (unauthorized — HTTP ' + status + '). Check the Vertex service account on Render — VERTEX_SERVICE_ACCOUNT_JSON (Vertex AI User role), VERTEX_PROJECT_ID, and that the Vertex AI API is enabled. No scan data was fabricated.'
+          : 'Gemini rejected the request (unauthorized — HTTP ' + status + '). The GEMINI_API_KEY on Render is missing, invalid, or not enabled for the Gemini API. Check the key in Google AI Studio. No scan data was fabricated.'
     };
   }
   if (status === 404) {
@@ -257,7 +390,9 @@ function mapGeminiHttpError(status: number, bodyText: string, model: string): { 
       status: 503,
       retryable: true,
       error:
-        'Gemini rate limit reached (HTTP 429 — free-tier quota). Please wait a few minutes and retry the scan. No scan data was fabricated.'
+        backend === 'vertex'
+          ? 'Vertex AI rate limit reached (HTTP 429). Please wait a few minutes and retry the scan. No scan data was fabricated.'
+          : 'Gemini rate limit reached (HTTP 429 — free-tier quota). Please wait a few minutes and retry the scan. No scan data was fabricated.'
     };
   }
   if (status >= 500) {
@@ -296,7 +431,6 @@ async function callGeminiJsonAttempt<T>(
   attemptTimeoutMs: number,
   totalBudgetMs: number
 ): Promise<GeminiJsonResult<T>> {
-  const apiKey = getGeminiApiKey();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), attemptTimeoutMs);
   try {
@@ -309,14 +443,21 @@ async function callGeminiJsonAttempt<T>(
     }
     parts.push({ text: options.prompt });
 
+    const target = await getGeminiRequestTarget(model);
+    if (!target) {
+      return {
+        ok: false,
+        error: 'Could not get a Vertex AI access token. Check VERTEX_SERVICE_ACCOUNT_JSON on Render (service-account JSON with the Vertex AI User role) and redeploy. No scan data was fabricated.',
+        errorCode: 'AI_SERVICE_UNAVAILABLE',
+        status: 503,
+        retryable: false
+      };
+    }
     const res = await fetch(
-      `${GEMINI_API_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`,
+      target.url,
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
+        headers: target.headers,
         body: JSON.stringify({
           contents: [{ role: 'user', parts }],
           generationConfig: {
@@ -338,7 +479,7 @@ async function callGeminiJsonAttempt<T>(
 
     const bodyText = await res.text();
     if (!res.ok) {
-      const mapped = mapGeminiHttpError(res.status, bodyText, model);
+      const mapped = mapGeminiHttpError(res.status, bodyText, model, target.backend);
       return { ok: false, error: mapped.error, errorCode: 'AI_SERVICE_UNAVAILABLE', status: mapped.status, retryable: mapped.retryable };
     }
 
@@ -403,8 +544,7 @@ async function callGeminiJsonAttempt<T>(
  * returned verbatim.
  */
 export async function callGeminiJson<T>(options: GeminiJsonOptions): Promise<GeminiJsonResult<T>> {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
+  if (!isGeminiConfigured()) {
     return {
       ok: false,
       error: GEMINI_NOT_CONFIGURED_MESSAGE,
@@ -445,10 +585,10 @@ export type GeminiTextResult =
       retryable: boolean;
     };
 
-function mapGeminiChatHttpError(status: number, bodyText: string, model: string): { error: string; status: number; retryable: boolean } {
+function mapGeminiChatHttpError(status: number, bodyText: string, model: string, backend: GeminiBackend = 'aistudio'): { error: string; status: number; retryable: boolean } {
   const body = String(bodyText || '').slice(0, 500);
   const lower = body.toLowerCase();
-  if (status === 400 && (lower.includes('api_key_invalid') || lower.includes('api key not valid') || lower.includes('api-key'))) {
+  if (status === 400 && backend === 'aistudio' && (lower.includes('api_key_invalid') || lower.includes('api key not valid') || lower.includes('api-key'))) {
     return {
       status: 503,
       retryable: false,
@@ -461,7 +601,9 @@ function mapGeminiChatHttpError(status: number, bodyText: string, model: string)
       status: 503,
       retryable: false,
       error:
-        'Gemini rejected the request (unauthorized — HTTP ' + status + '). The GEMINI_API_KEY on Render is missing, invalid, or not enabled for the Gemini API. Check the key in Google AI Studio.'
+        backend === 'vertex'
+          ? 'Vertex AI rejected the request (unauthorized — HTTP ' + status + '). Check the Vertex service account on Render — VERTEX_SERVICE_ACCOUNT_JSON (Vertex AI User role), VERTEX_PROJECT_ID, and that the Vertex AI API is enabled.'
+          : 'Gemini rejected the request (unauthorized — HTTP ' + status + '). The GEMINI_API_KEY on Render is missing, invalid, or not enabled for the Gemini API. Check the key in Google AI Studio.'
     };
   }
   if (status === 404) {
@@ -476,7 +618,10 @@ function mapGeminiChatHttpError(status: number, bodyText: string, model: string)
     return {
       status: 503,
       retryable: true,
-      error: 'Gemini rate limit reached (HTTP 429 — free-tier quota). Please wait a few minutes and try again.'
+      error:
+        backend === 'vertex'
+          ? 'Vertex AI rate limit reached (HTTP 429). Please wait a few minutes and try again.'
+          : 'Gemini rate limit reached (HTTP 429 — free-tier quota). Please wait a few minutes and try again.'
     };
   }
   if (status >= 500) {
@@ -508,7 +653,6 @@ async function callGeminiTextAttempt(
   attemptTimeoutMs: number,
   totalBudgetMs: number
 ): Promise<GeminiTextResult> {
-  const apiKey = getGeminiApiKey();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), attemptTimeoutMs);
   try {
@@ -526,14 +670,21 @@ async function callGeminiTextAttempt(
     if (options.systemInstruction) {
       body.systemInstruction = { parts: [{ text: options.systemInstruction }] };
     }
+    const target = await getGeminiRequestTarget(model);
+    if (!target) {
+      return {
+        ok: false,
+        error: 'Could not get a Vertex AI access token. Check VERTEX_SERVICE_ACCOUNT_JSON on Render (service-account JSON with the Vertex AI User role) and redeploy.',
+        errorCode: 'AI_SERVICE_UNAVAILABLE',
+        status: 503,
+        retryable: false
+      };
+    }
     const res = await fetch(
-      `${GEMINI_API_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`,
+      target.url,
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
+        headers: target.headers,
         body: JSON.stringify(body),
         signal: controller.signal
       }
@@ -541,7 +692,7 @@ async function callGeminiTextAttempt(
 
     const bodyText = await res.text();
     if (!res.ok) {
-      const mapped = mapGeminiChatHttpError(res.status, bodyText, model);
+      const mapped = mapGeminiChatHttpError(res.status, bodyText, model, target.backend);
       return { ok: false, error: mapped.error, errorCode: 'AI_SERVICE_UNAVAILABLE', status: mapped.status, retryable: mapped.retryable };
     }
 
@@ -595,8 +746,7 @@ async function callGeminiTextAttempt(
  * attempts fail, the primary attempt's error is returned verbatim.
  */
 export async function callGeminiText(options: GeminiTextOptions): Promise<GeminiTextResult> {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
+  if (!isGeminiConfigured()) {
     return {
       ok: false,
       error: AI_CHAT_NOT_CONFIGURED_MESSAGE,
