@@ -578,7 +578,8 @@ body[data-view="more"] footer{display:block}
             <input type="text" id="rollInput" inputmode="numeric" autocomplete="off" placeholder="Board Roll, e.g. 843906" maxlength="6" aria-label="Board Roll">
             <button class="btn" type="button" id="rollGoBtn">See Result</button>
           </div>
-          <p class="hint muted" id="rollHint">Opens btebresultszone.com with the Diploma in Engineering filter applied.</p>
+          <p class="hint muted" id="rollHint">Shows your gazette result right here — from the BTEB Official Gazette.</p>
+          <div id="rollResult" style="margin-top:14px" hidden></div>
         </div>
         <div class="dl-card">
           <h3><svg aria-hidden="true"><use href="#i-bank"/></svg> Official BTEB</h3>
@@ -802,36 +803,65 @@ document.addEventListener('DOMContentLoaded', function(){
   var sylBody = document.getElementById('sylBody');
   var sylTable = document.getElementById('sylTable');
   var sylList = document.getElementById('sylList');
-  var syl = { reg: '2022', tech: 'cst', sem: 4 };
+  /* Live booklists: subjects come from the app API (/api/catalog/subjects),
+     the same catalogue the app reads. The built-in SYLLABUS_DATA stays as
+     the instant + offline fallback. Technology keys are the API canonical
+     keys (tech_cst, ...); the static file's short ids map to them through
+     the BTEB department code — the same table the server uses. */
+  var DEPT_CODE_TO_API_TECH = {'61':'tech_architecture','62':'tech_automobile','63':'tech_chemical','64':'tech_civil','66':'tech_cst','85':'tech_cst','67':'tech_electrical','68':'tech_electronics','69':'tech_food','70':'tech_mechanical','71':'tech_power','72':'tech_rac','73':'tech_telecom','94':'tech_telecom','84':'tech_dtnt','86':'tech_electromedical','87':'tech_mechatronics','88':'tech_construction','90':'tech_environmental','92':'tech_instrumentation'};
+  var syl = { reg: '2022', tech: 'tech_cst', sem: 4 };
+  var apiTechs = null;   // [{key, name, short}] from /api/catalog/coverage
+  var sylReq = 0;        // race guard for the live subject fetch
   function sylReady(){ return typeof TECHNOLOGIES_DATA !== 'undefined' && typeof SYLLABUS_DATA !== 'undefined' && !window.__syllabusFailed; }
+  function staticTechByKey(key){
+    if (typeof TECHNOLOGIES_DATA === 'undefined') return null;
+    for (var i = 0; i < TECHNOLOGIES_DATA.length; i++){
+      var st = TECHNOLOGIES_DATA[i];
+      if (DEPT_CODE_TO_API_TECH[String(st.code)] === key) return st;
+    }
+    return null;
+  }
+  function staticTechIdForKey(key){
+    var st = staticTechByKey(key);
+    return st ? st.id : null;
+  }
+  function sylTechList(){
+    if (apiTechs && apiTechs.length) return apiTechs.slice().sort(function(a,b){ return a.name.localeCompare(b.name); });
+    if (typeof TECHNOLOGIES_DATA === 'undefined') return [];
+    return TECHNOLOGIES_DATA.map(function(t){
+      return { key: DEPT_CODE_TO_API_TECH[String(t.code)] || ('tech_' + t.id), name: t.name, short: t.short };
+    }).sort(function(a,b){ return a.name.localeCompare(b.name); });
+  }
   function sylSubjects(){
     if (!sylReady()) return null;
+    var sid = staticTechIdForKey(syl.tech);
+    if (!sid) return [];
     var r = SYLLABUS_DATA[syl.reg];
-    if (r && r[syl.tech] && r[syl.tech][String(syl.sem)]) return r[syl.tech][String(syl.sem)];
+    if (r && r[sid] && r[sid][String(syl.sem)]) return r[sid][String(syl.sem)];
     return [];
   }
-  function sylRender(){
-    if (!sylReady()){
-      show(sylStatus, 'Booklists data could not be loaded — check your connection and refresh, or explore the subjects in the DiplomaMate app.', true);
-      if (sylTable) sylTable.style.display = 'none';
-      if (sylList) sylList.innerHTML = '';
-      return;
-    }
-    var techs = TECHNOLOGIES_DATA.slice().sort(function(a,b){ return a.name.localeCompare(b.name); });
+  function sylRenderList(list){
+    var techs = sylTechList();
     var tech = null;
-    for (var i = 0; i < techs.length; i++) { if (techs[i].id === syl.tech) tech = techs[i]; }
-    if (!tech) { tech = techs[0]; syl.tech = tech.id; }
+    for (var i = 0; i < techs.length; i++) { if (techs[i].key === syl.tech) tech = techs[i]; }
+    if (!tech) { tech = techs[0]; if (!tech) return; syl.tech = tech.key; }
     if (sylTech.options.length === 0) {
       techs.forEach(function(t){
         var o = document.createElement('option');
-        o.value = t.id; o.textContent = t.name + ' (' + t.short + ')';
+        o.value = t.key; o.textContent = t.name + ' (' + t.short + ')';
         sylTech.appendChild(o);
       });
       sylTech.value = syl.tech;
     }
-    var credits = syl.reg === '2016' ? tech.totalCredits2016 : tech.totalCredits2022;
-    if (sylMeta) sylMeta.textContent = tech.name + ' (' + tech.short + ') — ' + tech.bn_name + ' · ' + credits + ' total credits (' + syl.reg + ' regulation) · ' + tech.description;
-    var list = sylSubjects();
+    var st = staticTechByKey(syl.tech);
+    if (sylMeta){
+      if (st){
+        var credits = syl.reg === '2016' ? st.totalCredits2016 : st.totalCredits2022;
+        sylMeta.textContent = st.name + ' (' + st.short + ') — ' + st.bn_name + ' · ' + credits + ' total credits (' + syl.reg + ' regulation) · ' + st.description;
+      } else {
+        sylMeta.textContent = tech.name + ' (' + tech.short + ') · ' + syl.reg + ' regulation — live catalogue data from the DiplomaMate app.';
+      }
+    }
     if (!list || list.length === 0){
       show(sylStatus, 'No subjects are listed for ' + tech.short + ' semester ' + syl.sem + ' under the ' + syl.reg + ' regulation.', false);
       sylBody.innerHTML = '';
@@ -851,7 +881,51 @@ document.addEventListener('DOMContentLoaded', function(){
     sylBody.innerHTML = html;
     listHtml += '<div class="syl-row total"><div class="syl-code"></div><div class="syl-main"><div class="syl-name">Total \u2014 ' + list.length + ' subjects</div><div class="syl-meta">' + totC + ' credits \u00b7 ' + totM + ' marks</div></div></div>';
     if (sylList) sylList.innerHTML = listHtml;
+    if (sylTable) sylTable.style.display = '';
   }
+  function sylRender(){
+    if (!sylReady() && !(apiTechs && apiTechs.length)){
+      show(sylStatus, 'Booklists data could not be loaded — check your connection and refresh, or explore the subjects in the DiplomaMate app.', true);
+      if (sylTable) sylTable.style.display = 'none';
+      if (sylList) sylList.innerHTML = '';
+      return;
+    }
+    // Instant render from the built-in list, then upgrade from the live API.
+    sylRenderList(sylSubjects());
+    var myReq = ++sylReq;
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = null;
+    if (ctl) { timer = setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 9000); }
+    fetch(API + '/api/catalog/subjects?technology=' + encodeURIComponent(syl.tech) + '&regulation=' + encodeURIComponent(syl.reg) + '&semester=' + syl.sem, {signal: ctl ? ctl.signal : undefined, cache: 'no-store'})
+      .then(function(r){ if (timer) clearTimeout(timer); if (!r.ok) throw new Error('bad'); return r.json(); })
+      .then(function(j){
+        if (myReq !== sylReq) return; // selection changed since — stale
+        var recs = (j && Array.isArray(j.records)) ? j.records : [];
+        if (recs.length === 0) return; // keep the built-in list
+        var live = recs.map(function(x){
+          return { code: x.subject_code, name: x.subject_name, t: x.theory_per_week, p: x.practical_per_week, c: x.credits, marks: x.marks };
+        });
+        sylRenderList(live);
+      })
+      .catch(function(){ if (timer) clearTimeout(timer); /* built-in list stays */ });
+  }
+  // Technology list from the live catalogue (adds the technologies the
+  // built-in file does not have yet); falls back to the built-in list.
+  (function loadSylTechs(){
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = null;
+    if (ctl) { timer = setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 9000); }
+    fetch(API + '/api/catalog/coverage', {signal: ctl ? ctl.signal : undefined, cache: 'no-store'})
+      .then(function(r){ if (timer) clearTimeout(timer); if (!r.ok) throw new Error('bad'); return r.json(); })
+      .then(function(j){
+        var list = (j && Array.isArray(j.technologies)) ? j.technologies : [];
+        if (list.length === 0) return;
+        apiTechs = list.map(function(t){ return { key: t.technology_key, name: t.technology, short: t.shortCode }; });
+        if (sylTech){ sylTech.innerHTML = ''; }
+        sylRender();
+      })
+      .catch(function(){ if (timer) clearTimeout(timer); });
+  })();
   if (sylTech && sylSem){
     for (var s = 1; s <= 8; s++){
       var b = document.createElement('button');
@@ -879,13 +953,15 @@ document.addEventListener('DOMContentLoaded', function(){
     sylRender();
   }
 
-  /* ---------- Polytechnics ---------- */
+  /* ---------- Polytechnics (live from the app API, static file as fallback) ---------- */
   var polySearch = document.getElementById('polySearch');
   var polyDiv = document.getElementById('polyDiv');
   var polyGrid = document.getElementById('polyGrid');
   var polyCount = document.getElementById('polyCount');
   var polyStatus = document.getElementById('polyStatus');
-  function polyReady(){ return typeof POLYTECHNIC_DATA !== 'undefined' && !window.__polyFailed; }
+  var apiPoly = null; // institutes from /api/polytechnics when reachable
+  function polyList(){ return apiPoly || (typeof POLYTECHNIC_DATA !== 'undefined' ? POLYTECHNIC_DATA : null); }
+  function polyReady(){ var l = polyList(); return !!l && (apiPoly !== null || !window.__polyFailed); }
   function polyRender(){
     if (!polyReady()){
       show(polyStatus, 'Polytechnic data could not be loaded — check your connection and refresh, or see the full list in the DiplomaMate app.', true);
@@ -894,12 +970,12 @@ document.addEventListener('DOMContentLoaded', function(){
     }
     var q = (polySearch.value || '').trim().toLowerCase();
     var div = polyDiv.value || '';
-    var list = POLYTECHNIC_DATA.filter(function(p){
+    var list = polyList().filter(function(p){
       if (div && p.division !== div) return false;
       if (q && (p.name + ' ' + p.bn_name + ' ' + p.district).toLowerCase().indexOf(q) === -1) return false;
       return true;
     });
-    if (polyCount) polyCount.textContent = 'Showing ' + list.length + ' of ' + POLYTECHNIC_DATA.length + ' institutes';
+    if (polyCount) polyCount.textContent = 'Showing ' + list.length + ' of ' + polyList().length + ' institutes';
     if (list.length === 0){
       polyGrid.innerHTML = '<p class="muted" style="grid-column:1/-1;text-align:center">No institute matches that search.</p>';
       return;
@@ -919,6 +995,21 @@ document.addEventListener('DOMContentLoaded', function(){
     polyDiv.addEventListener('change', polyRender);
     polyRender();
   }
+  // Live polytechnic list from the app API; the built-in file stays as fallback.
+  (function loadPoly(){
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = null;
+    if (ctl) { timer = setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 9000); }
+    fetch(API + '/api/polytechnics', {signal: ctl ? ctl.signal : undefined, cache: 'no-store'})
+      .then(function(r){ if (timer) clearTimeout(timer); if (!r.ok) throw new Error('bad'); return r.json(); })
+      .then(function(j){
+        var list = (j && Array.isArray(j.institutes)) ? j.institutes : [];
+        if (list.length === 0) return;
+        apiPoly = list;
+        polyRender();
+      })
+      .catch(function(){ if (timer) clearTimeout(timer); });
+  })();
 
   /* ---------- CGPA calculator (BTEB weights per regulation) ---------- */
   var CGPA_REGULATIONS = {
@@ -1055,10 +1146,41 @@ document.addEventListener('DOMContentLoaded', function(){
     cgpaCalc();
   }
 
-  /* ---------- Results: BTEB Result Zone roll link ---------- */
+  /* ---------- Results: gazette lookup on this page ---------- */
   var rollInput = document.getElementById('rollInput');
   var rollGoBtn = document.getElementById('rollGoBtn');
   var rollHint = document.getElementById('rollHint');
+  var rollResult = document.getElementById('rollResult');
+  var rollReq = 0;
+  function rollStatusText(s){
+    if (s === 'passed') return 'Passed';
+    if (s === 'referred') return 'Referred';
+    if (s === 'droppedOut') return 'Dropped out';
+    return s || '—';
+  }
+  function renderRollResult(d){
+    if (!rollResult) return;
+    var html = '';
+    var inst = d.institute || {};
+    html += '<div style="border:1px solid var(--line);border-radius:14px;padding:14px;background:#f8fbff">';
+    html += '<p style="margin:0 0 4px"><strong>Board Roll ' + esc(d.roll) + '</strong> · Diploma in Engineering</p>';
+    if (inst.name) html += '<p class="muted" style="margin:0 0 10px">' + esc(inst.name) + (inst.district ? ' · ' + esc(inst.district) : '') + '</p>';
+    var sems = Array.isArray(d.semesterResults) ? d.semesterResults : [];
+    sems.forEach(function(sm){
+      var gpa = (typeof sm.gpa === 'number') ? sm.gpa.toFixed(2) : null;
+      var pub = (sm.publications && sm.publications[0]) || {};
+      var failed = (pub.subjects || []).filter(function(x){ return !x.passed; }).map(function(x){ return x.subCode; });
+      html += '<div style="border-top:1px dashed var(--line);padding:10px 0 2px;margin-top:8px">';
+      html += '<p style="margin:0;display:flex;justify-content:space-between;gap:8px"><strong>Semester ' + sm.semester + '</strong><span>' + (gpa ? 'GPA <strong>' + gpa + '</strong>' : esc(rollStatusText(sm.status))) + (sm.promoted ? ' · Promoted' : '') + '</span></p>';
+      if (failed.length) html += '<p class="muted" style="margin:4px 0 0">Subjects yet to pass: ' + failed.map(esc).join(', ') + '</p>';
+      else if (gpa) html += '<p class="muted" style="margin:4px 0 0">' + esc(rollStatusText(sm.status)) + '</p>';
+      html += '</div>';
+    });
+    html += '<p class="src-note" style="margin:10px 0 0">Source: BTEB Official Gazette (bteb.gov.bd) — via DiplomaMate. <a href="https://btebresultszone.com/results/' + esc(d.roll) + '?curriculumId=diploma_in_engineering" target="_blank" rel="noopener">Also check on BTEB Result Zone &rarr;</a></p>';
+    html += '</div>';
+    rollResult.innerHTML = html;
+    rollResult.hidden = false;
+  }
   function rollGo(){
     var roll = (rollInput.value || '').trim();
     if (!/^\d{6}$/.test(roll)){
@@ -1066,8 +1188,32 @@ document.addEventListener('DOMContentLoaded', function(){
       if (rollInput) rollInput.focus();
       return;
     }
-    if (rollHint){ rollHint.textContent = 'Opens btebresultszone.com with the Diploma in Engineering filter applied.'; rollHint.style.color = ''; }
-    window.open('https://btebresultszone.com/results/' + roll + '?curriculumId=diploma_in_engineering', '_blank', 'noopener');
+    if (rollHint){ rollHint.textContent = 'Checking the BTEB gazette…'; rollHint.style.color = ''; }
+    if (rollResult){ rollResult.hidden = true; rollResult.innerHTML = ''; }
+    var myReq = ++rollReq;
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = null;
+    if (ctl) { timer = setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 15000); }
+    fetch(API + '/api/results/gazette?roll=' + encodeURIComponent(roll), {signal: ctl ? ctl.signal : undefined, cache: 'no-store'})
+      .then(function(r){ if (timer) clearTimeout(timer); if (!r.ok) throw new Error('bad'); return r.json(); })
+      .then(function(j){
+        if (myReq !== rollReq) return;
+        if (j && j.available && j.data){ renderRollResult(j.data); if (rollHint) rollHint.textContent = 'Gazette result — Diploma in Engineering only.'; return; }
+        if (rollResult){
+          rollResult.innerHTML = '<p style="margin:0">No gazette result was found for roll <strong>' + esc(roll) + '</strong>. Check the roll number, or try the official portals below.</p>';
+          rollResult.hidden = false;
+        }
+        if (rollHint){ rollHint.textContent = 'Not found in the gazette — you can also check BTEB Result Zone or the Official BTEB portal below.'; }
+      })
+      .catch(function(){
+        if (timer) clearTimeout(timer);
+        if (myReq !== rollReq) return;
+        if (rollResult){
+          rollResult.innerHTML = '<p style="margin:0">Could not reach the gazette right now — try again, or check <a href="https://btebresultszone.com/results/' + esc(roll) + '?curriculumId=diploma_in_engineering" target="_blank" rel="noopener">BTEB Result Zone</a>.</p>';
+          rollResult.hidden = false;
+        }
+        if (rollHint){ rollHint.textContent = 'Gazette lookup failed — please try again.'; }
+      });
   }
   if (rollGoBtn && rollInput){
     rollGoBtn.addEventListener('click', rollGo);

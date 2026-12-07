@@ -15037,6 +15037,34 @@ app.get('/api/catalog/coverage', (_req: Request, res: Response) => {
 });
 
 /**
+ * 11B-2. PUBLIC POLYTECHNICS DIRECTORY (`GET /api/polytechnics`)
+ * - Serves the 54 government polytechnic institutes from the committed
+ *   `data/polytechnics.json` (single source of truth). The website reads
+ *   this with no login — like /api/catalog/subjects and /api/notices/bteb
+ *   — so the website list updates whenever this file is updated and the
+ *   server is redeployed. The website's `website/data/polytechnics.js`
+ *   stays as the offline fallback copy of the same list.
+ */
+const POLYTECHNICS_FILE = path.join(DATA_DIR, 'polytechnics.json');
+let polytechnicsDirectory: any[] = [];
+try {
+  const parsedPolytechnics = JSON.parse(fs.readFileSync(POLYTECHNICS_FILE, 'utf-8'));
+  polytechnicsDirectory = Array.isArray(parsedPolytechnics?.institutes)
+    ? parsedPolytechnics.institutes
+    : [];
+} catch (err) {
+  console.warn('[Polytechnics] Could not load data/polytechnics.json:', err);
+}
+
+app.get('/api/polytechnics', (_req: Request, res: Response) => {
+  return res.status(200).json({
+    success: true,
+    count: polytechnicsDirectory.length,
+    institutes: polytechnicsDirectory
+  });
+});
+
+/**
  * 11C. ADMIN ONLY: LOAD STARTER JSON OR 10 UPLOADED DEPARTMENT DATASETS FOR PREVIEW
  */
 app.get('/api/admin/catalog/starter-json', requireSystemAdmin, (req: Request, res: Response) => {
