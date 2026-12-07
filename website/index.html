@@ -352,12 +352,12 @@ body[data-view="more"] footer{display:block}
       <p class="bn">ডিপ্লোমা শিক্ষার্থীদের সবকিছু — এক অ্যাপে।</p>
       <p class="sub">Results, class routine, community, attendance, notes, jobs and notices — DiplomaMate keeps your whole polytechnic life in one place. Free on Android and the web.</p>
       <div class="cta-row">
-        <a class="btn" id="apkBtn" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.80-debug.apk">Download APK</a>
+        <a class="btn" id="apkBtn" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.81-debug.apk">Download APK</a>
         <a class="btn" href="https://diplomamate.online/">Open Web App</a>
       </div>
       <div class="live-line">
         <span><span class="dot grey" id="statusDot"></span><span id="statusText">Checking server…</span></span>
-        <span>Latest version: <b id="verLabel">v1.0.80</b></span>
+        <span>Latest version: <b id="verLabel">v1.0.81</b></span>
         <span>Android 9+ &middot; Web &middot; PWA</span>
       </div>
     </div>
@@ -649,8 +649,8 @@ body[data-view="more"] footer{display:block}
         <div class="dl-card">
           <h3><svg aria-hidden="true"><use href="#i-phone"/></svg> Android App</h3>
           <p>Full DiplomaMate experience on your phone. Install the APK directly — no Play Store needed.</p>
-          <a class="btn" id="apkBtn2" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.80-debug.apk">Download APK</a>
-          <p class="ver" id="apkVer">Latest version: v1.0.80 &middot; Android 9 or newer</p>
+          <a class="btn" id="apkBtn2" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.81-debug.apk">Download APK</a>
+          <p class="ver" id="apkVer">Latest version: v1.0.81 &middot; Android 9 or newer</p>
           <ol class="howto" style="margin-top:14px">
             <li>Tap Download APK</li>
             <li>Open the downloaded file</li>
@@ -696,7 +696,7 @@ body[data-view="more"] footer{display:block}
       <div>
         <h4>App</h4>
         <a href="https://diplomamate.online/">Open Web App</a>
-        <a id="apkFoot" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.80-debug.apk">Download APK</a>
+        <a id="apkFoot" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.81-debug.apk">Download APK</a>
       </div>
       <div>
         <h4>Legal</h4>
@@ -731,8 +731,8 @@ window.__dataFail = function(name){ window['__' + name + 'Failed'] = true; };
 <script>
 (function(){
   var API = 'https://api.diplomamate.online';
-  var FALLBACK_APK = 'https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.80-debug.apk';
-  var FALLBACK_VER = 'v1.0.80';
+  var FALLBACK_APK = 'https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.81-debug.apk';
+  var FALLBACK_VER = 'v1.0.81';
   document.getElementById('year').textContent = new Date().getFullYear();
   function setApk(url, ver){
     ['apkBtn','apkBtn2','apkFoot'].forEach(function(id){ var el = document.getElementById(id); if (el) el.href = url; });
@@ -1178,10 +1178,51 @@ document.addEventListener('DOMContentLoaded', function(){
     if (isNaN(d.getTime())) return iso;
     return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   }
-  function typeLabelFor(t){
-    if (t === 'P') return 'Practical';
-    if (t === 'T,P') return 'Theory & Practical';
-    return 'Theory';
+  // v1.0.81: failed-component label from the gazette's own marker
+  // ONLY. 'P' = failed in practical, 'T,P' = failed in both. An
+  // unmarked subject returns '' — no component is ever claimed for
+  // it, and the parser's default 'T' is not evidence of a theory
+  // failure.
+  function failedComponentLabelFor(t){
+    if (t === 'P') return 'Failed in Practical';
+    if (t === 'T,P') return 'Failed in Theory & Practical';
+    return '';
+  }
+  // v1.0.81: the failed subjects of one semester's card — only its
+  // own subjects (a publication subject belongs to the card when
+  // its originSemester matches, or is absent on old payloads),
+  // plus still-failed subjects whose origin is this semester even
+  // when this publication did not name them (later re-exam).
+  // Carried subjects never pile into the latest card.
+  function cardFailedSubjects(d, sm){
+    var pub = (sm.publications && sm.publications[0]) || {};
+    var out = (pub.subjects || []).filter(function(x){ return !x.passed && (x.originSemester == null || Number(x.originSemester) === sm.semester); });
+    var seen = {};
+    out.forEach(function(x){ seen[String(x.subCode)] = true; });
+    (d.currentFailedSubjects || []).forEach(function(x){
+      if (Number(x.originSemester) === sm.semester && !seen[String(x.subCode)]){
+        seen[String(x.subCode)] = true;
+        out.push({ subCode: x.subCode, type: x.type, passed: false, originSemester: x.originSemester });
+      }
+    });
+    return out;
+  }
+  // v1.0.81: still-failed subjects whose origin semester has no
+  // card (its gazette is not indexed). Shown in their own group
+  // with the origin tagged — never hidden inside the latest card.
+  function stillReferredOrphans(d){
+    var haveCard = {};
+    (d.semesterResults || []).forEach(function(sm){ haveCard[sm.semester] = true; });
+    var seen = {};
+    var out = [];
+    (d.currentFailedSubjects || []).forEach(function(x){
+      if (haveCard[Number(x.originSemester)]) return;
+      if (seen[String(x.subCode)]) return;
+      seen[String(x.subCode)] = true;
+      out.push(x);
+    });
+    out.sort(function(a,b){ return Number(a.originSemester) - Number(b.originSemester) || String(a.subCode).localeCompare(String(b.subCode)); });
+    return out;
   }
   function setRollHint(msg){ if (rollHint){ rollHint.textContent = msg; rollHint.style.color = ''; } }
   // Subject names for referred rows: first from the built-in booklist data
@@ -1269,15 +1310,23 @@ document.addEventListener('DOMContentLoaded', function(){
     lines.push(yet > 0 ? yet + ' subjects yet to pass' : 'All passed');
     var sems = (d.semesterResults || []).slice().sort(function(a,b){ return b.semester - a.semester; });
     sems.forEach(function(sm){
-      var failed = ((sm.publications && sm.publications[0] && sm.publications[0].subjects) || []).filter(function(x){ return !x.passed; });
+      var failed = cardFailedSubjects(d, sm);
       var head = formatOrdinal(sm.semester) + ' Semester — ' + (sm.status === 'passed' ? 'Passed' + (typeof sm.gpa === 'number' ? ' · GPA ' + sm.gpa.toFixed(2) : '') : failed.length + ' subjects yet to pass');
       lines.push(head);
       if (sm.status !== 'passed'){
         failed.forEach(function(x){
-          lines.push('  ' + x.subCode + ' ' + (subjectNameCache[String(x.subCode)] || '') + ' — ' + typeLabelFor(x.type));
+          var comp = failedComponentLabelFor(x.type);
+          lines.push('  ' + x.subCode + ' ' + (subjectNameCache[String(x.subCode)] || '') + ' — ' + (comp || 'Yet to pass'));
         });
       }
     });
+    var orphans = stillReferredOrphans(d);
+    if (orphans.length > 0){
+      lines.push('Referred subjects from earlier semesters');
+      orphans.forEach(function(x){
+        lines.push('  ' + x.subCode + ' ' + (subjectNameCache[String(x.subCode)] || '') + ' — ' + formatOrdinal(Number(x.originSemester)) + ' Semester — Yet to pass');
+      });
+    }
     lines.push('Source: BTEB Official Gazette (bteb.gov.bd)');
     return lines.join('\n');
   }
@@ -1359,9 +1408,9 @@ document.addEventListener('DOMContentLoaded', function(){
     var yet = (d.currentFailedSubjects || []).length;
     var codes = [];
     sems.forEach(function(sm){
-      var failed = ((sm.publications && sm.publications[0] && sm.publications[0].subjects) || []).filter(function(x){ return !x.passed; });
-      failed.forEach(function(x){ if (codes.indexOf(x.subCode) === -1) codes.push(x.subCode); });
+      cardFailedSubjects(d, sm).forEach(function(x){ if (codes.indexOf(x.subCode) === -1) codes.push(x.subCode); });
     });
+    stillReferredOrphans(d).forEach(function(x){ if (codes.indexOf(x.subCode) === -1) codes.push(x.subCode); });
     return resolveSubjectNames(codes).then(function(names){
       var inst = d.institute || {};
       var html = '<div id="rollResultCard" style="background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px">';
@@ -1387,7 +1436,7 @@ document.addEventListener('DOMContentLoaded', function(){
       sems.forEach(function(sm){
         var isPassed = sm.status === 'passed';
         var pub = (sm.publications && sm.publications[0]) || {};
-        var failed = (pub.subjects || []).filter(function(x){ return !x.passed; });
+        var failed = cardFailedSubjects(d, sm);
         html += '<div style="margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:14px">';
         html += '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center">';
         html += '<h4 style="margin:0;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px"><span style="display:inline-flex;width:32px;height:32px;border-radius:8px;background:#ebf3ff;color:#2b6fe0;align-items:center;justify-content:center;font-size:13px;font-weight:800">' + sm.semester + '</span>' + formatOrdinal(sm.semester) + ' Semester</h4>';
@@ -1406,24 +1455,60 @@ document.addEventListener('DOMContentLoaded', function(){
         } else if (failed.length > 0){
           failed.forEach(function(x){
             var nm = names[String(x.subCode)] || '';
+            var comp = failedComponentLabelFor(x.type);
             html += '<div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid #f0f0f0">';
             html += '<code style="font-family:monospace;font-size:13px;color:#626262;min-width:52px">' + esc(x.subCode) + '</code>';
             html += '<span style="flex:1;min-width:0;font-size:15px;color:#be123c;font-weight:600">' + esc(nm) + '</span>';
-            html += '<span style="font-size:12px;color:#626262;border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap">' + esc(typeLabelFor(x.type)) + '</span></div>';
+            if (x.originSemester != null && Number(x.originSemester) !== sm.semester){
+              html += '<span style="font-size:11px;color:#475569;background:#f1f5f9;border-radius:10px;padding:1px 8px;font-weight:700;white-space:nowrap">' + esc(formatOrdinal(Number(x.originSemester)) + ' Semester') + '</span>';
+            }
+            if (comp){
+              html += '<span style="font-size:12px;color:#be123c;background:#ffe4e6;border-radius:10px;padding:1px 8px;font-weight:700;white-space:nowrap">' + esc(comp) + '</span>';
+            }
+            html += '</div>';
           });
         } else {
           html += '<p style="margin:0;padding:10px 12px;font-size:13px;color:#047857">✓ All passed</p>';
         }
         html += '</div></div>';
       });
-      // Previous semesters — compact GPA history from the latest gazette's
-      // ladder: only semesters with no full card above, never invented.
-      var latest = sems.length ? sems[0] : null;
-      var ladder = (latest && latest.gpaBySemester) || {};
+      // Still referred from earlier semesters (v1.0.81): still-failed
+      // subjects whose origin semester has no card. Tagged with
+      // their origin semester, never hidden in the latest card.
       var haveCard = {};
       sems.forEach(function(sm){ haveCard[sm.semester] = true; });
+      var orphans = stillReferredOrphans(d);
+      if (orphans.length > 0){
+        html += '<div style="margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:14px"><h4 style="margin:0 0 6px;font-size:16px;font-weight:700">Referred subjects from earlier semesters</h4>';
+        orphans.forEach(function(x){
+          var nm = names[String(x.subCode)] || '';
+          var comp = failedComponentLabelFor(x.type);
+          html += '<div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid #f0f0f0">';
+          html += '<code style="font-family:monospace;font-size:13px;color:#626262;min-width:52px">' + esc(x.subCode) + '</code>';
+          html += '<span style="flex:1;min-width:0;font-size:15px;color:#be123c;font-weight:600">' + esc(nm) + '</span>';
+          if (x.originSemester != null){
+            html += '<span style="font-size:11px;color:#475569;background:#f1f5f9;border-radius:10px;padding:1px 8px;font-weight:700;white-space:nowrap">' + esc(formatOrdinal(Number(x.originSemester)) + ' Semester') + '</span>';
+          }
+          html += '<span style="font-size:12px;color:#be123c;background:#ffe4e6;border-radius:10px;padding:1px 8px;font-weight:700;white-space:nowrap">' + esc(comp || 'Yet to pass') + '</span></div>';
+        });
+        html += '</div>';
+      }
+      // Previous semesters — compact GPA history from the gazette
+      // ladders (merged across entries, latest wins per semester):
+      // only semesters with no full card above, never invented.
+      // Gap rows (v1.0.81): semesters at or below the latest
+      // published one with no card AND no ladder entry — the
+      // gazette is not indexed yet.
+      var ladder = {};
+      sems.slice().sort(function(a,b){ return a.semester - b.semester; }).forEach(function(sm){
+        var m = sm.gpaBySemester || {};
+        Object.keys(m).forEach(function(k){ ladder[k] = m[k]; });
+      });
+      var latestSem = sems.length ? Math.max.apply(null, sems.map(function(s){ return s.semester; })) : 0;
       var hist = Object.keys(ladder).map(Number).filter(function(n){ return !haveCard[n]; }).sort(function(a,b){ return a - b; });
-      if (hist.length > 0){
+      var gaps = [];
+      for (var n = 1; n <= latestSem; n++){ if (!haveCard[n] && ladder[String(n)] === undefined) gaps.push(n); }
+      if (hist.length > 0 || gaps.length > 0){
         html += '<div style="margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:14px"><h4 style="margin:0 0 6px;font-size:16px;font-weight:700">Previous semesters</h4>';
         hist.forEach(function(n){
           var v = ladder[String(n)];
@@ -1433,7 +1518,10 @@ document.addEventListener('DOMContentLoaded', function(){
           else html += '<span class="rchip rchip-rose">Referred</span>';
           html += '</span></div>';
         });
-        html += '<p class="muted" style="margin:8px 0 0;font-size:11px">From the latest gazette&rsquo;s GPA ladder — a GPA + Passed, or Referred. Nothing is guessed.</p></div>';
+        gaps.forEach(function(n){
+          html += '<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #f0f0f0"><span style="font-size:14px;font-weight:600">' + formatOrdinal(n) + ' Semester</span><span class="rchip" style="background:#f1f5f9;color:#475569">Gazette not indexed yet</span></div>';
+        });
+        html += '<p class="muted" style="margin:8px 0 0;font-size:11px">From the gazette&rsquo;s GPA ladder — a GPA + Passed, or Referred. Nothing is guessed.</p></div>';
       }
       html += '<p class="src-note" style="margin:12px 0 0">Source: BTEB Official Gazette (bteb.gov.bd) — via DiplomaMate. <a href="https://btebresultszone.com/results/' + esc(d.roll) + '?curriculumId=diploma_in_engineering" target="_blank" rel="noopener">Also check on BTEB Result Zone &rarr;</a></p>';
       html += '</div>';

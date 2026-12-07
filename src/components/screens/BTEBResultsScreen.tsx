@@ -1,6 +1,7 @@
 import { apiFetch } from '../../services/apiClient';
 import { LiquidFillLoader } from '../LiquidFillLoader';
 import { buildGazetteResultView } from '../../utils/gazetteResultView';
+import { resolveStrictTechnology } from '../../data/directoryData';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import html2canvas from 'html2canvas';
 import { Capacitor } from '@capacitor/core';
@@ -564,7 +565,16 @@ export const BTEBResultsScreen: React.FC = () => {
     const native = gazetteResult;
     // v1.0.62 — Result Zone format view-model: full semester subject
     // lists from the catalog, "Not yet graded" for the next semester.
-    const view = buildGazetteResultView(native);
+    // The student's own technology (from their profile) beats guessing
+    // from codes — common subjects (Mathematics, English) appear in
+    // many technologies, so code inference alone often returns null
+    // and the full lists collapse. Only for the student's own roll;
+    // any other roll keeps code inference.
+    const selfTechnology =
+      String(native.roll) === String(userProfile.boardRoll || '')
+        ? resolveStrictTechnology(userProfile.department ?? null)?.name ?? null
+        : null;
+    const view = buildGazetteResultView(native, selfTechnology);
     const failedNow = view.yetToPass;
     const formatPubDate = (iso: string) => {
       const d = new Date(iso);
@@ -604,11 +614,31 @@ export const BTEBResultsScreen: React.FC = () => {
         lines.push(head);
         if (!isPassed) {
           for (const sub of sem.subjects) {
-            lines.push(`  ${sub.code} ${sub.name} — ${sub.status === 'failed' ? t('results.gazetteYetToPassBadge') : sub.status === 'not_graded' ? t('results.gazetteNotYetGraded') : t('results.gazettePassed')}`);
+            const originTag =
+              sub.originSemester >= 1 && sub.originSemester !== sem.semester
+                ? ` · ${formatOrdinal(sub.originSemester)} ${t('results.semesterWord')}`
+                : '';
+            const componentTag =
+              sub.status === 'failed' && sub.failedComponent === 'practical'
+                ? ` · ${t('results.gazetteFailedPractical')}`
+                : sub.status === 'failed' && sub.failedComponent === 'both'
+                  ? ` · ${t('results.gazetteFailedBoth')}`
+                  : '';
+            lines.push(`  ${sub.code} ${sub.name} — ${sub.status === 'failed' ? t('results.gazetteYetToPassBadge') : sub.status === 'not_graded' ? t('results.gazetteNotYetGraded') : t('results.gazettePassed')}${originTag}${componentTag}`);
           }
         }
       }
-      if (view.gpaHistory.length > 0) {
+      // Still-referred subjects from earlier semesters (v1.0.81): each
+      // with its origin semester, never hidden inside the latest card.
+      if (view.stillReferredOrphans.length > 0) {
+        lines.push(t('results.gazetteStillReferred'));
+        for (const sub of view.stillReferredOrphans) {
+          lines.push(
+            `  ${sub.code} ${sub.name} — ${formatOrdinal(sub.originSemester)} ${t('results.semesterWord')} — ${t('results.gazetteYetToPassBadge')}`
+          );
+        }
+      }
+      if (view.gpaHistory.length > 0 || view.gaps.length > 0) {
         lines.push(t('results.gazettePreviousSemesters'));
         for (const row of view.gpaHistory) {
           lines.push(
@@ -617,6 +647,9 @@ export const BTEBResultsScreen: React.FC = () => {
                 ? t('results.gazetteReferred')
                 : `${t('results.gazettePassed')}${typeof row.gpa === 'number' ? ` · ${t('results.gazetteGpa')} ${row.gpa.toFixed(2)}` : ''}`)
           );
+        }
+        for (const n of view.gaps) {
+          lines.push(`  ${formatOrdinal(n)} ${t('results.semesterWord')} — ${t('results.gazetteGapNotIndexed')}`);
         }
       }
       lines.push(t('results.gazetteSourceCredit'));
@@ -801,7 +834,9 @@ export const BTEBResultsScreen: React.FC = () => {
           </div>
         </div>
 
-        {/* Offline notice — this result came from the on-device cache */}
+        {/* Offline notice — this result came from the on-device cache.
+            One tap re-checks the live gazette for the same roll, so a
+            stale saved copy is never the end of the story. */}
         {isShowingCached && gazetteCachedAt && (
           <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 shadow-xs space-y-1.5" role="status">
             <p className="text-xs font-bold text-amber-950 flex items-start gap-2">
@@ -811,6 +846,13 @@ export const BTEBResultsScreen: React.FC = () => {
             <p className="text-xs text-amber-900/90 leading-relaxed">
               {t('results.gazetteLastUpdated')} <strong>{formatCachedDate(gazetteCachedAt)}</strong>
             </p>
+            <button
+              type="button"
+              onClick={() => void handleViewResult(String(native.roll))}
+              className="mt-1 min-h-[36px] px-3 rounded-xl bg-amber-600 text-white text-xs font-bold"
+            >
+              {t('results.gazetteCheckAgain')}
+            </button>
           </div>
         )}
 
@@ -974,22 +1016,43 @@ export const BTEBResultsScreen: React.FC = () => {
                 ) : sem.subjects.length > 0 ? (
                   <ul className="divide-y divide-slate-100">
                     {sem.subjects.map((sub) => {
+                      // Subject-type tag (passed rows only): what kind of
+                      // subject this is. Failed rows never show it — the
+                      // failed component comes from the gazette's own
+                      // marker only (failedComponent), never from the
+                      // curriculum type and never defaulted to theory.
                       const typeLabel = sub.type === 'P'
                         ? t('results.gazettePractical')
                         : sub.type === 'T,P'
                           ? `${t('results.gazetteTheory')} & ${t('results.gazettePractical')}`
                           : t('results.gazetteTheory');
                       const isFailed = sub.status === 'failed';
+                      const isCarried = sub.originSemester >= 1 && sub.originSemester !== sem.semester;
                       return (
                         <li key={`${sub.code}-${sub.originSemester}`} className="px-3 py-2 flex items-center gap-2.5">
                           <code className="text-[13px] text-slate-500 font-mono shrink-0 w-[52px]">{sub.code}</code>
                           <span className={`flex-1 min-w-0 text-[15px] truncate ${isFailed ? 'text-rose-700 font-semibold' : 'text-text-primary'}`}>
                             {sub.name}
                           </span>
+                          {isCarried && (
+                            <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+                              {formatOrdinal(sub.originSemester)} {t('results.semesterWord')}
+                            </span>
+                          )}
                           {sub.status === 'not_graded' ? (
                             <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-pink-100 text-pink-800 text-[11px] font-bold">
                               {t('results.gazetteNotYetGraded')}
                             </span>
+                          ) : isFailed ? (
+                            sub.failedComponent === 'practical' ? (
+                              <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">
+                                {t('results.gazetteFailedPractical')}
+                              </span>
+                            ) : sub.failedComponent === 'both' ? (
+                              <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">
+                                {t('results.gazetteFailedBoth')}
+                              </span>
+                            ) : null
                           ) : (
                             <span className="shrink-0 text-xs text-slate-500 border border-slate-200 rounded-md px-1.5 py-0.5">
                               {typeLabel}
@@ -1010,12 +1073,54 @@ export const BTEBResultsScreen: React.FC = () => {
           );
         })}
 
+        {/* Still referred from earlier semesters (v1.0.81): subjects the
+            student has yet to pass whose origin semester has no card —
+            its gazette is not indexed. Each row carries its origin
+            semester tag; they are never piled into the latest card. */}
+        {view.stillReferredOrphans.length > 0 && (
+          <div className="dm-card p-4 sm:p-5 space-y-3">
+            <h3 className="font-bold text-base text-text-primary">
+              {t('results.gazetteStillReferred')}
+            </h3>
+            <ul className="divide-y divide-slate-100">
+              {view.stillReferredOrphans.map((sub) => (
+                <li key={`${sub.code}-${sub.originSemester}`} className="py-2 flex items-center gap-2.5 first:pt-0 last:pb-0">
+                  <code className="text-[13px] text-slate-500 font-mono shrink-0 w-[52px]">{sub.code}</code>
+                  <span className="flex-1 min-w-0 text-[15px] truncate text-rose-700 font-semibold">
+                    {sub.name}
+                  </span>
+                  {sub.originSemester >= 1 && (
+                    <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+                      {formatOrdinal(sub.originSemester)} {t('results.semesterWord')}
+                    </span>
+                  )}
+                  {sub.failedComponent === 'practical' ? (
+                    <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">
+                      {t('results.gazetteFailedPractical')}
+                    </span>
+                  ) : sub.failedComponent === 'both' ? (
+                    <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">
+                      {t('results.gazetteFailedBoth')}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">
+                      {t('results.gazetteYetToPassBadge')}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* Previous semesters — compact GPA history (v1.0.63). Only for
             semesters with NO full card above: their own gazette is not
             indexed yet, but the latest gazette's GPA ladder proves the
             student sat them. Shown only from what the ladder says —
-            a GPA + Passed, or Referred — never an invented GPA. */}
-        {view.gpaHistory.length > 0 && (
+            a GPA + Passed, or Referred — never an invented GPA.
+            Gap rows (v1.0.81): semesters with no card AND no ladder
+            entry — the gazette is not indexed yet. */}
+        {(view.gpaHistory.length > 0 || view.gaps.length > 0) && (
           <div className="dm-card p-4 sm:p-5 space-y-3">
             <h3 className="font-bold text-base text-text-primary">
               {t('results.gazettePreviousSemesters')}
@@ -1042,10 +1147,22 @@ export const BTEBResultsScreen: React.FC = () => {
                   )}
                 </li>
               ))}
+              {view.gaps.map((n) => (
+                <li key={`gap-${n}`} className="py-2 flex items-center justify-between gap-2 first:pt-0 last:pb-0">
+                  <span className="text-sm font-semibold text-text-primary">
+                    {formatOrdinal(n)} {t('results.semesterWord')}
+                  </span>
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-extrabold">
+                    {t('results.gazetteGapNotIndexed')}
+                  </span>
+                </li>
+              ))}
             </ul>
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              {t('results.gazetteGpaHistoryNote')}
-            </p>
+            {view.gpaHistory.length > 0 && (
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                {t('results.gazetteGpaHistoryNote')}
+              </p>
+            )}
           </div>
         )}
 
@@ -1123,11 +1240,29 @@ export const BTEBResultsScreen: React.FC = () => {
                           ? `${t('results.gazetteTheory')} & ${t('results.gazettePractical')}`
                           : t('results.gazetteTheory');
                       const isFailed = sub.status === 'failed';
+                      const isCarried = sub.originSemester >= 1 && sub.originSemester !== sem.semester;
                       return (
                         <div key={`${sub.code}-${sub.originSemester}`} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid #e2e8f0', fontSize: 15 }}>
                           <span style={{ color: '#64748b', fontSize: 13, minWidth: 52, fontFamily: 'monospace' }}>{sub.code}</span>
                           <span style={{ flex: 1, color: isFailed ? '#be123c' : '#0f172a', fontWeight: isFailed ? 700 : 400 }}>{sub.name}</span>
-                          <span style={{ fontSize: 12, color: '#64748b', border: '1px solid #e2e8f0', borderRadius: 6, padding: '1px 6px' }}>{typeLabel}</span>
+                          {isCarried && (
+                            <span style={{ fontSize: 12, color: '#475569', background: '#f1f5f9', borderRadius: 10, padding: '1px 8px', fontWeight: 700 }}>
+                              {formatOrdinal(sub.originSemester)} {t('results.semesterWord')}
+                            </span>
+                          )}
+                          {isFailed ? (
+                            sub.failedComponent === 'practical' ? (
+                              <span style={{ fontSize: 12, color: '#be123c', background: '#ffe4e6', borderRadius: 10, padding: '1px 8px', fontWeight: 700 }}>
+                                {t('results.gazetteFailedPractical')}
+                              </span>
+                            ) : sub.failedComponent === 'both' ? (
+                              <span style={{ fontSize: 12, color: '#be123c', background: '#ffe4e6', borderRadius: 10, padding: '1px 8px', fontWeight: 700 }}>
+                                {t('results.gazetteFailedBoth')}
+                              </span>
+                            ) : null
+                          ) : (
+                            <span style={{ fontSize: 12, color: '#64748b', border: '1px solid #e2e8f0', borderRadius: 6, padding: '1px 6px' }}>{typeLabel}</span>
+                          )}
                         </div>
                       );
                     })
@@ -1135,7 +1270,30 @@ export const BTEBResultsScreen: React.FC = () => {
                 </div>
               );
             })}
-            {view.gpaHistory.length > 0 && (
+            {view.stillReferredOrphans.length > 0 && (
+              <div style={{ marginTop: 14, border: '1px solid #e2e8f0', borderRadius: 20, padding: 18, background: '#ffffff' }}>
+                <div style={{ fontSize: 17, fontWeight: 700 }}>{t('results.gazetteStillReferred')}</div>
+                {view.stillReferredOrphans.map((sub) => (
+                  <div key={`${sub.code}-${sub.originSemester}`} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid #e2e8f0', fontSize: 15 }}>
+                    <span style={{ color: '#64748b', fontSize: 13, minWidth: 52, fontFamily: 'monospace' }}>{sub.code}</span>
+                    <span style={{ flex: 1, color: '#be123c', fontWeight: 700 }}>{sub.name}</span>
+                    {sub.originSemester >= 1 && (
+                      <span style={{ fontSize: 12, color: '#475569', background: '#f1f5f9', borderRadius: 10, padding: '1px 8px', fontWeight: 700 }}>
+                        {formatOrdinal(sub.originSemester)} {t('results.semesterWord')}
+                      </span>
+                    )}
+                    <span style={{ fontSize: 12, color: '#be123c', background: '#ffe4e6', borderRadius: 10, padding: '1px 8px', fontWeight: 700 }}>
+                      {sub.failedComponent === 'practical'
+                        ? t('results.gazetteFailedPractical')
+                        : sub.failedComponent === 'both'
+                          ? t('results.gazetteFailedBoth')
+                          : t('results.gazetteYetToPassBadge')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {(view.gpaHistory.length > 0 || view.gaps.length > 0) && (
               <div style={{ marginTop: 14, border: '1px solid #e2e8f0', borderRadius: 20, padding: 18, background: '#ffffff' }}>
                 <div style={{ fontSize: 17, fontWeight: 700 }}>{t('results.gazettePreviousSemesters')}</div>
                 {view.gpaHistory.map((row) => (
@@ -1146,6 +1304,12 @@ export const BTEBResultsScreen: React.FC = () => {
                         ? t('results.gazetteReferred')
                         : `${t('results.gazettePassed')}${typeof row.gpa === 'number' ? ` · ${t('results.gazetteGpa')} ${row.gpa.toFixed(2)}` : ''}`}
                     </span>
+                  </div>
+                ))}
+                {view.gaps.map((n) => (
+                  <div key={`gap-${n}`} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #e2e8f0', fontSize: 15 }}>
+                    <span>{formatOrdinal(n)} {t('results.semesterWord')}</span>
+                    <span style={{ fontWeight: 700, color: '#475569' }}>{t('results.gazetteGapNotIndexed')}</span>
                   </div>
                 ))}
               </div>

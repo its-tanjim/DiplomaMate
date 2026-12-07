@@ -8084,6 +8084,12 @@ app.get('/api/results/gazette', gazetteLookupLimiter, async (req: Request, res: 
           subCode: Number(s.subCode),
           subName: '',
           type: s.type,
+          // v1.0.81: the earliest semester whose gazette first named
+          // this subject, so the website (which has no curriculum
+          // context for an arbitrary roll) can show each carried
+          // subject under its own semester instead of piling it into
+          // the latest card.
+          originSemester: firstSeenSemester.get(s.subCode) ?? sem.semester,
           passed: false
         }))
       };

@@ -791,20 +791,11 @@ export function resolveBtebSubjectCode(rawCode: string): ResolvedBtebSubject {
       nameSource: 'curriculum-mapped'
     };
   }
-  // Check 2022 <-> 2016 prefix equivalence (e.g. 26662 vs 66662) ONLY if exact 4-digit suffix matches a known technology subject
-  if (cleanCode.length === 5 && cleanCode.startsWith('2')) {
-    const legacyEquivalent = '6' + cleanCode.slice(1);
-    const eqFound = subjectLookupMap.get(legacyEquivalent);
-    if (eqFound) {
-      return {
-        code: cleanCode,
-        name: `${eqFound.name} (2022 Reg)`,
-        technologyName: eqFound.technologyName,
-        semester: eqFound.semester,
-        nameSource: 'curriculum-mapped'
-      };
-    }
-  }
+  // v1.0.81: NO 2022 <-> 2016 prefix-equivalence fallback. A 2022
+  // code (e.g. 28517) must never resolve to a 2016 code's name (e.g.
+  // 68517 "Mathematics-I") — the 4-digit suffix can belong to a
+  // different subject in a different technology, and a wrong name is
+  // worse than no name. Unknown codes return name: null (code-only).
   return {
     code: cleanCode,
     name: null,
