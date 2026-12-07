@@ -5894,6 +5894,145 @@ app.post('/api/admin/students/:id/reset-password', requireSystemAdmin, async (re
 });
 
 /**
+ * 2B3h2. ADMIN RESET TEACHER PASSWORD
+ * (`POST /api/admin/teachers/:id/reset-password`) — v1.0.76 mirrors
+ * the student reset (2B3h). A system admin sets a temporary
+ * password for a teacher (min 8 characters); the teacher's PIN — if
+ * any remains — is deleted with it. The lockout is cleared and every
+ * live session for the account is evicted, so the teacher signs in
+ * again with the new password. This is the way in for a password-less
+ * teacher with no email access: forgot-password needs the inbox, and
+ * the v1.0.55 client no longer sends a PIN (the server migration
+ * path is unreachable from the app).
+ */
+app.post('/api/admin/teachers/:id/reset-password', requireSystemAdmin, async (req: Request, res: Response) => {
+  try {
+    const teacherId = String(req.params.id || '');
+
+    // Postgres-first lookup, like /api/teachers/login: the Postgres row
+    // is authoritative for auth state — a missing row means "no such
+    // teacher" (no JSON fallback); the row is mirrored into
+    // serverTeachers so the rest of the route works on one record. The
+    // JSON store is used only when Supabase is unconfigured or the
+    // query throws (transitional safety, with a loud warning).
+    let teacher: ServerTeacher | undefined;
+    if (isSupabaseConfigured()) {
+      try {
+        const pgTeacher = await getTeacherById(teacherId);
+        if (!pgTeacher) {
+          return res.status(404).json({ success: false, error: 'Teacher not found' });
+        }
+        const mirrored = serverTeachers.get(pgTeacher.id);
+        teacher = mirrored ?? {
+          id: pgTeacher.id,
+          name: pgTeacher.name,
+          email: pgTeacher.email ?? '',
+          phone: pgTeacher.phone ?? '',
+          college: pgTeacher.college ?? '',
+          department: pgTeacher.department ?? '',
+          designation: pgTeacher.designation ?? '',
+          teachingSubjects: pgTeacher.teachingSubjects ?? [],
+          semestersTaught: pgTeacher.semestersTaught ?? [],
+          shift: pgTeacher.shift ?? 'Morning',
+          sectionsTaught: pgTeacher.sectionsTaught,
+          verificationStatus: pgTeacher.verificationStatus ?? 'Pending',
+          pinHash: pgTeacher.pinHash ?? '',
+          pinSalt: pgTeacher.pinSalt ?? '',
+          pinHashVersion: pgTeacher.pinHashVersion,
+          passwordHash: pgTeacher.passwordHash,
+          passwordSalt: pgTeacher.passwordSalt,
+          passwordHashVersion: pgTeacher.passwordHashVersion,
+          failedPinAttempts: pgTeacher.failedPinAttempts ?? 0,
+          lockoutUntil: pgTeacher.lockoutUntil ?? null,
+          createdAt: pgTeacher.createdAt ?? '',
+          adminNotes: pgTeacher.adminNotes,
+          isRegisteredAccount: true,
+          isGuideTeacher: pgTeacher.isGuideTeacher,
+          guideTeacherCohort: pgTeacher.guideTeacherCohort as ServerTeacher['guideTeacherCohort']
+        };
+        // Postgres is authoritative for auth state: password hash/
+        // salt/version, PIN hash/salt/version, failure count, lockout
+        // and verification status.
+        teacher.passwordHash = pgTeacher.passwordHash;
+        teacher.passwordSalt = pgTeacher.passwordSalt;
+        teacher.passwordHashVersion = pgTeacher.passwordHashVersion;
+        teacher.pinHash = pgTeacher.pinHash ?? '';
+        teacher.pinSalt = pgTeacher.pinSalt ?? '';
+        teacher.pinHashVersion = pgTeacher.pinHashVersion;
+        teacher.failedPinAttempts = pgTeacher.failedPinAttempts ?? 0;
+        teacher.lockoutUntil = pgTeacher.lockoutUntil ?? null;
+        teacher.verificationStatus = pgTeacher.verificationStatus ?? 'Pending';
+        serverTeachers.set(teacher.id, teacher);
+      } catch (err) {
+        console.warn('[AdminResetTeacherPassword] Supabase read failed, falling back to JSON store:', err);
+        teacher = serverTeachers.get(teacherId);
+      }
+    } else {
+      teacher = serverTeachers.get(teacherId);
+    }
+    if (!teacher) {
+      return res.status(404).json({ success: false, error: 'Teacher not found' });
+    }
+    if (deletedAccountIds.has(teacher.id)) {
+      return res.status(403).json({ success: false, error: 'This account has been deactivated.' });
+    }
+
+    const password = String((req.body as Record<string, unknown> | undefined)?.password || '');
+    if (!isValidAccountPassword(password)) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 8 characters.' });
+    }
+
+    setAccountPassword(teacher, password);
+    // v1.0.76: an admin reset also verifies the email. The teacher
+    // may have no inbox access (the Sakibur case), so the
+    // ProfileSetupGate email step must not block sign-in after the
+    // reset — teacherNeedsSetup returns true when emailVerified is
+    // not true. Teachers have no email_verified column in Postgres
+    // (persistEmailToSupabase confirms), so this flag is
+    // JSON-store-only by design; the login mirror preserves it
+    // because it overwrites only the auth fields from Postgres.
+    // Same as the forgot-password teacher branch.
+    teacher.emailVerified = true;
+    // Clear any teacher-login lockout for this account.
+    teacher.failedPinAttempts = 0;
+    teacher.lockoutUntil = null;
+    // AU4: a password reset must evict every live session for this account — a
+    // stolen session must not survive the reset (same loop as erasure).
+    for (const [token, session] of serverSessions) {
+      if (session.userId === teacher.id) serverSessions.delete(token);
+    }
+
+    // Auth cutover (Stage 1): dual-write the new password, the cleared
+    // PIN and the cleared lockout to Postgres (warn-and-continue, like
+    // the reset-lockout endpoint — a Postgres failure never blocks the
+    // JSON-store reset).
+    await persistTeacherAuthStateToSupabase(teacher.id, {
+      password_hash: teacher.passwordHash ?? null,
+      password_salt: teacher.passwordSalt ?? null,
+      password_hash_version: teacher.passwordHashVersion ?? null,
+      pin_hash: null,
+      pin_salt: null,
+      pin_hash_version: null,
+      failed_pin_attempts: 0,
+      lockout_until: null
+    }, 'AdminResetTeacherPassword');
+
+    const admin = (req as any).adminSession as ServerSession;
+    appendAdminAudit(admin, 'teacher_password_reset', teacher.id, teacher.name, `Password reset for ${teacher.name}.`);
+    saveAcademicStore(academicStore);
+
+    return res.status(200).json({
+      success: true,
+      message: `Password reset for ${teacher.name}.`,
+      teacher: sanitizeTeacher(teacher)
+    });
+  } catch (error) {
+    console.error('Admin reset teacher password error:', error);
+    return res.status(500).json({ success: false, error: 'Reset teacher password failed' });
+  }
+});
+
+/**
  * 2B3i. ADMIN RESET STUDENT PIN (`POST /api/admin/students/:id/reset-pin`)
  * — REMOVED (v1.0.52). PINs are gone; use
  * POST /api/admin/students/:id/reset-password instead.
@@ -9135,7 +9274,13 @@ function loadAcademicStore(): PersistentAcademicStore {
         ? parsed.teacherAccounts
         : [];
       loadedTeacherAccounts.forEach(teacher => {
-        if (teacher?.id && teacher.pinHash && teacher.pinSalt) {
+        // v1.0.76: a teacher loads with a PIN (legacy) OR a password
+        // (current auth). The old PIN-only gate dropped every teacher
+        // who set a password — setAccountPassword clears the PIN — so
+        // a password-reset teacher vanished from serverTeachers at the
+        // next boot and the next save erased them from the store file.
+        // (Students already gate on passwordHash+passwordSalt.)
+        if (teacher?.id && ((teacher.pinHash && teacher.pinSalt) || (teacher.passwordHash && teacher.passwordSalt))) {
             if (teacher.isRegisteredAccount === true) {
               serverTeachers.set(teacher.id, teacher);
             } else {
