@@ -1271,8 +1271,8 @@ export const SemesterScreen: React.FC = () => {
         </div>
         <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 flex items-start gap-2">
           <Info aria-hidden="true" className="w-4 h-4 text-brand-blue shrink-0 mt-0.5" />
-          <p className="text-slate-600">
-            <span className="font-bold text-text-primary block">{t('semester.minPassTitle')}</span>{t('semester.minPassBody')}
+          <p className="text-[#626262]">
+            <span className="font-bold text-[#292929] block">{t('semester.minPassTitle')}</span>{t('semester.minPassBody')}
           </p>
         </div>
       </div>

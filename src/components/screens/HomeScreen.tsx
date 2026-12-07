@@ -504,10 +504,10 @@ export const HomeScreen: React.FC = () => {
         soonDismissedKey !== `${new Date(nowMs).toDateString()}:${startingSoonPeriod.id}` && (
           <div className="dm-card p-4 border-blue-200 bg-blue-50 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-sm font-bold text-text-primary">
+              <p className="text-sm font-bold text-[#292929]">
                 {t('reminders.classStartingIn').replace('{minutes}', String(leadMinutes))}
               </p>
-              <p className="text-xs text-slate-600 mt-0.5">
+              <p className="text-xs text-[#626262] mt-0.5">
                 {startingSoonPeriod.subjectName} · {formatTime12h(startingSoonPeriod.startTime)}
                 {startingSoonPeriod.room ? ` · ${t('home.room')} ${startingSoonPeriod.room}` : ''}
               </p>

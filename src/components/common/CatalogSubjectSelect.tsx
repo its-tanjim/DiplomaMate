@@ -474,7 +474,7 @@ export const CatalogSubjectSelect: React.FC<CatalogSubjectSelectProps> = ({
                                     <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
                                       {rec.subject_code}
                                     </span>
-                                    <span className="text-xs sm:text-sm font-bold text-slate-900">
+                                    <span className="text-xs sm:text-sm font-bold text-[#292929]">
                                       {rec.subject_name}
                                     </span>
                                   </div>

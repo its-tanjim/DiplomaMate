@@ -56,7 +56,7 @@ export const ForceUpdatePrompt: React.FC<{
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="force-update-title"
-      className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-5"
+      className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-5"
     >
       <div className="bg-surface rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 text-center space-y-4">
         <div className="w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">

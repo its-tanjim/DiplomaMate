@@ -974,7 +974,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           onClose={() => setSelectedFormApp(null)}
           labelledBy="teacher-form-app-title"
           panelClassName="bg-surface rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
-          overlayClassName="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
           showCloseButton={false}
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -1038,7 +1038,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           onClose={() => setActionApp(null)}
           labelledBy="teacher-action-app-title"
           panelClassName="bg-surface rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
-          overlayClassName="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
           showCloseButton={false}
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -1117,7 +1117,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           onClose={() => setShowPasswordModal(false)}
           labelledBy="teacher-password-title"
           panelClassName="bg-surface rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
-          overlayClassName="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
           showCloseButton={false}
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -1206,7 +1206,7 @@ export const TeacherDashboardScreen: React.FC = () => {
           onClose={() => setShowNoticeModal(false)}
           labelledBy="teacher-notice-title"
           panelClassName="bg-surface rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
-          overlayClassName="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
           showCloseButton={false}
         >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
