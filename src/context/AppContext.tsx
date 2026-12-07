@@ -517,6 +517,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // v1.0.56 — teacher contacts reload, shared by the login-time
   // effect below and by pull-to-refresh. A failed reload keeps the
   // cached contacts; it never clears them.
+  // v1.0.79 — on a SUCCESSFUL reload the server list is the truth.
+  // The old merge kept every cached contact the server no longer
+  // returned, so a server-deleted contact (Sakibur Rahman, 2026-12-07)
+  // stayed visible on the device forever — surviving pull-to-refresh,
+  // reload and sign-out, because the list is also persisted to
+  // localStorage. Cached contacts the server no longer lists are now
+  // dropped; only a failed fetch keeps the cache (catch below).
   const loadTeacherContacts = async (): Promise<void> => {
     try {
       const res = await apiFetch('/api/teacher-contacts');
@@ -526,12 +533,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           data.contacts,
           LEGACY_DEMO_CONTENT_IDS.teachers
         );
-        setTeachers(current => {
-          const serverContactIds = new Set(serverContacts.map(contact => contact.id));
-          const cachedContacts = removeLegacyDemoContent(current, LEGACY_DEMO_CONTENT_IDS.teachers)
-            .filter(contact => !contact.isArchived && !serverContactIds.has(contact.id));
-          return [...serverContacts, ...cachedContacts];
-        });
+        setTeachers(serverContacts);
       }
     } catch {
       // Contacts stay cached.
