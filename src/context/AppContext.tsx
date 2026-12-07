@@ -123,6 +123,9 @@ interface AppContextType {
   updateTeacherProfile: (profileUpdates: Partial<TeacherProfile>, contactDetails?: { room?: string; consultingHours?: string }) => Promise<{ success: boolean; message: string }>;
   adminVerifyTeacher: (teacherId: string, status: 'Verified' | 'Rejected', adminNotes?: string) => Promise<boolean>;
   adminResetTeacherLockout: (teacherId: string) => Promise<boolean>;
+  // v1.0.76: admin sets a temporary password for a teacher (mirrors the
+  // student reset — teachers had no reset path).
+  adminResetTeacherPassword: (teacherId: string, password: string) => Promise<boolean>;
   
   // Routine
   routine: RoutinePeriod[];
@@ -1893,6 +1896,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setTeachersList(prev => prev.map(t => t.id === teacherId ? { ...t, failedPinAttempts: 0, pinLockoutUntil: null } : t));
       showToast('Teacher PIN lockout has been reset.');
+      return true;
+    } catch (e) {
+      showToast('Error communicating with server');
+      return false;
+    }
+  };
+
+  // v1.0.76: admin sets a temporary password for a teacher (mirrors the
+  // student reset — teachers had no reset path, so a password-less
+  // teacher with no email access could never sign in again: the
+  // forgot-password code needs the inbox, and the v1.0.55 client no
+  // longer sends a PIN). The teacher signs in with the temporary
+  // password and should change it afterwards; live sessions are
+  // evicted by the server.
+  const adminResetTeacherPassword = async (teacherId: string, password: string): Promise<boolean> => {
+    try {
+      const response = await apiFetch(`/api/admin/teachers/${encodeURIComponent(teacherId)}/reset-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        body: JSON.stringify({ password })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        showToast(data.error || 'Failed to reset teacher password');
+        return false;
+      }
+      showToast(data.message || 'Teacher password has been reset.');
       return true;
     } catch (e) {
       showToast('Error communicating with server');
@@ -3823,6 +3856,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateTeacherProfile,
         adminVerifyTeacher,
         adminResetTeacherLockout,
+        adminResetTeacherPassword,
         routine,
         routineNotifications,
         addRoutinePeriod,

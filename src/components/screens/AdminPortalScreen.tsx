@@ -82,6 +82,7 @@ export const AdminPortalScreen: React.FC = () => {
     adminRevokeApplication,
     adminVerifyTeacher,
     adminResetTeacherLockout,
+    adminResetTeacherPassword,
     getVerifiedCaptainsCount,
     setActiveScreen, 
     logout,
@@ -649,6 +650,24 @@ export const AdminPortalScreen: React.FC = () => {
     await adminResetTeacherLockout(teacherId);
   };
 
+  // v1.0.76: admin sets a temporary password for a teacher (mirrors the
+  // student reset in AdminManagementScreen). The password is never
+  // shown back by the server — share it with the teacher securely.
+  const handleResetTeacherPassword = async (teacherId: string, teacherName: string) => {
+    const newPassword = window.prompt(`Set a temporary password (at least 8 characters) for ${teacherName}. Share it with the teacher securely — they will need it to sign in, and should change it afterwards.`, '');
+    if (newPassword === null) return;
+    if (newPassword.trim().length < 8) {
+      showToast('Password must be at least 8 characters.');
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      await adminResetTeacherPassword(teacherId, newPassword.trim());
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   if (isCheckingAdminSession) {
     return (
       <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center shadow-xs space-y-2">
@@ -1210,6 +1229,16 @@ export const AdminPortalScreen: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleResetTeacherPassword(teacher.id, teacher.name)}
+                          disabled={isProcessing}
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                          title="Set a temporary password for this teacher"
+                        >
+                          Reset password
+                        </button>
+
                         {isLockedOut && (
                           <button
                             type="button"
