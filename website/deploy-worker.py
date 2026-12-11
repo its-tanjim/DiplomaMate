@@ -23,10 +23,20 @@ HERE = Path(__file__).resolve().parent
 HTML = (HERE / "index.html").read_text(encoding="utf-8")
 HTML_JSON = json.dumps(HTML)  # valid JS double-quoted string literal
 
-WORKER_FETCH = """addEventListener('fetch', (event) => {
+WORKER_FETCH = """const ROBOTS = "User-agent: *\\nDisallow: /api/\\nSitemap: https://www.diplomamate.online/sitemap.xml\\n";
+const SITEMAP = "<?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>\\n<urlset xmlns=\\"http://www.sitemaps.org/schemas/sitemap/0.9\\">\\n  <url><loc>https://www.diplomamate.online/</loc></url>\\n</urlset>\\n";
+addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.pathname === '/health') {
     event.respondWith(new Response('ok', {headers: {'content-type': 'text/plain'}}));
+    return;
+  }
+  if (url.pathname === '/robots.txt') {
+    event.respondWith(new Response(ROBOTS, {headers: {'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400'}}));
+    return;
+  }
+  if (url.pathname === '/sitemap.xml') {
+    event.respondWith(new Response(SITEMAP, {headers: {'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=86400'}}));
     return;
   }
   event.respondWith(new Response(HTML, {headers: {'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300', 'strict-transport-security': 'max-age=31536000; includeSubDomains', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://api.diplomamate.online https://cdn.jsdelivr.net; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"}}));

@@ -24,10 +24,18 @@ const EMAIL_A = 'v1052-a@test.com';
 const EMAIL_T = 'v1052-t@test.com';
 const EMAIL_M = 'v1052-m@test.com';
 const EMAIL_Z = 'v1052-z@test.com';
-const PASS_A = 'StudentPass1';
-const PASS_A_NEW = 'StudentPass2';
-const PASS_M = 'MigratedPass1';
-const PASS_T = 'TeacherPass1';
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
+const PASS_A = randomTestPassword();
+const PASS_A_NEW = randomTestPassword();
+const PASS_M = randomTestPassword();
+const PASS_T = randomTestPassword();
 const PIN_M = '4321';
 const ROLL_M = '920200';
 

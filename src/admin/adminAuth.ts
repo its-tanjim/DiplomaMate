@@ -10,8 +10,9 @@
  * These functions only perform the HTTP call and return the parsed
  * result — applying the session to app state stays with AppContext's
  * `applyAdminSession`, which the admin login screen calls on success.
- * No admin UI is reachable from the main app: App.tsx redirects /admin
- * to https://admin.diplomamate.online/ and renders no admin screen.
+ * No admin UI is reachable from the main app: App.tsx does not handle
+ * /admin paths and renders no admin screen; the separate admin app is
+ * opened by typing its URL directly.
  */
 import { apiFetch } from '../services/apiClient';
 import {

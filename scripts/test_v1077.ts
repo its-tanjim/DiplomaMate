@@ -39,10 +39,17 @@ const ADMINS = 'data/system-admins.json';
 const COLLEGE = 'Barishal Polytechnic Institute';
 const DEPT = 'Computer Science and Technology (CST)';
 const ADMIN_EMAIL = 'v1077-admin@test.com';
-const ADMIN_PASSWORD = 'AdminPass123';
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+const ADMIN_PASSWORD = randomTestPassword();
 const TANJIM_ID = 'std_v1077_tanjim';
 const TANJIM_EMAIL = 'v1077-tanjim@test.com';
-const TANJIM_PASSWORD = 'TestPass123';
+const TANJIM_PASSWORD = randomTestPassword();
 const NOSESSION_ID = 'std_v1077_nosession';
 const NOSESSION_EMAIL = 'v1077-nosession@test.com';
 const GUIDE_ID = 'tch_v1077_guide';

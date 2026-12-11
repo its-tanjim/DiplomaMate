@@ -82,7 +82,7 @@ class AppErrorBoundary extends React.Component<
 }
 
 const AppContent: React.FC = () => {
-  const { isLoggedIn, activeScreen, setActiveScreen, toastMessage, accountType, isServerVerifiedAdmin, openNotesSection, userProfile, refreshForPullToRefresh } = useApp();
+  const { isLoggedIn, activeScreen, setActiveScreen, toastMessage, accountType, openNotesSection, userProfile, refreshForPullToRefresh } = useApp();
   const { t } = useLanguage();
   const [showSplash, setShowSplash] = React.useState(true);
   const [appConfig, setAppConfig] = React.useState<AppConfig | null>(null);
@@ -114,13 +114,13 @@ const AppContent: React.FC = () => {
   // Support direct URL navigation to /book-list, /community, /notices, or /jobs
   // — and to the public legal pages /privacy, /terms and /delete-account
   // (no sign-in required for any of the three).
-  // Admin URLs (/admin, /admin/login, /admin/results-import) live in the
-  // separate admin app — send them there instead of rendering admin here.
+  // Admin URLs (/admin, /admin/login, /admin/results-import) live ONLY in
+  // the separate admin app — this app does not link to it and does not
+  // redirect there; the admin opens it by typing its URL directly.
+  // An /admin* path landing here just loads the normal app.
   React.useEffect(() => {
     const path = window.location.pathname.toLowerCase();
-    if (path === '/admin/login' || path === '/admin' || path === '/admin/results-import') {
-      window.location.replace('https://admin.diplomamate.online/');
-    } else if (path === '/privacy') {
+    if (path === '/privacy') {
       setActiveScreen('privacy_policy');
     } else if (path === '/terms') {
       setActiveScreen('terms');
@@ -169,12 +169,9 @@ const AppContent: React.FC = () => {
   }, []);
 
   // A stale admin session (e.g. restored from a previous version) has no
-  // admin UI in this app any more — send it to the separate admin app.
-  React.useEffect(() => {
-    if (isLoggedIn && accountType === 'system_admin' && isServerVerifiedAdmin) {
-      window.location.replace('https://admin.diplomamate.online/');
-    }
-  }, [isLoggedIn, accountType, isServerVerifiedAdmin]);
+  // admin UI in this app any more, and this app no longer links to the
+  // separate admin app — the admin opens it by typing its URL directly.
+  // The stale session simply renders the normal app; nothing redirects.
 
   // Splash renders ONLY after every hook above has run. An early return
   // before these hooks made React throw "Rendered more hooks than during

@@ -25,7 +25,7 @@ import {
 } from '../../types';
 
 export const BookListScreen: React.FC = () => {
-  const { userProfile, currentTeacherProfile, isServerVerifiedAdmin } = useApp();
+  const { userProfile, currentTeacherProfile } = useApp();
   const { t } = useLanguage();
 
   // Resolve user's default technology and semester if available
@@ -180,17 +180,6 @@ export const BookListScreen: React.FC = () => {
       {/* Header Banner */}
       <div className="bg-gradient-to-br from-blue-950 via-blue-900 to-slate-900 rounded-2xl p-4 sm:p-5 text-white shadow-md relative overflow-hidden">
         <div className="relative z-10 space-y-2">
-          <div className="flex items-center justify-end gap-2">
-            {isServerVerifiedAdmin && (
-              <button
-                type="button"
-                onClick={() => window.location.replace('https://admin.diplomamate.online/')}
-                className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold hover:bg-amber-500/30 transition-colors"
-              >
-                {t('booklist.manageCatalog')}
-              </button>
-            )}
-          </div>
           <h1 className="text-lg sm:text-xl font-extrabold tracking-tight">
             {t('booklist.title')}
           </h1>

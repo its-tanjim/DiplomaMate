@@ -47,8 +47,18 @@ const EMAIL_M = 'v1054-m@test.com'; // esha-like: verified, complete profile, NO
 const EMAIL_P = 'v1054-p@test.com'; // password-having account (H1 control)
 const EMAIL_N = 'v1054-n@test.com'; // migration, unverified, incomplete (gate-flow regression)
 const EMAIL_M2 = 'v1054-m2@test.com'; // second esha-like account (boot 2: change-password eviction)
-const PASS_M = 'MigratedPass1';
-const PASS_P = 'HasPass123';
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
+const PASS_M = randomTestPassword();
+const PASS_P = randomTestPassword();
+const CHANGED_PASS = randomTestPassword();
+const NEW_PASS_N = randomTestPassword();
 const PIN = '4321';
 const ROLL_M = '920300';
 const ROLL_P = '920301';
@@ -319,13 +329,13 @@ async function phase2b() {
   const token1 = res.data.sessionToken as string;
   res = await req('/api/auth/password/set', { method: 'POST', token: token1, body: { password: PASS_M, confirmPassword: PASS_M } });
   check('(g) set password M2 → 200', res.status === 200, `got ${res.status}`);
-  res = await req('/api/auth/password/change', { method: 'POST', token: token1, body: { currentPassword: PASS_M, password: 'ChangedPass1', confirmPassword: 'ChangedPass1' } });
+  res = await req('/api/auth/password/change', { method: 'POST', token: token1, body: { currentPassword: PASS_M, password: CHANGED_PASS, confirmPassword: CHANGED_PASS } });
   check('(g) change password → 200', res.status === 200, `got ${res.status} ${JSON.stringify(res.data).slice(0, 120)}`);
   res = await req('/api/auth/session', { method: 'POST', token: token1, body: sessionRefreshBody(userId, EMAIL_M2, ROLL_M2, true) });
   check('(g) refresh with evicted current token after change → 401', res.status === 401, `got ${res.status}`);
   res = await req('/api/auth/session', { method: 'POST', token: token0, body: sessionRefreshBody(userId, EMAIL_M2, ROLL_M2, true) });
   check('(g) refresh with graced token after change → 401', res.status === 401, `got ${res.status}`);
-  const login2 = await req('/api/students/login', { method: 'POST', body: { email: EMAIL_M2, password: 'ChangedPass1' } });
+  const login2 = await req('/api/students/login', { method: 'POST', body: { email: EMAIL_M2, password: CHANGED_PASS } });
   check('(g) password login with new password → 200 + clean flags', login2.status === 200 && login2.data.needsSetup === false && login2.data.profileIncomplete === false, `got ${login2.status} ${JSON.stringify(login2.data).slice(0, 160)}`);
 }
 
@@ -351,13 +361,13 @@ async function phase3() {
   check('(h) refresh after verify → emailVerified true, needsSetup still true', res.status === 200 && res.data.emailVerified === true && res.data.needsSetup === true, `got ${res.status} ${JSON.stringify(res.data).slice(0, 140)}`);
   const tokenN2 = res.data.sessionToken as string;
   // Set password + complete profile: flags clear, full access.
-  res = await req('/api/auth/password/set', { method: 'POST', token: tokenN2, body: { password: 'NewPass123', confirmPassword: 'NewPass123' } });
+  res = await req('/api/auth/password/set', { method: 'POST', token: tokenN2, body: { password: NEW_PASS_N, confirmPassword: NEW_PASS_N } });
   check('(h) set password → 200', res.status === 200, `got ${res.status}`);
   res = await req('/api/me/profile', { method: 'PATCH', token: tokenN2, body: completeProfileBody(ROLL_N) });
   check('(h) complete profile → 200 + flags clear', res.status === 200 && res.data.profileIncomplete === false && res.data.needsSetup === false, `got ${res.status} ${JSON.stringify(res.data).slice(0, 160)}`);
   res = await req('/api/routines', { token: tokenN2 });
   check('(h) completed session GET /api/routines → 200', res.status === 200, `got ${res.status}`);
-  const login = await req('/api/students/login', { method: 'POST', body: { email: EMAIL_N, password: 'NewPass123' } });
+  const login = await req('/api/students/login', { method: 'POST', body: { email: EMAIL_N, password: NEW_PASS_N } });
   check('(h) fresh password login → 200 + clean flags', login.status === 200 && login.data.needsSetup === false && login.data.profileIncomplete === false, `got ${login.status}`);
 }
 

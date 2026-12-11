@@ -45,7 +45,14 @@ const STUDENT_ID = 'std_v1075_student';
 const STUDENT_EMAIL = 'v1075-student@test.com';
 const CAPTAIN_ID = 'std_v1075_captain';
 const CAPTAIN_EMAIL = 'v1075-captain@test.com';
-const PASSWORD = 'TestPass123';
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+const PASSWORD = randomTestPassword();
 const FK_MESSAGE = 'insert or update on table "assignments" violates foreign key constraint "fk_assignments_teacher"';
 
 let pass = 0;

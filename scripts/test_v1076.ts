@@ -56,15 +56,29 @@ const ADMINS = 'data/system-admins.json';
 const COLLEGE = 'Barishal Polytechnic Institute';
 const DEPT = 'Computer Science and Technology (CST)';
 const ADMIN_EMAIL = 'v1076-admin@test.com';
-const ADMIN_PASSWORD = 'AdminPass123';
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+const ADMIN_PASSWORD = randomTestPassword();
 const STUDENT_ID = 'std_v1076_student';
 const STUDENT_EMAIL = 'v1076-student@test.com';
-const PASSWORD = 'TestPass123';
+const PASSWORD = randomTestPassword();
 const NOPASS_ID = 'tch_v1076_nopass';
 const NOPASS_EMAIL = 'v1076-nopass@test.com';
 const WITHPASS_ID = 'tch_v1076_withpass';
 const WITHPASS_EMAIL = 'v1076-withpass@test.com';
-const OLD_PASSWORD = 'OldPass123';
+const OLD_PASSWORD = randomTestPassword();
+// Reset-flow passwords (each pair: reset with X, then log in with X).
+const TEMP_PASS = randomTestPassword();
+const NEW_PASS_W = randomTestPassword();
+const TEMP_PASS_2 = randomTestPassword();
+const STUBONLY_PASS = randomTestPassword();
+const JSONONLY_PASS = randomTestPassword();
+const DELETED_PASS = randomTestPassword();
 const STUBONLY_ID = 'tch_v1076_stubonly';
 const STUBONLY_EMAIL = 'v1076-stubonly@test.com';
 const JSONONLY_ID = 'tch_v1076_jsononly';
@@ -571,25 +585,25 @@ async function main() {
     // ---------- A. Guards (requireSystemAdmin -> 403) ----------
     // No token at all -> 401: an upstream auth middleware rejects a
     // missing token before requireSystemAdmin ever runs.
-    const noAuth = await resetTeacher('', 'tch_nope', 'TempPass123');
+    const noAuth = await resetTeacher('', 'tch_nope', TEMP_PASS);
     check('A1 reset without token -> 401', noAuth.status === 401, `got ${noAuth.status}`);
-    const asStudent = await resetTeacher(studentToken, NOPASS_ID, 'TempPass123');
+    const asStudent = await resetTeacher(studentToken, NOPASS_ID, TEMP_PASS);
     check('A2 reset as plain student -> 403', asStudent.status === 403, `got ${asStudent.status}`);
     const pinLogin = await loginTeacherPin(NOPASS_EMAIL);
     const nopassToken = String(pinLogin.data.sessionToken || '');
     check('A3 password-less teacher PIN login -> 200 + sessionToken (fixture check)', pinLogin.status === 200 && nopassToken.length > 0, `got ${pinLogin.status} ${JSON.stringify(pinLogin.data).slice(0, 200)}`);
     check('A3b PIN login reports needsSetup=true (unverified, no password)', pinLogin.data.needsSetup === true, `got ${JSON.stringify(pinLogin.data.needsSetup)}`);
-    const asTeacher = await resetTeacher(nopassToken, NOPASS_ID, 'TempPass123');
+    const asTeacher = await resetTeacher(nopassToken, NOPASS_ID, TEMP_PASS);
     check('A4 reset as teacher (non-admin) -> 403', asTeacher.status === 403, `got ${asTeacher.status}`);
 
     // ---------- B. Unknown id / short password ----------
-    const unknown = await resetTeacher(adminToken, 'tch_does_not_exist', 'TempPass123');
+    const unknown = await resetTeacher(adminToken, 'tch_does_not_exist', TEMP_PASS);
     check('B1 unknown teacher -> 404', unknown.status === 404, `got ${unknown.status} ${JSON.stringify(unknown.data).slice(0, 200)}`);
     const short = await resetTeacher(adminToken, NOPASS_ID, 'short');
     check('B2 short password (<8) -> 400', short.status === 400, `got ${short.status} ${JSON.stringify(short.data).slice(0, 200)}`);
 
     // ---------- C. Password-less teacher happy path ----------
-    const resetNoPass = await resetTeacher(adminToken, NOPASS_ID, 'TempPass123');
+    const resetNoPass = await resetTeacher(adminToken, NOPASS_ID, TEMP_PASS);
     const resetNoPassTeacher = resetNoPass.data.teacher as Record<string, unknown> | undefined;
     check('C1 reset password-less teacher -> 200', resetNoPass.status === 200, `got ${resetNoPass.status} ${JSON.stringify(resetNoPass.data).slice(0, 300)}`);
     check('C2 message names the teacher', String(resetNoPass.data.message || '').includes('Test Teacher tch_v1076_nopass'), `got ${JSON.stringify(resetNoPass.data.message)}`);
@@ -598,7 +612,7 @@ async function main() {
     check('C4 stub Postgres row: password_hash set, pin_hash null', stubNoPass !== undefined && typeof stubNoPass.password_hash === 'string' && (stubNoPass.password_hash as string).length > 0 && stubNoPass.pin_hash === null, `got ${JSON.stringify(stubNoPass)}`);
     const pinAfter = await loginTeacherPin(NOPASS_EMAIL);
     check('C5 old PIN refused after reset -> 401', pinAfter.status === 401, `got ${pinAfter.status} ${JSON.stringify(pinAfter.data).slice(0, 200)}`);
-    const pwAfter = await loginTeacherPassword(NOPASS_EMAIL, 'TempPass123');
+    const pwAfter = await loginTeacherPassword(NOPASS_EMAIL, TEMP_PASS);
     check('C6 temp-password login -> 200 + sessionToken', pwAfter.status === 200 && typeof pwAfter.data.sessionToken === 'string', `got ${pwAfter.status} ${JSON.stringify(pwAfter.data).slice(0, 200)}`);
     check('C7 temp-password login reports needsSetup=false (reset verified the email — no setup gate)', pwAfter.data.needsSetup === false, `got ${JSON.stringify(pwAfter.data.needsSetup)}`);
     const storeNoPass = storeTeacher(NOPASS_ID);
@@ -607,11 +621,11 @@ async function main() {
     // ---------- D. Password-having locked teacher ----------
     const lockedLogin = await loginTeacherPassword(WITHPASS_EMAIL, OLD_PASSWORD);
     check('D1 locked teacher login BEFORE reset -> 429', lockedLogin.status === 429, `got ${lockedLogin.status} ${JSON.stringify(lockedLogin.data).slice(0, 200)}`);
-    const resetWithPass = await resetTeacher(adminToken, WITHPASS_ID, 'NewPass456');
+    const resetWithPass = await resetTeacher(adminToken, WITHPASS_ID, NEW_PASS_W);
     check('D2 reset locked teacher -> 200', resetWithPass.status === 200, `got ${resetWithPass.status} ${JSON.stringify(resetWithPass.data).slice(0, 300)}`);
     const oldPw = await loginTeacherPassword(WITHPASS_EMAIL, OLD_PASSWORD);
     check('D3 old password refused after reset -> 401', oldPw.status === 401, `got ${oldPw.status}`);
-    const newPw = await loginTeacherPassword(WITHPASS_EMAIL, 'NewPass456');
+    const newPw = await loginTeacherPassword(WITHPASS_EMAIL, NEW_PASS_W);
     check('D4 new password login -> 200 + sessionToken', newPw.status === 200 && typeof newPw.data.sessionToken === 'string', `got ${newPw.status} ${JSON.stringify(newPw.data).slice(0, 200)}`);
     const stubWithPass = stub.teacher_accounts.get(WITHPASS_ID);
     check('D5 stub row lockout cleared (failed 0, lockout null)', stubWithPass !== undefined && stubWithPass.failed_pin_attempts === 0 && stubWithPass.lockout_until === null, `got ${JSON.stringify(stubWithPass)}`);
@@ -620,19 +634,19 @@ async function main() {
     const liveToken = String(newPw.data.sessionToken || '');
     const probeLive = await req('/api/me/deletion-request/status', { token: liveToken });
     check('E1 live session probe -> 200', probeLive.status === 200, `got ${probeLive.status} ${JSON.stringify(probeLive.data).slice(0, 200)}`);
-    const resetAgain = await resetTeacher(adminToken, WITHPASS_ID, 'TempPass789');
+    const resetAgain = await resetTeacher(adminToken, WITHPASS_ID, TEMP_PASS_2);
     check('E2 second reset -> 200', resetAgain.status === 200, `got ${resetAgain.status}`);
     const probeEvicted = await req('/api/me/deletion-request/status', { token: liveToken });
     check('E3 old session evicted -> 401 on probe', probeEvicted.status === 401, `got ${probeEvicted.status} ${JSON.stringify(probeEvicted.data).slice(0, 200)}`);
-    const pwAfterEvict = await loginTeacherPassword(WITHPASS_EMAIL, 'TempPass789');
+    const pwAfterEvict = await loginTeacherPassword(WITHPASS_EMAIL, TEMP_PASS_2);
     check('E4 newest temp password login -> 200', pwAfterEvict.status === 200 && typeof pwAfterEvict.data.sessionToken === 'string', `got ${pwAfterEvict.status}`);
 
     // ---------- F. Postgres-first ----------
-    const resetStubOnly = await resetTeacher(adminToken, STUBONLY_ID, 'StubOnlyPass1');
+    const resetStubOnly = await resetTeacher(adminToken, STUBONLY_ID, STUBONLY_PASS);
     check('F1 stub-only teacher reset -> 200 (Postgres-first mirror)', resetStubOnly.status === 200, `got ${resetStubOnly.status} ${JSON.stringify(resetStubOnly.data).slice(0, 300)}`);
     const mirrored = storeTeacher(STUBONLY_ID);
     check('F2 JSON store gained the mirrored teacher with a password', mirrored !== undefined && typeof mirrored.passwordHash === 'string' && (mirrored.passwordHash as string).length > 0, `got ${JSON.stringify(mirrored)}`);
-    const resetJsonOnly = await resetTeacher(adminToken, JSONONLY_ID, 'JsonOnlyPass1');
+    const resetJsonOnly = await resetTeacher(adminToken, JSONONLY_ID, JSONONLY_PASS);
     // The AuthCutover boot sync backfills JSON-seeded teachers into
     // Postgres (teachers inserted=1 in the boot log), so by F3 the
     // row IS in the stub and the reset finds it via Postgres.
@@ -640,7 +654,7 @@ async function main() {
     check('F3 JSON-seeded teacher reset -> 200 (backfilled to Postgres at boot)', resetJsonOnly.status === 200, `got ${resetJsonOnly.status} ${JSON.stringify(resetJsonOnly.data).slice(0, 200)}`);
 
     // ---------- G. Deleted teacher ----------
-    const resetDeleted = await resetTeacher(adminToken, DELETED_ID, 'DeletedPass1');
+    const resetDeleted = await resetTeacher(adminToken, DELETED_ID, DELETED_PASS);
     check('G1 deleted teacher reset -> 403', resetDeleted.status === 403, `got ${resetDeleted.status} ${JSON.stringify(resetDeleted.data).slice(0, 200)}`);
 
     await killServer(boot.server);
@@ -650,9 +664,9 @@ async function main() {
     check('H0 test server booted (Supabase unconfigured)', boot2.ready, boot2.log().slice(-500));
     if (boot2.ready) {
       const adminToken2 = await loginAdmin();
-      const resetJsonOnly2 = await resetTeacher(adminToken2, JSONONLY2_ID, 'JsonOnlyPass1');
+      const resetJsonOnly2 = await resetTeacher(adminToken2, JSONONLY2_ID, JSONONLY_PASS);
       check('H1 JSON-only teacher reset -> 200 without Supabase', resetJsonOnly2.status === 200, `got ${resetJsonOnly2.status} ${JSON.stringify(resetJsonOnly2.data).slice(0, 300)}`);
-      const jsonOnlyLogin = await loginTeacherPassword(JSONONLY2_EMAIL, 'JsonOnlyPass1');
+      const jsonOnlyLogin = await loginTeacherPassword(JSONONLY2_EMAIL, JSONONLY_PASS);
       check('H2 temp-password login -> 200 without Supabase', jsonOnlyLogin.status === 200 && typeof jsonOnlyLogin.data.sessionToken === 'string', `got ${jsonOnlyLogin.status} ${JSON.stringify(jsonOnlyLogin.data).slice(0, 200)}`);
       await killServer(boot2.server);
       // H3: loader fix — JSONONLY2 was reset in H1, so its PIN is
@@ -661,7 +675,7 @@ async function main() {
       const boot3 = await bootServer(false);
       check('H3a third boot ready (Supabase unconfigured)', boot3.ready, boot3.log().slice(-500));
       if (boot3.ready) {
-        const jsonOnlyLogin3 = await loginTeacherPassword(JSONONLY2_EMAIL, 'JsonOnlyPass1');
+        const jsonOnlyLogin3 = await loginTeacherPassword(JSONONLY2_EMAIL, JSONONLY_PASS);
         check('H3 password-only teacher signs in after a reboot (loader fix)', jsonOnlyLogin3.status === 200 && typeof jsonOnlyLogin3.data.sessionToken === 'string', `got ${jsonOnlyLogin3.status} ${JSON.stringify(jsonOnlyLogin3.data).slice(0, 200)}`);
         await killServer(boot3.server);
       }

@@ -43,7 +43,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execSync } from 'node:child_process';
 
 const BASE = 'http://127.0.0.1:3100';
@@ -54,7 +54,14 @@ const COLLEGE = 'Barishal Polytechnic Institute';
 const DEPT = 'Computer Science and Technology (CST)';
 
 const EMAIL_A = 'v1057-a@test.com';
-const PASS_A = 'StudentPass1';
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+const PASS_A = randomTestPassword();
 const ROLL_A = '920102';
 
 const RZ_URL = 'https://btebresultszone.com';
@@ -312,13 +319,21 @@ async function reqRz(roll: string | number, base: string = BASE) {
 // ---------- Phase 0: static checks (build + source + bundle) ----------
 function phase0() {
   console.log('Phase 0 — build + static checks (native page wiring, no CGPA, fallback)');
+  // Build the web bundle the release ships (same env as the release).
+  // The Google OAuth client ID is a public identifier, not a secret —
+  // but it must NOT be hard-coded here: read it from the environment
+  // (same value the release build bakes in) and fail loudly if unset.
+  const googleClientId = (process.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+  if (!googleClientId) {
+    throw new Error('VITE_GOOGLE_CLIENT_ID is not set — export it before running this harness (e.g. VITE_GOOGLE_CLIENT_ID=<id> npx tsx scripts/test_v1057.ts).');
+  }
   execSync('npm run build', {
     stdio: 'ignore',
     timeout: 300_000,
     env: {
       ...process.env,
       VITE_API_BASE_URL: 'https://api.diplomamate.online',
-      VITE_GOOGLE_CLIENT_ID: '32274475750-7eg1i7mlafeu26buf4op5cmfo15lrrvp.apps.googleusercontent.com'
+      VITE_GOOGLE_CLIENT_ID: googleClientId
     }
   });
   const bundle = builtBundle();

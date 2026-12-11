@@ -160,9 +160,8 @@ function isValidGazetteResult(data: unknown, roll: string): data is GazetteResul
 }
 
 export const BTEBResultsScreen: React.FC = () => {
-  const { userProfile, accountType, isServerVerifiedAdmin, setActiveScreen, showToast } = useApp();
+  const { userProfile, setActiveScreen, showToast } = useApp();
   const { t } = useLanguage();
-  const canAccessAdminImport = accountType === 'system_admin' && isServerVerifiedAdmin;
 
   // View state: 'search' or 'gazette' (the native gazette result page)
   const [viewMode, setViewMode] = useState<MainViewMode>('search');
@@ -1370,15 +1369,6 @@ export const BTEBResultsScreen: React.FC = () => {
                 {batches.length} {batches.length === 1 ? t('results.batchSingular') : t('results.batchPlural')} · {totalRecordsInDb} {t('results.verifiedRolls')}
               </span>
             </div>
-            {canAccessAdminImport && (
-              <button
-                onClick={() => window.location.replace('https://admin.diplomamate.online/')}
-                className="text-[11px] font-semibold bg-surface/10 hover:bg-surface/20 text-white px-3 py-1.5 rounded-xl border border-white/15 transition-colors flex items-center gap-1.5 cursor-pointer"
-              >
-                <Database aria-hidden="true" className="w-3.5 h-3.5 text-teal-300" />
-                <span>{t('results.adminImport')}</span>
-              </button>
-            )}
           </div>
         </div>
       </div>
