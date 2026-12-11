@@ -1,4 +1,5 @@
 import { apiFetch } from '../services/apiClient';
+import { Capacitor } from '@capacitor/core';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { 
   StudentProfile, 
@@ -323,7 +324,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return localStorage.getItem(`${STORAGE_KEY_PREFIX}is_logged_in`) === 'true';
   });
 
+  // v1.0.84 (L4): the session token is read from localStorage ONLY on
+  // native builds. On web the HttpOnly session cookie carries auth — a
+  // token in localStorage is readable by any injected script.
   const [authToken, setAuthToken] = useState<string | null>(() => {
+    if (!Capacitor.isNativePlatform()) return null;
     return localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`) || null;
   });
 
@@ -540,6 +545,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // v1.0.84 (L4): one-time migration for web builds — a token stored by
+  // an older web build must not linger in localStorage where any
+  // injected script could read it. Runs before the session effects
+  // below, so the cookie-only refresh paths see a clean slate.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) {
+      localStorage.removeItem(`${STORAGE_KEY_PREFIX}auth_token`);
+    }
+  }, []);
+
   // Fetch verified teachers, contacts, and shift schedule configurations from backend on mount.
   // Re-runs when the session token changes: the server strips phone/email
   // from the teacher directory for anonymous callers, so the full directory
@@ -618,8 +633,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const tokenToPresent =
           authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
         if (!tokenToPresent) {
-          // Logged in with no token at all: nothing valid to refresh.
-          invalidateStudentSession();
+          // v1.0.84 (L4): on web there is no stored token — the HttpOnly
+          // cookie is the credential. Present the cookie alone: the
+          // server rotates the session from it (POST /api/auth/session
+          // accepts the cookie session). A 401/403 still logs out;
+          // anything else retries like the token path.
+          if (Capacitor.isNativePlatform()) {
+            // Logged in with no token at all: nothing valid to refresh.
+            invalidateStudentSession();
+            return;
+          }
+          const cookieRes = await apiFetch('/api/auth/session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userId: userProfile.id,
+              role: userProfile.accountType,
+              name: userProfile.name,
+              email: userProfile.email,
+              college: userProfile.college,
+              department: userProfile.department,
+              boardRoll: userProfile.boardRoll,
+              classRoll: userProfile.boardRoll?.slice(-2) || '01',
+              regNumber: userProfile.regNumber,
+              semester: userProfile.semester,
+              shift: userProfile.shift,
+              section: userProfile.section
+            })
+          });
+          if (cancelled) return;
+          const cookieData = await cookieRes.json().catch(() => ({}));
+          if (cookieRes.ok && cookieData.success && cookieData.sessionToken) {
+            setAuthToken(cookieData.sessionToken);
+            applyGateFlags(cookieData);
+            return;
+          }
+          if (cookieRes.status === 401 || cookieRes.status === 403) {
+            invalidateStudentSession();
+            return;
+          }
+          if (attempt < 2) {
+            retryTimer = setTimeout(() => void ensureSession(attempt + 1), 10000);
+          }
           return;
         }
         const { res, data } = await postSessionRefresh(tokenToPresent, {
@@ -695,7 +750,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveScreen('welcome');
     };
 
-    if (!tokenToCheck) {
+    // v1.0.84 (L4): on web there is no stored token — the HttpOnly
+    // cookie is the credential, so validate through it instead of
+    // logging out. Native builds still need the stored token.
+    if (!tokenToCheck && Capacitor.isNativePlatform()) {
       invalidateTeacherSession();
       return;
     }
@@ -710,7 +768,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (cancelled) return;
       try {
         const res = await apiFetch('/api/auth/me', {
-          headers: { Authorization: `Bearer ${tokenToCheck}` }
+          headers: tokenToCheck ? { Authorization: `Bearer ${tokenToCheck}` } : {}
         });
         if (cancelled) return;
         const data = await res.json().catch(() => ({}));
@@ -895,6 +953,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentTeacherProfile]);
 
   useEffect(() => {
+    // v1.0.84 (L4): persist the session token ONLY on native builds.
+    // On web the HttpOnly cookie carries the session — writing the
+    // token to localStorage would hand it to any injected script.
+    if (!Capacitor.isNativePlatform()) return;
     if (authToken) {
       localStorage.setItem(`${STORAGE_KEY_PREFIX}auth_token`, authToken);
     } else {
@@ -912,7 +974,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const verifyServerAdminSession = async (): Promise<boolean> => {
     const tokenToCheck = authToken || localStorage.getItem(`${STORAGE_KEY_PREFIX}auth_token`);
-    if (!tokenToCheck) {
+    // v1.0.84 (L4): on web there is no stored token — the HttpOnly
+    // cookie is the credential, so verify through it instead of
+    // clearing the admin session. Native builds still need the token.
+    if (!tokenToCheck && Capacitor.isNativePlatform()) {
       setIsServerVerifiedAdmin(false);
       setIsCheckingAdminSession(false);
       if (userProfile.accountType === 'system_admin') {
@@ -925,7 +990,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsCheckingAdminSession(true);
     try {
       const res = await apiFetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${tokenToCheck}` }
+        headers: tokenToCheck ? { Authorization: `Bearer ${tokenToCheck}` } : {}
       });
       const data = await res.json();
       if (res.ok && data.success && data.authenticated && data.session?.role === 'system_admin') {
@@ -1445,12 +1510,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = () => {
     const tokenToInvalidate = authToken;
-    if (tokenToInvalidate) {
-      apiFetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${tokenToInvalidate}` }
-      }).catch(() => {});
-    }
+    // v1.0.84 (L4): always terminate server-side. On web the session
+    // lives in the HttpOnly cookie, so logout must hit the endpoint even
+    // with no in-memory token — the cookie authenticates the call and
+    // the server deletes the session and clears the cookie.
+    apiFetch('/api/auth/logout', {
+      method: 'POST',
+      ...(tokenToInvalidate ? { headers: { Authorization: `Bearer ${tokenToInvalidate}` } } : {})
+    }).catch(() => {});
     setAuthToken(null);
     setIsServerVerifiedAdmin(false);
     setSystemAdminProfile(null);

@@ -567,7 +567,13 @@ const anonymousApiRateLimiter = createRateLimiter({
 function apiRateLimitMiddleware(req: Request, res: Response, next: NextFunction) {
   if (!req.path.startsWith('/api')) return next();
   if (req.method === 'OPTIONS') return next();
-  return extractBearerToken(req)
+  // v1.0.84 (L1): a Bearer token only earns the per-session bucket when
+  // it is a LIVE server session. Any other value — a random/fake token,
+  // or a rotated-out one — falls back to the per-IP bucket, so rotating
+  // tokens can no longer mint fresh buckets and dodge the anonymous
+  // 300 / 15 min limit.
+  const token = extractBearerToken(req);
+  return token && serverSessions.has(token)
     ? sessionApiRateLimiter(req, res, next)
     : anonymousApiRateLimiter(req, res, next);
 }
@@ -832,7 +838,9 @@ function hashAdminPassword(password: string, salt: string, iterations = 10000): 
 // to v2 via upgradeAdminPasswordHash (persisted by the existing save call).
 function verifyAdminPassword(password: string, admin: StoredSystemAdmin): boolean {
   const iterations = admin.passwordHashVersion === 2 ? ADMIN_PASSWORD_ITERATIONS_V2 : 10000;
-  return hashAdminPassword(password, admin.passwordSalt, iterations) === admin.passwordHash;
+  // v1.0.84 (L3): constant-time comparison — a === leak would let an
+  // attacker measure how many leading hash chars matched.
+  return constantTimeHexEqual(hashAdminPassword(password, admin.passwordSalt, iterations), admin.passwordHash);
 }
 
 function upgradeAdminPasswordHash(admin: StoredSystemAdmin, password: string): void {
@@ -851,7 +859,8 @@ const ADMIN_PASSWORD_MIN_LENGTH = 8;
 /** Verify a sub-admin password against the hash scheme its record uses. */
 function verifySubAdminPassword(password: string, account: AdminAccount): boolean {
   const iterations = account.passwordHashVersion === 2 ? ADMIN_PASSWORD_ITERATIONS_V2 : 10000;
-  return hashAdminPassword(password, account.passwordSalt, iterations) === account.passwordHash;
+  // v1.0.84 (L3): constant-time comparison, same helper as students/teachers.
+  return constantTimeHexEqual(hashAdminPassword(password, account.passwordSalt, iterations), account.passwordHash);
 }
 
 /** Set a new v2 (600k-iteration) password on a founder record. */
@@ -2071,6 +2080,32 @@ function sanitizeTeacher(teacher: ServerTeacher) {
     lockoutRemainingSeconds: teacher.lockoutUntil && Date.now() < teacher.lockoutUntil 
       ? Math.ceil((teacher.lockoutUntil - Date.now()) / 1000) 
       : 0
+  };
+}
+
+// v1.0.84 (M3): the teacher DIRECTORY returns an explicit allow-list
+// only — name, college, department, designation, subjects, shift.
+// Admin notes, lockout state, consent fields and contact details never
+// leave the server through this endpoint. Phone/email appear only for a
+// viewer from the same college; everyone else (including anonymous
+// callers) gets blanks, and full contact lookup stays in the
+// teacher-contacts feature. The system_admin branch in GET /api/teachers
+// keeps the full record because the Faculty tab needs it.
+function sanitizeTeacherForDirectory(teacher: ServerTeacher, viewer: ServerSession | null) {
+  const sameCollege = Boolean(
+    viewer?.college &&
+      normalizeCollege(viewer.college).id === normalizeCollege(teacher.college).id
+  );
+  return {
+    id: teacher.id,
+    name: teacher.name,
+    college: teacher.college,
+    department: teacher.department,
+    designation: teacher.designation,
+    teachingSubjects: teacher.teachingSubjects,
+    shift: teacher.shift,
+    phone: sameCollege ? teacher.phone : '',
+    email: sameCollege ? teacher.email ?? '' : ''
   };
 }
 
@@ -3970,7 +4005,12 @@ function adminPanelAudit(req: Request, action: string, targetId: string, targetN
 
 function toCsvCell(value: unknown): string {
   const text = value === undefined || value === null ? '' : String(value);
-  return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  // v1.0.84 (L2): neutralise spreadsheet-formula injection — a cell
+  // starting with =, +, -, @, tab or carriage return would execute as a
+  // formula when an admin opens the export in Excel/Sheets. A leading
+  // single quote forces it to plain text.
+  const safe = /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
+  return /[",\n\r]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
 }
 
 function notificationMatchesSession(notification: AdminNotificationRecord, session: ServerSession): boolean {
@@ -4739,7 +4779,11 @@ app.get('/api/app-config', async (_req: Request, res: Response) => {
 // 6. REPORTS & EXPORT (no raw DB/SQL access — everything is computed from
 //    the JSON store in memory).
 // ---------------------------------------------------------------------------
-app.get('/api/admin/reports/users', requireAdminRole(ADMIN_ROLES), (req: Request, res: Response) => {
+// v1.0.84 (L6): the full student export (names, board rolls, reg
+// numbers) is super_admin-only now — the analyst role must not be able
+// to dump every student record. The founder (system_admin) is always
+// allowed by requireAdminRole.
+app.get('/api/admin/reports/users', requireAdminRole(['super_admin']), (req: Request, res: Response) => {
   try {
     const deptFilter = typeof req.query.department === 'string' ? req.query.department.trim().toLowerCase() : '';
     const semFilter = req.query.semester !== undefined && req.query.semester !== '' ? Number(req.query.semester) : undefined;
@@ -5534,8 +5578,9 @@ app.post('/api/admin/login', authRateLimiter, authIpRateLimiter, async (req: Req
             error: `Security Lockout: Admin account locked due to 5 failed login attempts. Try again in ${remainingMinutes} minute(s).`
           });
         }
-        const iterations = subAdmin.passwordHashVersion === 2 ? ADMIN_PASSWORD_ITERATIONS_V2 : 10000;
-        if (hashAdminPassword(cleanPassword, subAdmin.passwordSalt, iterations) !== subAdmin.passwordHash) {
+        // v1.0.84 (L3): constant-time comparison — the inline !== here
+        // was the same timing leak as the verify helpers.
+        if (!verifySubAdminPassword(cleanPassword, subAdmin)) {
           subAdmin.failedAttempts = (subAdmin.failedAttempts || 0) + 1;
           if (subAdmin.failedAttempts >= 5) {
             subAdmin.lockoutUntil = Date.now() + 15 * 60 * 1000;
@@ -5932,14 +5977,15 @@ app.get('/api/teachers', requireAuth, async (req: Request, res: Response) => {
   const list = teachers
     .filter(teacher => !deletedAccountIds.has(teacher.id))
     .map(teacher => {
-      const safe = sanitizeTeacher(teacher);
-      // Phone numbers and email addresses are only for signed-in users.
-      // Anonymous callers (the public teacher directory) get names,
-      // colleges and subjects only — contact details stay private.
-      if (!session) {
-        return { ...safe, phone: '', email: '' };
+      // v1.0.84 (M3): only the system_admin gets the full record (the
+      // Faculty tab needs verification status, contact details, admin
+      // notes and lockout state). Every other caller — any signed-in
+      // student, captain or teacher, and anonymous callers — gets the
+      // directory allow-list only.
+      if (session?.role === 'system_admin') {
+        return sanitizeTeacher(teacher);
       }
-      return safe;
+      return sanitizeTeacherForDirectory(teacher, session);
     });
   return res.status(200).json({ success: true, teachers: list });
 });
@@ -24334,6 +24380,27 @@ app.get('/api/notices/bteb', async (req: Request, res: Response) => {
 /**
  * 16A-2. TRIGGER ON-DEMAND BTEB NOTICE SYNC OR ADMIN ASSISTED IMPORT (`POST /api/notices/bteb/sync`)
  */
+// v1.0.84 (M1): official-BTEB link check for manual notice imports.
+// Real BTEB notices link to bteb.gov.bd pages, and their PDFs live on
+// BTEB's own Oracle Cloud storage (every PDF in the live sync cache is
+// on objectstorage.ap-dcc-gazipur-1.oraclecloud15.com). Any other host —
+// or any non-https: scheme such as javascript: or data: — is not an
+// official BTEB link.
+function isBtebOfficialLink(url: string): boolean {
+  try {
+    const parsed = new URL(String(url || '').trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'bteb.gov.bd' ||
+      host.endsWith('.bteb.gov.bd') ||
+      host === 'objectstorage.ap-dcc-gazipur-1.oraclecloud15.com'
+    );
+  } catch {
+    return false;
+  }
+}
+
 app.post('/api/notices/bteb/sync', requireAuth, async (req: Request, res: Response) => {
   try {
     // RBAC audit fix (R5): triggering an external sync (live BTEB fetch
@@ -24351,24 +24418,43 @@ app.post('/api/notices/bteb/sync', requireAuth, async (req: Request, res: Respon
     // Support admin-assisted or test discovery of new notices without duplicating existing ones
     if (Array.isArray(manualNotices) && manualNotices.length > 0) {
       const session = getAuthenticatedSession(req);
-      if (!session || (session.role !== 'system_admin' && session.role !== 'teacher')) {
+      // v1.0.84 (M1): manual import is system-admin only. A verified
+      // teacher could previously inject any link into the feed labelled
+      // "Official BTEB" — including a phishing PDF or a javascript: URL
+      // that runs on the plain-JavaScript website.
+      if (!session || session.role !== 'system_admin') {
         return res.status(403).json({
           success: false,
-          error: 'Forbidden: Only System Administrators or Verified Teachers can import manual BTEB notice entries.'
+          error: 'Forbidden: Only System Administrators can import manual BTEB notice entries.'
         });
       }
 
       const nowIso = new Date().toISOString();
       let insertedCount = 0;
       let updatedCount = 0;
+      let skippedCount = 0;
 
       for (const raw of manualNotices) {
         const title = String(raw.title || '').trim();
         if (!title) continue;
         const noticeUrl = String(raw.noticeUrl || 'https://bteb.gov.bd/pages/notices').trim();
-        const id = raw.id
-          ? String(raw.id).trim()
-          : `bteb_${crypto.createHash('sha1').update(`${title}_${noticeUrl}`).digest('hex').slice(0, 16)}`;
+        // v1.0.84 (M1): ignore any client-supplied id — it let a caller
+        // overwrite a real notice by id. The id is always derived from
+        // title + URL, and updates still match on title + URL below.
+        const id = `bteb_${crypto.createHash('sha1').update(`${title}_${noticeUrl}`).digest('hex').slice(0, 16)}`;
+        // v1.0.84 (M1): every link must be an official BTEB link.
+        // Anything else — javascript:, data:, off-domain https: — is
+        // skipped and never stored.
+        const rawPdfUrl = String(raw.pdfUrl || '').trim();
+        const rawImageUrl = String(raw.imageUrl || '').trim();
+        if (
+          !isBtebOfficialLink(noticeUrl) ||
+          (rawPdfUrl && !isBtebOfficialLink(rawPdfUrl)) ||
+          (rawImageUrl && !isBtebOfficialLink(rawImageUrl))
+        ) {
+          skippedCount += 1;
+          continue;
+        }
 
         const existingIdx = btebNoticesCache.notices.findIndex(
           n => n.id === id || (n.noticeUrl === noticeUrl && n.title === title)
@@ -24419,9 +24505,10 @@ app.post('/api/notices/bteb/sync', requireAuth, async (req: Request, res: Respon
         success: true,
         insertedCount,
         updatedCount,
+        skippedCount,
         totalNotices: btebNoticesCache.notices.length,
         lastSyncedAt: btebNoticesCache.lastSyncedAt,
-        message: `Synchronized BTEB notices (${insertedCount} new added, ${updatedCount} updated, duplicates prevented).`
+        message: `Synchronized BTEB notices (${insertedCount} new added, ${updatedCount} updated, ${skippedCount} skipped as non-official links, duplicates prevented).`
       });
     }
 
@@ -24566,15 +24653,42 @@ async function fetchCampusNotices(): Promise<CampusNoticeItem[]> {
 app.get('/api/notices/campus', async (req: Request, res: Response) => {
   try {
     const session = getAuthenticatedSession(req);
+    // v1.0.84 (M2): campus notices are cohort-only — an anonymous
+    // caller gets nothing, and a signed-in user cannot enumerate other
+    // cohorts' notices through query parameters.
+    if (!session) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required to view campus notices. Please sign in.'
+      });
+    }
     const filter = String(req.query.filter || 'all').trim().toLowerCase();
     const q = String(req.query.q || '').trim().toLowerCase();
     const includeExpired = req.query.includeExpired === 'true';
 
-    const rawCollege = String(req.query.college || session?.college || 'Dhaka Polytechnic Institute (DPI), Tejgaon').trim();
-    const rawDept = String(req.query.department || session?.department || 'Computer Science & Technology (CST)').trim();
-    const semNum = Number(req.query.semester || session?.semester || 6);
-    const shiftStr = String(req.query.shift || session?.shift || 'Morning').trim();
-    const sectionStr = String(req.query.section || session?.section || 'A1').trim();
+    // Students and captains always read their own session cohort —
+    // query values are ignored. Teachers keep their own college and
+    // department from the session (they teach many cohorts, so
+    // semester/shift/section may still come from the query, as the
+    // client sends them). Only the system_admin may override the
+    // cohort via query.
+    const isAdmin = session.role === 'system_admin';
+    const isTeacher = session.role === 'teacher';
+    const rawCollege = String(
+      (isAdmin ? req.query.college : undefined) || session.college || 'Dhaka Polytechnic Institute (DPI), Tejgaon'
+    ).trim();
+    const rawDept = String(
+      (isAdmin ? req.query.department : undefined) || session.department || 'Computer Science & Technology (CST)'
+    ).trim();
+    const semNum = Number(
+      (isAdmin || isTeacher ? req.query.semester : undefined) || session.semester || 6
+    );
+    const shiftStr = String(
+      (isAdmin || isTeacher ? req.query.shift : undefined) || session.shift || 'Morning'
+    ).trim();
+    const sectionStr = String(
+      (isAdmin || isTeacher ? req.query.section : undefined) || session.section || 'A1'
+    ).trim();
 
     const userCollege = normalizeCollege(rawCollege);
     const userDept = normalizeTechnology(rawDept);
@@ -25727,6 +25841,15 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
         error: 'A real external application URL is required: paste the link to the original job circular / employer application page (https://...).'
       });
     }
+    // v1.0.84 (M1 related): a job source link must be a real http(s) URL —
+    // a javascript: or data: value would run on click. Same rule the note
+    // sourceUrl already has; only applyUrl was checked here before.
+    if (cleanSourceUrl && !/^https?:\/\//i.test(cleanSourceUrl)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Job source link must be a valid http:// or https:// web address.'
+      });
+    }
 
     // Prevent duplicates by (title + company + applyUrl)
     const duplicate = academicStore.jobs.find(
@@ -25905,6 +26028,13 @@ app.post('/api/admin/jobs/import', requireSystemAdmin, (req: Request, res: Respo
         skippedCount += 1;
         continue;
       }
+      // v1.0.84 (M1 related): raw.sourceUrl is not scheme-checked by the
+      // applyUrl check above when applyUrl comes from elsewhere — a
+      // javascript: sourceUrl would be stored. Fall back to the verified
+      // applyUrl instead.
+      const rawSourceUrl = String(raw.sourceUrl || '').trim();
+      const cleanImportSourceUrl =
+        rawSourceUrl && /^https?:\/\//i.test(rawSourceUrl) ? rawSourceUrl : applyUrl;
 
       const existingIdx = academicStore.jobs.findIndex(
         j =>
@@ -25924,7 +26054,7 @@ app.post('/api/admin/jobs/import', requireSystemAdmin, (req: Request, res: Respo
           description: raw.description || existing.description,
           requirements: raw.requirements || raw.description || existing.requirements,
           sourceName: raw.sourceName || existing.sourceName,
-          sourceUrl: raw.sourceUrl || applyUrl || existing.sourceUrl,
+          sourceUrl: cleanImportSourceUrl || existing.sourceUrl,
           applyUrl: applyUrl || existing.applyUrl,
           updatedAt: nowIso
         };
@@ -25951,7 +26081,7 @@ app.post('/api/admin/jobs/import', requireSystemAdmin, (req: Request, res: Respo
           description: String(raw.description || raw.requirements || '').trim(),
           requirements: String(raw.requirements || raw.description || '').trim(),
           sourceName: String(raw.sourceName || 'Placement Cell / Admin Import').trim(),
-          sourceUrl: String(raw.sourceUrl || applyUrl).trim(),
+          sourceUrl: cleanImportSourceUrl,
           applyUrl,
           applicationMethod: 'external_url',
           postedBy: session.name,
