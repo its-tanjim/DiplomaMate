@@ -185,7 +185,9 @@ async function bootServer(): Promise<{ server: ChildProcess; ready: boolean; log
       NODE_ENV: 'production',
       RESEND_API_KEY: 'test-dummy-resend-key-1067',
       SUPABASE_URL: `http://127.0.0.1:${STUB_PORT}`,
-      SUPABASE_SERVICE_ROLE_KEY: 'test-key-1067'
+      SUPABASE_SERVICE_ROLE_KEY: 'test-key-1067',
+      TURNSTILE_SECRET_KEY: 'test-dummy-turnstile-key',
+      ADMIN_PIN_GATE_DISABLED: 'true'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });

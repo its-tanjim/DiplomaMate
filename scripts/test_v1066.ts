@@ -194,7 +194,15 @@ async function startStub(): Promise<void> {
 // at boot only): verified email + v2 password (PBKDF2-SHA256, 600k) so
 // the login yields a session with needsSetup=false and the profile
 // gate does not block /api/reminders (requireAuth 403s setup-flagged
-// sessions). Password 'TestPass123', email+password login.
+// sessions). Password is generated fresh per run (TEST_PASSWORD below).
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+const TEST_PASSWORD = randomTestPassword();
 function seedStudents() {
   const raw = JSON.parse(readFileSync(STORE, 'utf-8')) as Record<string, unknown>;
   const students = raw.students as Array<Record<string, unknown>>;
@@ -203,7 +211,7 @@ function seedStudents() {
     ['std_v1066_other', '921067', 'v1066-other@test.com'],
   ] as const) {
     const salt = randomBytes(16).toString('hex');
-    const passwordHash = pbkdf2Sync('TestPass123', salt, 600000, 32, 'sha256').toString('hex');
+    const passwordHash = pbkdf2Sync(TEST_PASSWORD, salt, 600000, 32, 'sha256').toString('hex');
     students.push({
       id,
       name: `Test ${roll}`,
@@ -240,7 +248,9 @@ async function bootServer(): Promise<{ server: ChildProcess; ready: boolean; log
       NODE_ENV: 'production',
       RESEND_API_KEY: 'test-dummy-resend-key-1066',
       SUPABASE_URL: `http://127.0.0.1:${STUB_PORT}`,
-      SUPABASE_SERVICE_ROLE_KEY: 'test-key-1066'
+      SUPABASE_SERVICE_ROLE_KEY: 'test-key-1066',
+      TURNSTILE_SECRET_KEY: 'test-dummy-turnstile-key',
+      ADMIN_PIN_GATE_DISABLED: 'true'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -306,7 +316,7 @@ function pgReminderRow(id: string, ownerId: string): Row {
 }
 
 async function login(email: string): Promise<string> {
-  const res = await req('/api/students/login', { method: 'POST', body: { email, password: 'TestPass123' } });
+  const res = await req('/api/students/login', { method: 'POST', body: { email, password: TEST_PASSWORD } });
   check(`login ${email} -> 200 + sessionToken`, res.status === 200 && typeof res.data.sessionToken === 'string', `got ${res.status} ${JSON.stringify(res.data).slice(0, 200)}`);
   return String(res.data.sessionToken || '');
 }

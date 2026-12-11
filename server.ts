@@ -301,17 +301,34 @@ if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'developme
   throw new Error('Refusing to start: NODE_ENV must be explicitly set to "production" or "development".');
 }
 
+// v1.0.83 (M3): Turnstile is mandatory in production. A missing
+// TURNSTILE_SECRET_KEY must never silently skip the CAPTCHA on public
+// forms — the server refuses to start instead. Set
+// TURNSTILE_SECRET_KEY on Render before deploying this build, or the
+// service will not come up.
+if (process.env.NODE_ENV === 'production' && !(process.env.TURNSTILE_SECRET_KEY || '').trim()) {
+  throw new Error(
+    'Refusing to start: TURNSTILE_SECRET_KEY must be set when NODE_ENV=production. ' +
+    'Set it on Render (Dashboard -> your service -> Environment) — the admin panel, login and registration ' +
+    'forms depend on the Turnstile check and it must never silently skip.'
+  );
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by'); // v1.0.83 (L9): never advertise the framework.
 // AI Studio dev environment requires port 3000. Use process.env.PORT only in production container deployments.
 const PORT = process.env.NODE_ENV === 'production' && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-const allowedAppOrigins = new Set([
-  'https://localhost',
-  'http://localhost:3000'
-]);
+// v1.0.83 (L1): localhost origins are only trusted in development —
+// a production allow-list must never contain them.
+const allowedAppOrigins = new Set<string>();
+if (process.env.NODE_ENV === 'development') {
+  allowedAppOrigins.add('https://localhost');
+  allowedAppOrigins.add('http://localhost:3000');
+}
 for (const configuredUrl of [
   process.env.APP_URL,
   process.env.VITE_API_BASE_URL,
@@ -339,16 +356,55 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, x-admin-pin-token');
+    // v1.0.83 (H2): the session cookie is cross-origin (www/api) — the
+    // browser only sends it when the response allows credentials.
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
   }
   next();
 });
 
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+// v1.0.83 (M9): the global JSON/urlencoded limit drops from 50 MB to
+// 2 MB. Only the routes that actually receive base64 file uploads get
+// a larger parser (25 MB — the largest accepted upload is a 15 MB
+// video, ~20 MB base64). The route parser runs instead of the global
+// one for those paths, never in addition to it.
+function isLargeBodyRoute(req: Request): boolean {
+  if (req.method !== 'POST' && req.method !== 'PUT' && req.method !== 'PATCH') return false;
+  const p = req.path;
+  return (
+    p === '/api/profile/photo' ||
+    p === '/api/notes' ||
+    p === '/api/routines/documents' ||
+    p === '/api/assignments' ||
+    p.startsWith('/api/assignments/') ||
+    p === '/api/notices/campus' ||
+    p === '/api/communities' ||
+    (p.startsWith('/api/communities/') && p.endsWith('/messages'))
+  );
+}
+const largeBodyJsonParser = express.json({ limit: '25mb' });
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (isLargeBodyRoute(req)) return next();
+  return express.json({ limit: '2mb' })(req, res, next);
+});
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (isLargeBodyRoute(req)) return largeBodyJsonParser(req, res, next);
+  return next();
+});
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // ---------------------------------------------------------------------------
 // Security headers (defence in depth; no new dependencies).
+// v1.0.83 (M8): these origins are internal/admin-only. They are
+// dropped from the public CSP and listed only for requests that come
+// from the admin origin itself (see the connect-src build below).
+const ADMIN_INTERNAL_ORIGINS = new Set([
+  'https://admin.diplomamate.online',
+  'https://diplomamate-jfwm.onrender.com',
+  'https://diplomamate.its-tanjim-06.workers.dev'
+]);
+
 // CSP allows the app's own result viewers in iframes (BTEB Result Zone and
 // the official BTEB portal), Google Fonts, the GitHub update-checker API,
 // and the jsDelivr CDN used by the client-side Tesseract OCR worker.
@@ -360,15 +416,30 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  // v1.0.83 (L2): HSTS preload; COOP/CORP; authenticated JSON
+  // responses are never cached (a cached session response must not be
+  // replayable from disk).
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (req.headers.authorization || String(req.headers.cookie || '').includes(`${SESSION_COOKIE_NAME}=`)) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
   // CSP connect-src lists HTTPS origins only: allowedAppOrigins also holds
   // the local-dev origins for CORS, but an http:// entry (localhost:3000)
   // makes Mozilla Observatory fail the CSP test ("allows resources over
   // HTTP"). Local dev is unaffected — Vite serves no CSP there.
+  // v1.0.83 (M8): the public connect-src lists only public origins.
+  // The admin/internal origins above are added back only when the
+  // request itself comes from the admin origin.
+  const requestOrigin = req.get('Origin') || '';
   const cspConnectSrc = [
     "'self'",
-    ...Array.from(allowedAppOrigins).filter(o => o.startsWith('https://')),
+    ...Array.from(allowedAppOrigins).filter(o => o.startsWith('https://') && !ADMIN_INTERNAL_ORIGINS.has(o)),
+    ...(requestOrigin === 'https://admin.diplomamate.online'
+      ? Array.from(ADMIN_INTERNAL_ORIGINS).filter(o => allowedAppOrigins.has(o))
+      : []),
     'https://api.github.com',
     'https://raw.githubusercontent.com',
     'https://cdn.jsdelivr.net',
@@ -532,6 +603,16 @@ const authIpRateLimiter = createRateLimiter({
   max: 30,
   key: (req) => `authip:${getClientIp(req)}`,
   message: 'Too many login attempts from this network. Please wait 15 minutes and try again.'
+});
+
+// v1.0.83 (M1): public result lookups share the gazette limiter's
+// shape — 60 / 15 min per client IP — on the individual, lookup and
+// group endpoints, so a roll-enumeration scrape cannot run unbounded.
+const resultsLookupLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  key: (req) => `resultslookup:${getClientIp(req)}`,
+  message: 'Too many result lookups. Please wait a few minutes and try again.'
 });
 
 // Strict limit for the Gemini-backed scan endpoints: 10 scans / 15 min per
@@ -927,6 +1008,41 @@ initializeAdminProvisioning();
 const serverSessions = new Map<string, ServerSession>();
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
+// v1.0.83 (H2): web sessions also ride a cookie — HttpOnly (no JS
+// access), Secure in production, SameSite=Lax, Path=/, max-age equal
+// to the 24 h session TTL. Native (Capacitor) clients keep using the
+// Authorization: Bearer path, which is untouched.
+const SESSION_COOKIE_NAME = 'dm_session';
+function setSessionCookie(res: Response, token: string): void {
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: SESSION_TTL_MS
+  });
+}
+function clearSessionCookie(res: Response): void {
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/'
+  });
+}
+function extractSessionCookie(req: Request): string | null {
+  const raw = req.headers.cookie;
+  if (!raw) return null;
+  for (const part of raw.split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name === SESSION_COOKIE_NAME) {
+      const value = rest.join('=').trim();
+      if (value) return decodeURIComponent(value);
+    }
+  }
+  return null;
+}
+
 // v1.0.54: grace window for the just-rotated token, on the session
 // refresh path ONLY. After a migration login the ProfileSetupGate's
 // mount-time refresh and the session effect's refresh fire in the same
@@ -1100,7 +1216,10 @@ function extractBearerToken(req: Request): string | null {
   if (typeof headerToken === 'string' && headerToken.trim()) {
     return headerToken.trim();
   }
-  return null;
+  // v1.0.83 (H2): the HttpOnly session cookie is an alternative to
+  // Bearer for web clients. Bearer stays first so native clients are
+  // unaffected.
+  return extractSessionCookie(req);
 }
 
 function getAuthenticatedSession(req: Request): ServerSession | null {
@@ -1588,8 +1707,20 @@ function verifyTeacherPin(
   return constantTimeHexEqual(hashPinWithSalt(pin, teacher.pinSalt, iterations), teacher.pinHash);
 }
 
-// v1.0.52: upgradeTeacherPinHash was deleted — PINs are migration-only
-// and are deleted, never upgraded, once a password exists.
+// v1.0.83 (H5/M4): a successful legacy (1k-iteration) PIN login
+// re-hashes the PIN to v2 (100k) via upgradeTeacherPinHash below —
+// the teacher-login success path calls it and dual-writes Postgres.
+// A PIN is still deleted, never upgraded, once a password exists.
+function upgradeTeacherPinHash(
+  teacher: { pinHash?: string; pinSalt?: string; pinHashVersion?: number },
+  pin: string
+): void {
+  if (teacher.pinHashVersion === 2) return;
+  const salt = generateSalt();
+  teacher.pinSalt = salt;
+  teacher.pinHash = hashPinWithSalt(pin, salt, TEACHER_PIN_ITERATIONS_V2);
+  teacher.pinHashVersion = 2;
+}
 
 // ---------------------------------------------------------------------------
 // Student login PINs — MIGRATION ONLY since v1.0.52. A PIN is 4–6 digits
@@ -1610,10 +1741,16 @@ function hashStudentPin(pin: string, salt: string): string {
 
 function verifyStudentPin(
   pin: string,
-  student: { pinHash?: string; pinSalt?: string }
+  student: { pinHash?: string; pinSalt?: string; pinHashVersion?: number }
 ): boolean {
   if (!student.pinHash || !student.pinSalt) return false;
-  return constantTimeHexEqual(hashPinWithSalt(pin, student.pinSalt, STUDENT_PIN_ITERATIONS_V2), student.pinHash);
+  // v1.0.83 (H5/M4): v2 PINs verify at 100k iterations. A legacy
+  // 1k-iteration PIN (pinHashVersion !== 2) is tried at 1k as well —
+  // the version field was not reliably set on old records, so the
+  // 100k attempt runs first and the 1k attempt only on failure.
+  if (constantTimeHexEqual(hashPinWithSalt(pin, student.pinSalt, STUDENT_PIN_ITERATIONS_V2), student.pinHash)) return true;
+  if (student.pinHashVersion === 2) return false;
+  return constantTimeHexEqual(hashPinWithSalt(pin, student.pinSalt, 1000), student.pinHash);
 }
 
 // ---------------------------------------------------------------------------
@@ -1671,6 +1808,59 @@ function setAccountPassword(
   record.pinHash = undefined;
   record.pinSalt = undefined;
   record.pinHashVersion = undefined;
+}
+
+// v1.0.83 (H5/M4): transparent hash upgrades on successful login.
+// Dormant v1 records stay v1 until their owner's next login — that is
+// accepted. Each helper dual-writes Postgres (when configured) and the
+// JSON mirror, and is a no-op when the record is already v2.
+async function upgradeStudentPasswordIfLegacy(
+  student: EnrolledStudent,
+  password: string
+): Promise<void> {
+  if (!student.passwordHash || student.passwordHashVersion === 2) return;
+  setAccountPassword(student, password);
+  await persistStudentUpdateToSupabase(student.id, {
+    password_hash: student.passwordHash ?? null,
+    password_salt: student.passwordSalt ?? null,
+    password_hash_version: student.passwordHashVersion ?? null,
+    pin_hash: null,
+    pin_salt: null,
+    pin_hash_version: null
+  }, 'PasswordHashUpgrade');
+  const mirror = academicStore.students.find(s => s.id === student.id);
+  if (mirror && mirror !== student) {
+    mirror.passwordHash = student.passwordHash;
+    mirror.passwordSalt = student.passwordSalt;
+    mirror.passwordHashVersion = student.passwordHashVersion;
+    mirror.pinHash = undefined;
+    mirror.pinSalt = undefined;
+    mirror.pinHashVersion = undefined;
+  }
+  saveAcademicStore(academicStore);
+}
+
+async function upgradeStudentPinIfLegacy(
+  student: EnrolledStudent,
+  pin: string
+): Promise<void> {
+  if (!student.pinHash || !student.pinSalt || student.pinHashVersion === 2) return;
+  const salt = generateSalt();
+  student.pinSalt = salt;
+  student.pinHash = hashStudentPin(pin, salt);
+  student.pinHashVersion = 2;
+  await persistStudentUpdateToSupabase(student.id, {
+    pin_hash: student.pinHash ?? null,
+    pin_salt: student.pinSalt ?? null,
+    pin_hash_version: student.pinHashVersion ?? null
+  }, 'PinHashUpgrade');
+  const mirror = academicStore.students.find(s => s.id === student.id);
+  if (mirror && mirror !== student) {
+    mirror.pinHash = student.pinHash;
+    mirror.pinSalt = student.pinSalt;
+    mirror.pinHashVersion = student.pinHashVersion;
+  }
+  saveAcademicStore(academicStore);
 }
 
 // ---------------------------------------------------------------------------
@@ -2095,6 +2285,7 @@ app.post('/api/teachers/register', authRateLimiter, authIpRateLimiter, async (re
       profileIncomplete: true
     });
 
+    setSessionCookie(res, session.token);
     return res.status(201).json({
       success: true,
       message: 'Teacher registration submitted. Please complete your profile. Your account is pending departmental administrator approval.',
@@ -2213,8 +2404,9 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
         needsSetup: studentNeedsSetup(persistedStudent!, authMethod),
         profileIncomplete: !isStudentProfileComplete(persistedStudent!)
       });
-    const sessionResponse = (session: ServerSession) =>
-      res.status(200).json({
+    const sessionResponse = (session: ServerSession) => {
+      setSessionCookie(res, session.token);
+      return res.status(200).json({
         success: true,
         sessionToken: session.token,
         session: {
@@ -2240,6 +2432,7 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
         emailVerified: persistedStudent!.emailVerified === true,
         hasPassword: Boolean(persistedStudent!.passwordHash)
       });
+    };
 
     // AU1 — refresh path: a valid existing token for THIS account proves
     // a prior login, so it refreshes (rotates) the session without
@@ -2296,6 +2489,13 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
     // are required. v1.0.52: email + password, or Board Roll + PIN for
     // a password-less (migration) account. Board roll + registration
     // number alone no longer mint a session (that was the AU1 bypass).
+    // v1.0.83 (M11): verified — a call with just a known userId (and
+    // no credential) reaches this path and is rejected 401 below.
+    // ensureStudentAccountForSession only resolves the account; it
+    // never mints. The only credential-less mints are the refresh
+    // path above (a valid existing token IS the fresh verification)
+    // and the server-verified Google / email-code flows, which mint
+    // in their own handlers after verifying the token/code.
     // Failures count toward the student lockout (AU7-persisted) and use
     // the same generic message as /api/students/login (AU3).
     const password = String((req.body as Record<string, unknown> | undefined)?.password || '');
@@ -2324,6 +2524,12 @@ app.post('/api/auth/session', authRateLimiter, authIpRateLimiter, async (req: Re
       return res.status(401).json({ success: false, error: 'Invalid email or password.' });
     }
     clearStudentLoginFailure(lockoutKey);
+    // v1.0.83 (H5/M4): transparent v1 -> v2 upgrade on successful login.
+    if (freshAuthMethod === 'password') {
+      await upgradeStudentPasswordIfLegacy(persistedStudent, password);
+    } else if (pin) {
+      await upgradeStudentPinIfLegacy(persistedStudent, pin);
+    }
     return sessionResponse(mintSession(freshAuthMethod));
   } catch (error) {
     console.error('Auth session creation error:', error);
@@ -2471,6 +2677,13 @@ app.post('/api/students/login', authRateLimiter, authIpRateLimiter, async (req: 
 
   clearStudentLoginFailure(lockoutKey);
 
+  // v1.0.83 (H5/M4): transparent v1 -> v2 upgrade on successful login.
+  if (authMethod === 'password' && student.passwordHash) {
+    await upgradeStudentPasswordIfLegacy(student, password);
+  } else if (authMethod === 'migration' && pin) {
+    await upgradeStudentPinIfLegacy(student, pin);
+  }
+
   // v1.0.51: heal a skewed emailVerified flag (JSON says verified,
   // Postgres row does not — the email_verified column was missing when
   // the row was written). Runs after the credential check so failed
@@ -2524,6 +2737,7 @@ app.post('/api/students/login', authRateLimiter, authIpRateLimiter, async (req: 
   session.needsSetup = studentNeedsSetup(student, authMethod);
   session.profileIncomplete = !isStudentProfileComplete(student);
 
+  setSessionCookie(res, session.token);
   return res.status(200).json({
     success: true,
     account: sanitizeStudent(student),
@@ -2628,6 +2842,7 @@ app.post('/api/students/sms/verify', authRateLimiter, authIpRateLimiter, (req: R
       ? 'class_captain'
       : 'student';
   const session = mintStudentSession(student, role);
+  setSessionCookie(res, session.token);
   return res.status(200).json({
     success: true,
     account: sanitizeStudent(student),
@@ -3188,6 +3403,7 @@ app.post('/api/auth/google', authRateLimiter, authIpRateLimiter, async (req: Req
     session.authMethod = 'google';
     session.needsSetup = false;
     session.profileIncomplete = !isStudentProfileComplete(student);
+    setSessionCookie(res, session.token);
     return res.status(200).json({
       success: true,
       account: sanitizeStudent(student),
@@ -3262,6 +3478,7 @@ app.post('/api/auth/facebook', authRateLimiter, authIpRateLimiter, async (req: R
         ? 'class_captain'
         : 'student';
     const session = mintStudentSession(student, role);
+    setSessionCookie(res, session.token);
     return res.status(200).json({
       success: true,
       account: sanitizeStudent(student),
@@ -3370,6 +3587,7 @@ app.post('/api/auth/logout', (req: Request, res: Response) => {
   if (token) {
     serverSessions.delete(token);
   }
+  clearSessionCookie(res);
   return res.status(200).json({ success: true, message: 'Session terminated.' });
 });
 
@@ -3384,25 +3602,29 @@ app.post('/api/auth/logout', (req: Request, res: Response) => {
 // ADMIN_PANEL_PIN env var — there is no default PIN and none is hardcoded.
 //
 // - 3 wrong PINs -> admin panel locked for 5 HOURS. The lockout lives in
-//   academicStore.adminPinLockout (persisted in data/academic-store.json,
-//   which the GitHub auto-backup preserves across Render deploys), so a
-//   restart/deploy cannot clear it. In-memory-only would be a bypass.
+//   academicStore.adminPinLockout (persisted in data/academic-store.json),
+//   so a restart/deploy cannot clear it. In-memory-only would be a bypass.
 // - Wrong attempts are also covered by authRateLimiter/authIpRateLimiter.
-// - If ADMIN_PANEL_PIN is NOT set, the gate is OFF (the admin login works
-//   exactly as before) and a loud startup warning is logged — the gate must
-//   never silently lock the real admin out. Set it on Render (see
+// - v1.0.83 (H3): if ADMIN_PANEL_PIN is NOT set, the gate FAILS CLOSED —
+//   admin login is refused unless the operator explicitly set
+//   ADMIN_PIN_GATE_DISABLED=true. Set the PIN on Render (see
 //   .env.example). The correct PIN also resets the failure counter.
 //   A4: once the gate has ever been observed enabled, the store keeps an
 //   `adminPinGateWasEnabled` flag; if the env var later goes missing,
 //   GET /api/admin/pin-status reports `gateMisconfigured: true` and
-//   startup logs a loud error, so the silent fail-open is impossible to
-//   miss (login still works — failing closed would lock the admin out).
+//   startup logs a loud error.
 // - A correct PIN issues a token valid for 15 minutes. The token only
 //   unlocks the login/bootstrap endpoints; it is NOT a session and grants
 //   no admin access by itself. It is consumed on a successful admin login.
 // ---------------------------------------------------------------------------
 const ADMIN_PANEL_PIN = (process.env.ADMIN_PANEL_PIN || '').trim();
 const ADMIN_PIN_GATE_ENABLED = ADMIN_PANEL_PIN.length > 0;
+// v1.0.83 (H3): the gate now fails CLOSED. When ADMIN_PANEL_PIN is
+// unset, admin login is refused unless the operator explicitly
+// acknowledges the missing gate with ADMIN_PIN_GATE_DISABLED=true.
+// There is no silent password-only path any more.
+const ADMIN_PIN_GATE_DISABLED =
+  (process.env.ADMIN_PIN_GATE_DISABLED || '').trim().toLowerCase() === 'true';
 const ADMIN_PIN_MAX_ATTEMPTS = 3;
 const ADMIN_PIN_LOCKOUT_MS = 5 * 60 * 60 * 1000; // 5 hours
 const ADMIN_PIN_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
@@ -3462,12 +3684,45 @@ function isValidAdminPinToken(token: unknown): boolean {
 // within its 15 minutes). Failed password attempts leave it valid.
 function consumeUsedAdminPinToken(req: Request): void {
   const usedPinToken = req.headers['x-admin-pin-token'] || (req.body as Record<string, unknown> | undefined)?.pinToken;
-  if (typeof usedPinToken === 'string') adminPinTokens.delete(usedPinToken);
+  if (typeof usedPinToken === 'string') {
+    adminPinTokens.delete(usedPinToken);
+    adminPinTokenPasswordFailures.delete(usedPinToken);
+  }
+}
+
+// v1.0.83 (L4): failed password attempts against one PIN token. A
+// token that has seen 3 failed password attempts inside its 15-minute
+// life is invalidated — a stolen or guessed token cannot be ground
+// against the password indefinitely.
+const adminPinTokenPasswordFailures = new Map<string, number>();
+function recordFailedAdminPasswordAttempt(req: Request): void {
+  const usedPinToken = req.headers['x-admin-pin-token'] || (req.body as Record<string, unknown> | undefined)?.pinToken;
+  if (typeof usedPinToken !== 'string' || !usedPinToken) return;
+  if (!adminPinTokens.has(usedPinToken)) return;
+  const count = (adminPinTokenPasswordFailures.get(usedPinToken) || 0) + 1;
+  if (count >= 3) {
+    adminPinTokens.delete(usedPinToken);
+    adminPinTokenPasswordFailures.delete(usedPinToken);
+    console.warn('[Admin PIN Gate] PIN token invalidated after 3 failed password attempts.');
+  } else {
+    adminPinTokenPasswordFailures.set(usedPinToken, count);
+  }
 }
 
 /** Shared gate check for POST /api/admin/login and POST /api/admin/bootstrap. */
 function requireAdminPinToken(req: Request, res: Response): boolean {
-  if (!ADMIN_PIN_GATE_ENABLED) return true;
+  // v1.0.83 (H3): fail CLOSED. No PIN configured and no explicit
+  // opt-out acknowledgement -> refuse the login outright.
+  if (!ADMIN_PIN_GATE_ENABLED) {
+    if (ADMIN_PIN_GATE_DISABLED) return true;
+    res.status(403).json({
+      success: false,
+      pinRequired: true,
+      gateMisconfigured: true,
+      error: 'Admin PIN gate is not configured on this server. Set ADMIN_PANEL_PIN, or explicitly set ADMIN_PIN_GATE_DISABLED=true to acknowledge password-only admin login.'
+    });
+    return false;
+  }
   const token = req.headers['x-admin-pin-token'] || (req.body as Record<string, unknown> | undefined)?.pinToken;
   if (isValidAdminPinToken(token)) return true;
   res.status(403).json({
@@ -3495,7 +3750,9 @@ app.get('/api/admin/pin-status', (_req: Request, res: Response) => {
     // A4: true when the gate was previously enabled but ADMIN_PANEL_PIN
     // is now unset — the gate is failing open (password-only login) and
     // the admin UI must warn loudly. See the startup flag logic.
-    gateMisconfigured: !ADMIN_PIN_GATE_ENABLED && academicStore.adminPinGateWasEnabled === true,
+    // v1.0.83 (H3): misconfigured whenever the gate is off without an
+    // explicit opt-out — not only when it was on before.
+    gateMisconfigured: !ADMIN_PIN_GATE_ENABLED && !ADMIN_PIN_GATE_DISABLED,
     locked,
     lockedUntil,
     attemptsRemaining: ADMIN_PIN_GATE_ENABLED && !locked
@@ -3514,10 +3771,20 @@ app.get('/api/admin/pin-status', (_req: Request, res: Response) => {
 app.post('/api/admin/pin-verify', authRateLimiter, authIpRateLimiter, (req: Request, res: Response) => {
   try {
     if (!ADMIN_PIN_GATE_ENABLED) {
+      // v1.0.83 (H3): fail CLOSED — no token is issued when the gate
+      // is unconfigured and not explicitly disabled.
+      if (!ADMIN_PIN_GATE_DISABLED) {
+        return res.status(403).json({
+          success: false,
+          pinGateEnabled: false,
+          gateMisconfigured: true,
+          error: 'Admin PIN gate is not configured on this server. Set ADMIN_PANEL_PIN, or explicitly set ADMIN_PIN_GATE_DISABLED=true.'
+        });
+      }
       return res.status(200).json({
         success: true,
         pinGateEnabled: false,
-        message: 'Admin PIN gate is not configured on this server.'
+        message: 'Admin PIN gate is explicitly disabled on this server (ADMIN_PIN_GATE_DISABLED=true).'
       });
     }
 
@@ -3610,10 +3877,10 @@ app.get('/api/admin/bootstrap-status', async (_req: Request, res: Response) => {
   if (isSupabaseConfigured()) {
     try {
       const pgAdmins = await listSystemAdmins();
+      // v1.0.83 (L6): only isBootstrapped — the count is internal.
       return res.status(200).json({
         success: true,
-        isBootstrapped: pgAdmins.length > 0,
-        adminCount: pgAdmins.length
+        isBootstrapped: pgAdmins.length > 0
       });
     } catch (err) {
       console.warn('[Admin Bootstrap] Postgres admin count failed, falling back to JSON store:', err);
@@ -3622,8 +3889,7 @@ app.get('/api/admin/bootstrap-status', async (_req: Request, res: Response) => {
   systemAdmins = loadSystemAdminsFromDisk();
   return res.status(200).json({
     success: true,
-    isBootstrapped: systemAdmins.size > 0,
-    adminCount: systemAdmins.size
+    isBootstrapped: systemAdmins.size > 0
   });
 });
 
@@ -4452,11 +4718,20 @@ app.get('/api/app-config', async (_req: Request, res: Response) => {
   // Stage 1 data cutover: the boot config reads Postgres first (see
   // getAppConfigPostgresFirst); the JSON store is the fallback.
   const config = await getAppConfigPostgresFirst();
+  // v1.0.83 (L8): never report a stale version below the current
+  // release — a stored 20 / 1.0.20 row is floored to 82 / 1.0.82 in
+  // the response (the stored row itself is left for the admin panel
+  // to correct). Only client-needed flags are returned.
+  const appVersionControl = { ...config.appVersionControl };
+  if (appVersionControl.latestVersionCode < 82) {
+    appVersionControl.latestVersionCode = 82;
+    appVersionControl.latestVersionName = '1.0.82';
+  }
   return res.status(200).json({
     success: true,
     maintenanceMode: config.maintenanceMode,
     featureFlags: config.featureFlags,
-    appVersionControl: config.appVersionControl
+    appVersionControl
   });
 });
 
@@ -5098,7 +5373,17 @@ app.post('/api/admin/bootstrap', authRateLimiter, authIpRateLimiter, async (req:
       }
     }
 
-    if (!expectedToken || !providedToken || providedToken !== expectedToken) {
+    // v1.0.83 (L3): constant-time comparison on SHA-256 digests, the
+    // same pattern as the admin PIN gate — never compare the raw token
+    // with ===.
+    const providedDigest = crypto.createHash('sha256').update(providedToken).digest();
+    const expectedDigest = crypto.createHash('sha256').update(expectedToken).digest();
+    const tokenMatches =
+      providedToken.length > 0 &&
+      expectedToken.length > 0 &&
+      providedDigest.length === expectedDigest.length &&
+      crypto.timingSafeEqual(providedDigest, expectedDigest);
+    if (!tokenMatches) {
       return res.status(403).json({
         success: false,
         error: 'Forbidden: Invalid or missing server bootstrap setup token.'
@@ -5167,6 +5452,7 @@ app.post('/api/admin/bootstrap', authRateLimiter, authIpRateLimiter, async (req:
     // token so it cannot be reused for a second login attempt.
     consumeUsedAdminPinToken(req);
 
+    setSessionCookie(res, session.token);
     return res.status(201).json({
       success: true,
       message: 'First System Administrator provisioned and authenticated successfully.',
@@ -5253,6 +5539,7 @@ app.post('/api/admin/login', authRateLimiter, authIpRateLimiter, async (req: Req
           subAdmin.failedAttempts = (subAdmin.failedAttempts || 0) + 1;
           if (subAdmin.failedAttempts >= 5) {
             subAdmin.lockoutUntil = Date.now() + 15 * 60 * 1000;
+            recordFailedAdminPasswordAttempt(req);
             // Auth cutover (Stage 1): lockout state to Postgres FIRST,
             // then the JSON mirror.
             await persistAdminRecordToSupabase(subAdmin, 'AdminLogin');
@@ -5262,6 +5549,7 @@ app.post('/api/admin/login', authRateLimiter, authIpRateLimiter, async (req: Req
               error: 'Maximum failed login attempts exceeded (5/5). Admin account locked for 15 minutes.'
             });
           }
+          recordFailedAdminPasswordAttempt(req);
           await persistAdminRecordToSupabase(subAdmin, 'AdminLogin');
           saveAcademicStore(academicStore);
           return res.status(401).json({
@@ -5292,6 +5580,7 @@ app.post('/api/admin/login', authRateLimiter, authIpRateLimiter, async (req: Req
           name: subAdmin.name,
           email: subAdmin.email
         });
+        setSessionCookie(res, subSession.token);
         return res.status(200).json({
           success: true,
           message: 'Administrator authenticated successfully.',
@@ -5320,6 +5609,7 @@ app.post('/api/admin/login', authRateLimiter, authIpRateLimiter, async (req: Req
 
       if (targetAdmin.failedAttempts >= 5) {
         targetAdmin.lockoutUntil = Date.now() + 15 * 60 * 1000;
+        recordFailedAdminPasswordAttempt(req);
         // Auth cutover (Stage 1): lockout state to Postgres FIRST,
         // then the JSON disk copy.
         await persistAdminRecordToSupabase(targetAdmin, 'AdminLogin');
@@ -5332,6 +5622,7 @@ app.post('/api/admin/login', authRateLimiter, authIpRateLimiter, async (req: Req
         });
       }
 
+      recordFailedAdminPasswordAttempt(req);
       await persistAdminRecordToSupabase(targetAdmin, 'AdminLogin');
       saveSystemAdminsToDisk(systemAdmins);
       appendSystemAudit('admin_login_failed', targetAdmin.id, targetAdmin.email, `Failed login attempt (${targetAdmin.failedAttempts}/5).`, targetAdmin.id);
@@ -5368,6 +5659,7 @@ app.post('/api/admin/login', authRateLimiter, authIpRateLimiter, async (req: Req
     // A5: consumed on every successful admin login, not just the founder's.
     consumeUsedAdminPinToken(req);
 
+    setSessionCookie(res, session.token);
     return res.status(200).json({
       success: true,
       message: 'System Administrator authenticated successfully.',
@@ -5557,6 +5849,30 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
     // Reset failed counter on successful login
     targetTeacher.failedPinAttempts = 0;
     targetTeacher.lockoutUntil = null;
+    // v1.0.83 (H5/M4): transparent v1 -> v2 upgrade on success.
+    if (authMethod === 'migration' && targetTeacher.pinHashVersion !== 2) {
+      upgradeTeacherPinHash(targetTeacher, cleanPin);
+      if (pgTeacher) {
+        await persistTeacherAuthStateToSupabase(pgTeacher.id, {
+          pin_hash: targetTeacher.pinHash ?? null,
+          pin_salt: targetTeacher.pinSalt ?? null,
+          pin_hash_version: 2
+        }, 'TeacherLogin');
+      }
+    }
+    if (authMethod === 'password' && targetTeacher.passwordHashVersion !== 2) {
+      setAccountPassword(targetTeacher, cleanPassword);
+      if (pgTeacher) {
+        await persistTeacherAccountPatchToSupabase(pgTeacher.id, {
+          password_hash: targetTeacher.passwordHash ?? null,
+          password_salt: targetTeacher.passwordSalt ?? null,
+          password_hash_version: targetTeacher.passwordHashVersion ?? null,
+          pin_hash: null,
+          pin_salt: null,
+          pin_hash_version: null
+        }, 'TeacherLogin');
+      }
+    }
     saveAcademicStore(academicStore);
     // D8 (auth patch, merged): reset the Postgres auth-state counters on a
     // successful login.
@@ -5579,6 +5895,7 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
       profileIncomplete: !isTeacherProfileComplete(targetTeacher)
     });
 
+    setSessionCookie(res, session.token);
     return res.status(200).json({
       success: true,
       message: 'Teacher authenticated successfully.',
@@ -5596,7 +5913,7 @@ app.post('/api/teachers/login', authRateLimiter, authIpRateLimiter, async (req: 
 /**
  * 4. GET ALL TEACHERS (Sanitized)
  */
-app.get('/api/teachers', async (req: Request, res: Response) => {
+app.get('/api/teachers', requireAuth, async (req: Request, res: Response) => {
   const session = getAuthenticatedSession(req);
   // Stage 1 data cutover: the teacher directory reads Postgres first
   // (via listTeachers), falling back to the in-memory serverTeachers
@@ -6053,7 +6370,7 @@ app.post('/api/admin/students/:id/reset-pin', requireSystemAdmin, (_req: Request
  */
 
 // GET all teacher contacts
-app.get('/api/teacher-contacts', (req: Request, res: Response) => {
+app.get('/api/teacher-contacts', requireAuth, (req: Request, res: Response) => {
   const includeArchived = req.query.includeArchived === 'true';
   const college = req.query.college ? String(req.query.college) : undefined;
   const department = req.query.department ? String(req.query.department) : undefined;
@@ -7631,7 +7948,7 @@ app.get('/api/admin/results/import-history', requireSystemAdmin, (_req: Request,
  * - examYear (optional)
  * - examType (optional)
  */
-app.get('/api/results/individual', (req: Request, res: Response) => {
+app.get('/api/results/individual', resultsLookupLimiter, (req: Request, res: Response) => {
   try {
     const roll = normalizeBtebRollDigits(String(req.query.roll || ''));
     if (!roll || !/^\d{4,8}$/.test(roll)) {
@@ -7904,7 +8221,7 @@ function buildStatementFromLocalStore(
   };
 }
 
-app.get('/api/results/lookup', async (req: Request, res: Response) => {
+app.get('/api/results/lookup', resultsLookupLimiter, async (req: Request, res: Response) => {
   try {
     const rawRoll = normalizeBtebRollDigits(String(req.query.roll || ''));
     if (!rawRoll || !/^\d{4,8}$/.test(rawRoll)) {
@@ -8189,7 +8506,7 @@ app.post('/api/admin/gazette/backfill', requireSystemAdmin, (req: Request, res: 
 /**
  * 9C. POST GROUP RESULTS & STATISTICAL PERFORMANCE ANALYSIS
  */
-app.post('/api/results/group', (req: Request, res: Response) => {
+app.post('/api/results/group', resultsLookupLimiter, (req: Request, res: Response) => {
   try {
     const {
       rollInput,
@@ -8939,8 +9256,10 @@ function defaultMaintenanceMode(): MaintenanceModeState {
 function defaultAppVersionControl(): AppVersionControlState {
   return {
     minVersionCode: 20,
-    latestVersionCode: 20,
-    latestVersionName: '1.0.20',
+    // v1.0.83 (L8): the stale 20 / 1.0.20 defaults are refreshed to
+    // the current release (82 / 1.0.82).
+    latestVersionCode: 82,
+    latestVersionName: '1.0.82',
     forceUpdate: false,
     updateUrl: 'https://github.com/its-tanjim/DiplomaMate/releases/latest',
     updatedBy: 'system',
@@ -9350,8 +9669,8 @@ function loadAcademicStore(): PersistentAcademicStore {
         appVersionControl: (parsed.appVersionControl && typeof parsed.appVersionControl === 'object')
           ? {
               minVersionCode: Number(parsed.appVersionControl.minVersionCode) || 20,
-              latestVersionCode: Number(parsed.appVersionControl.latestVersionCode) || 20,
-              latestVersionName: typeof parsed.appVersionControl.latestVersionName === 'string' ? parsed.appVersionControl.latestVersionName : '1.0.20',
+              latestVersionCode: Number(parsed.appVersionControl.latestVersionCode) || 82,
+              latestVersionName: typeof parsed.appVersionControl.latestVersionName === 'string' ? parsed.appVersionControl.latestVersionName : '1.0.82',
               forceUpdate: parsed.appVersionControl.forceUpdate === true,
               updateUrl: typeof parsed.appVersionControl.updateUrl === 'string' ? parsed.appVersionControl.updateUrl : 'https://github.com/its-tanjim/DiplomaMate/releases/latest',
               updatedBy: typeof parsed.appVersionControl.updatedBy === 'string' ? parsed.appVersionControl.updatedBy : 'system',
@@ -9486,53 +9805,33 @@ function saveAcademicStore(store: PersistentAcademicStore): void {
 }
 
 // ---------------------------------------------------------------------------
-// GitHub auto-backup of the academic store.
+// GitHub auto-backup of the academic store — REMOVED in v1.0.83 (C4).
 //
-// Render's free tier has an ephemeral filesystem: every deploy or restart
-// resets data/academic-store.json to the version committed in GitHub, so
-// student/teacher/captain accounts registered and approvals granted at
-// runtime were lost on each deploy. The server therefore commits the store
-// file back to the repo (main branch) shortly after every save, so the
-// next deploy starts from the latest data instead of the old seed.
-//
-// Requires env GITHUB_STORE_BACKUP_TOKEN — a fine-grained PAT with
-// Contents read/write on this repo. Without it, backups are skipped and a
-// warning is logged at startup; the server otherwise works normally.
-// GITHUB_BACKUP_DEBOUNCE_MS (default 60000) caps backup frequency, and a
-// backup is only sent when the file actually changed since the last one.
-// The backup never blocks a request: it runs on a timer, logs failures,
-// and retries once on a GitHub sha conflict (409).
+// It used to commit the whole academic store (credential hashes + PII)
+// to the public repo on every save, because Render's ephemeral
+// filesystem reset the JSON store on each deploy. Postgres is now the
+// source of truth for accounts — every login reads Postgres first and
+// the JSON files are only a fallback when Supabase is unconfigured or
+// a query throws — so the backup has nothing to restore and only
+// re-publishes secrets. STORE_BACKUP_ENABLED is kept as an explicit
+// opt-in flag for the log line below, but there is no backup code
+// left to enable: pushAcademicStoreBackup() is a no-op stub.
 // ---------------------------------------------------------------------------
-const GITHUB_STORE_BACKUP_TOKEN = process.env.GITHUB_STORE_BACKUP_TOKEN || '';
-const GITHUB_API_BASE_URL = (process.env.GITHUB_API_BASE_URL || 'https://api.github.com').replace(/\/$/, '');
-const GITHUB_BACKUP_REPO = 'its-tanjim/DiplomaMate';
-const GITHUB_BACKUP_BRANCH = 'main';
-const GITHUB_BACKUP_PATH = 'data/academic-store.json';
-const GITHUB_BACKUP_DEBOUNCE_MS = Number(process.env.GITHUB_BACKUP_DEBOUNCE_MS || 60000) || 60000;
-// Stage 1 data cutover: gate for the GitHub auto-backup of the JSON
-// store. Default TRUE — current behaviour is preserved. Stage 2 sets
-// STORE_BACKUP_ENABLED=false on Render once Postgres is proven as the
-// live source of truth, so the backup stops re-publishing credential
-// hashes + PII to the public repo (S1). Only 'false' (case-insensitive)
-// disables it; any other value (including unset) keeps backups on.
 const STORE_BACKUP_ENABLED =
-  (process.env.STORE_BACKUP_ENABLED || '').trim().toLowerCase() !== 'false';
+  (process.env.STORE_BACKUP_ENABLED || '').trim().toLowerCase() === 'true';
 if (!STORE_BACKUP_ENABLED) {
-  console.log('[Store Backup] STORE_BACKUP_ENABLED=false — automatic GitHub backup of academic-store.json is DISABLED (Stage 2 cutover).');
-}
-let githubBackupTimer: ReturnType<typeof setTimeout> | null = null;
-let githubBackupLastContent: string | null = null;
-
-if (!GITHUB_STORE_BACKUP_TOKEN) {
-  console.warn('[Store Backup] GITHUB_STORE_BACKUP_TOKEN is not set — automatic GitHub backup of academic-store.json is DISABLED. Accounts changed at runtime will be lost on the next Render deploy.');
+  console.log('[Store Backup] GitHub auto-backup of academic-store.json is DISABLED by default (v1.0.83: Postgres is the source of truth for accounts).');
+} else {
+  console.warn('[Store Backup] STORE_BACKUP_ENABLED=true, but the GitHub backup code was removed in v1.0.83 — no backup will run.');
 }
 
-// Admin panel PIN gate: loud warning when unset so a missing env var is
-// never mistaken for "the gate is protecting the panel". The gate is only
-// enforced when ADMIN_PANEL_PIN is set; without it the admin password form
-// works exactly as before.
-if (!ADMIN_PIN_GATE_ENABLED) {
-  console.warn('[Admin PIN Gate] WARNING: ADMIN_PANEL_PIN is NOT set — the admin login form is NOT protected by a PIN. Set ADMIN_PANEL_PIN on Render (Dashboard -> your service -> Environment) to enable the PIN gate. There is deliberately no default PIN.');
+// Admin panel PIN gate: v1.0.83 (H3) fails CLOSED. When
+// ADMIN_PANEL_PIN is unset, admin login is refused unless the
+// operator explicitly set ADMIN_PIN_GATE_DISABLED=true.
+if (!ADMIN_PIN_GATE_ENABLED && !ADMIN_PIN_GATE_DISABLED) {
+  console.error('[Admin PIN Gate] ERROR: ADMIN_PANEL_PIN is NOT set and ADMIN_PIN_GATE_DISABLED is not true — admin login is REFUSED (fail-closed). Set ADMIN_PANEL_PIN on Render (Dashboard -> your service -> Environment), or explicitly set ADMIN_PIN_GATE_DISABLED=true to acknowledge password-only admin login.');
+} else if (!ADMIN_PIN_GATE_ENABLED) {
+  console.warn('[Admin PIN Gate] WARNING: ADMIN_PIN_GATE_DISABLED=true — admin login works password-only, with no PIN gate. Set ADMIN_PANEL_PIN on Render to enable the PIN gate.');
 } else {
   console.log('[Admin PIN Gate] Enabled: admin login requires PIN verification first (3 wrong PINs = 5-hour lockout).');
 }
@@ -9544,106 +9843,32 @@ if ((process.env.SMS_PROVIDER || '').trim().toLowerCase() === 'log' && process.e
   console.warn('[SMS] WARNING: SMS_PROVIDER=log is set with NODE_ENV=production — login codes are only logged, not delivered by a real SMS provider. Set a real SMS_PROVIDER on Render.');
 }
 
+// v1.0.83 (C4): no-op. Kept so saveAcademicStore() keeps compiling;
+// it schedules and performs no backup of any kind.
 function scheduleAcademicStoreBackup(): void {
-  if (!GITHUB_STORE_BACKUP_TOKEN || githubBackupTimer) return;
-  githubBackupTimer = setTimeout(() => {
-    githubBackupTimer = null;
-    void pushAcademicStoreBackup();
-  }, GITHUB_BACKUP_DEBOUNCE_MS);
-  githubBackupTimer.unref?.();
+  return;
 }
 
 async function pushAcademicStoreBackup(): Promise<void> {
-  // Stage 1 data cutover: the gate above. No other change to this
-  // function — the backup code itself is untouched and Stage 2 turns
-  // it off via the env flag.
-  if (!STORE_BACKUP_ENABLED) return;
-  // S1 (redaction considered and REJECTED): this backup is committed
-  // whole-file, with no redaction of pinHash/pinSalt/phone/email. That
-  // is deliberate, not an oversight — the committed file IS the restore
-  // source: the next Render deploy boots from it, and loadAcademicStore
-  // verifies logins against the hashes inside it. Redacting credential
-  // fields would make every restored account un-loggable-in (and
-  // redacting only PII would still leave a store the server cannot
-  // trust as complete). The real fix is therefore NOT redaction: it is
-  // finishing the Supabase cutover so the JSON store stops being the
-  // live database, then removing the file from the repo and rotating
-  // every credential it ever held. Until then the file stays tracked
-  // and backed up whole — see the S1 verdict in the audit-fix report.
-  if (!GITHUB_STORE_BACKUP_TOKEN) return;
-  try {
-    const content = fs.readFileSync(ACADEMIC_STORE_FILE, 'utf-8');
-    if (content === githubBackupLastContent) return;
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${GITHUB_STORE_BACKUP_TOKEN}`,
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'DiplomaMate-Server'
-    };
-    const url = `${GITHUB_API_BASE_URL}/repos/${GITHUB_BACKUP_REPO}/contents/${GITHUB_BACKUP_PATH}`;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const getRes = await fetch(url, { headers });
-      if (!getRes.ok) {
-        console.error('[Store Backup] GitHub read failed:', getRes.status);
-        return;
-      }
-      const current = (await getRes.json()) as { sha?: string };
-      if (!current.sha) {
-        console.error('[Store Backup] GitHub read returned no sha.');
-        return;
-      }
-      const putRes = await fetch(url, {
-        method: 'PUT',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: 'chore: auto-backup academic store [skip ci]',
-          content: Buffer.from(content, 'utf-8').toString('base64'),
-          sha: current.sha,
-          branch: GITHUB_BACKUP_BRANCH
-        })
-      });
-      if (putRes.ok) {
-        githubBackupLastContent = content;
-        console.log('[Store Backup] academic-store.json backed up to GitHub.');
-        return;
-      }
-      if (putRes.status === 409 && attempt === 0) {
-        console.warn('[Store Backup] Conflict (file changed on GitHub), retrying with fresh sha.');
-        continue;
-      }
-      console.error('[Store Backup] GitHub write failed:', putRes.status);
-      return;
-    }
-  } catch (err) {
-    console.error('[Store Backup] failed:', err);
-  }
+  return;
 }
 
 const academicStore: PersistentAcademicStore = loadAcademicStore();
 
-// A4 (MITIGATED, not fully fixed — see pin-status): remember that the
-// admin PIN gate was ever enabled. If the gate is on now, record it.
-// If it was on before but ADMIN_PANEL_PIN is now unset, the gate fails
-// open by necessity (a PIN that is not configured cannot be verified,
-// and failing closed would lock the real admin out) — but log a LOUD
-// startup error and surface `gateMisconfigured: true` from
-// GET /api/admin/pin-status so the admin UI shows a warning banner and
-// the misconfiguration cannot pass unnoticed. The operational fix is to
-// re-set ADMIN_PANEL_PIN on Render; this flag only makes its absence
-// impossible to miss.
+// A4 (v1.0.83 H3 — now FIXED, fails closed): remember that the admin
+// PIN gate was ever enabled. If the gate is on now, record it. If it
+// was on before but ADMIN_PANEL_PIN is now unset, admin login is
+// REFUSED (see requireAdminPinToken) and a LOUD startup error is
+// logged; GET /api/admin/pin-status surfaces `gateMisconfigured:
+// true` so the admin UI shows a warning banner. The operational fix
+// is to re-set ADMIN_PANEL_PIN on Render (or explicitly set
+// ADMIN_PIN_GATE_DISABLED=true).
 if (ADMIN_PIN_GATE_ENABLED && !academicStore.adminPinGateWasEnabled) {
   academicStore.adminPinGateWasEnabled = true;
   saveAcademicStore(academicStore);
 } else if (!ADMIN_PIN_GATE_ENABLED && academicStore.adminPinGateWasEnabled) {
-  console.error('[Admin PIN Gate] ERROR: ADMIN_PANEL_PIN is NOT set, but the PIN gate was previously enabled on this server. The admin login form is currently NOT protected by a PIN (password-only). Re-set ADMIN_PANEL_PIN on Render immediately — the gate cannot be enforced without it, and failing closed would lock the real admin out.');
-}
-
-// Seed the "last backed up" snapshot so the first backup only fires when
-// the data actually changes after startup.
-try {
-  githubBackupLastContent = fs.readFileSync(ACADEMIC_STORE_FILE, 'utf-8');
-} catch {
-  // ignore — the next save will trigger a backup attempt instead
+  // v1.0.83 (H3): the gate now fails closed instead of password-only.
+  console.error('[Admin PIN Gate] ERROR: ADMIN_PANEL_PIN is NOT set, but the PIN gate was previously enabled on this server. Admin login is now REFUSED until ADMIN_PANEL_PIN is re-set on Render (or ADMIN_PIN_GATE_DISABLED=true is set explicitly).');
 }
 
 app.get('/api/teacher-contacts/access', async (_req: Request, res: Response) => {
@@ -9887,6 +10112,7 @@ app.post('/api/students/register', authRateLimiter, authIpRateLimiter, async (re
     needsSetup: false,
     profileIncomplete: true
   });
+  setSessionCookie(res, session.token);
   return res.status(201).json({
     success: true,
     message: 'Student account created. Please complete your profile to continue.',
@@ -11019,9 +11245,12 @@ app.post('/api/profile/photo', requireAuth, async (req: Request, res: Response) 
       await updateStudentPhotoUrl(session.userId, photoUrl);
     } catch (err) {
       if (isMissingColumnError(err, 'photo_url')) {
+        // v1.0.83 (L5): the SQL goes to the server log only — the
+        // client gets a generic error.
+        console.error('[ProfilePhoto] students.photo_url column missing. Run in the Supabase SQL Editor:', PROFILE_PHOTO_COLUMN_SQL);
         return res.status(503).json({
           success: false,
-          error: `Profile photos need the students.photo_url column. Run this in the Supabase SQL Editor: ${PROFILE_PHOTO_COLUMN_SQL}`,
+          error: 'Profile photos are not available right now. Please try again later.'
         });
       }
       console.error('[ProfilePhoto] students.photo_url write failed:', err);
@@ -11053,9 +11282,11 @@ app.delete('/api/profile/photo', requireAuth, async (req: Request, res: Response
       await updateStudentPhotoUrl(session.userId, null);
     } catch (err) {
       if (isMissingColumnError(err, 'photo_url')) {
+        // v1.0.83 (L5): the SQL goes to the server log only.
+        console.error('[ProfilePhoto] students.photo_url column missing. Run in the Supabase SQL Editor:', PROFILE_PHOTO_COLUMN_SQL);
         return res.status(503).json({
           success: false,
-          error: `Profile photos need the students.photo_url column. Run this in the Supabase SQL Editor: ${PROFILE_PHOTO_COLUMN_SQL}`,
+          error: 'Profile photos are not available right now. Please try again later.'
         });
       }
       console.error('[ProfilePhoto] students.photo_url clear failed:', err);
@@ -25926,5 +26157,29 @@ async function startServer() {
     console.error(`[DiplomaMate Server Error] Failed to listen on port ${PORT}:`, err);
   });
 }
+
+// v1.0.83 (L7): public minimal health endpoint for the website
+// health-check. No admin paths, no version details — just ok:true.
+app.get('/api/health', (_req: Request, res: Response) => {
+  return res.status(200).json({ ok: true });
+});
+
+// v1.0.83 (L10): a real robots.txt for the API host — nothing under
+// /api/* is crawlable — and an explicit 404 for the API sitemap
+// instead of SPA HTML.
+app.get('/robots.txt', (_req: Request, res: Response) => {
+  res.type('text/plain');
+  return res.send('User-agent: *\nDisallow: /api/\n');
+});
+app.get('/api/sitemap.xml', (_req: Request, res: Response) => {
+  return res.status(404).json({ success: false, error: 'Not found.' });
+});
+
+// v1.0.83 (M6): unmatched /api/* routes answer 404 JSON here, before
+// the SPA fallback in startServer() can serve index.html for them.
+// Registered after every real route, so real routes are untouched.
+app.use('/api', (_req: Request, res: Response) => {
+  return res.status(404).json({ success: false, error: 'Not found.' });
+});
 
 startServer();

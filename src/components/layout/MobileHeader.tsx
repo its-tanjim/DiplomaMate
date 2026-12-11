@@ -8,7 +8,6 @@ export const MobileHeader: React.FC = () => {
   const { 
     userProfile, 
     accountType, 
-    isServerVerifiedAdmin,
     activeScreen, 
     setActiveScreen,
   } = useApp();
@@ -66,17 +65,9 @@ export const MobileHeader: React.FC = () => {
 
         {/* Action Zone: Reminders & Profile / CR Status */}
         <div className="flex items-center gap-1 sm:gap-2">
-          {/* Role Status Indicator */}
-          {accountType === 'system_admin' && isServerVerifiedAdmin ? (
-            <button 
-              onClick={() => window.location.replace('https://admin.diplomamate.online/')}
-              title={t('header.systemAdminAccount')}
-              className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 border border-border-app text-text-secondary text-xs font-semibold whitespace-nowrap hover:bg-slate-200 transition-colors"
-            >
-              <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>{t('header.systemAdmin')}</span>
-            </button>
-          ) : accountType === 'teacher' ? (
+          {/* Role Status Indicator — admin has no button here: the admin
+              app is separate and is opened by typing its URL directly. */}
+          {accountType === 'teacher' ? (
             <button 
               onClick={() => setActiveScreen('profile')}
               title={t('header.teacherAccount')}

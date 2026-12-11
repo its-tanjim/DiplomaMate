@@ -214,12 +214,22 @@ async function startCareerjetStub(): Promise<void> {
 
 // Seed one fully-set-up student into the store FILE (server reads it at
 // boot only): verified email + v2 password (PBKDF2-SHA256, 600k) so the
-// login yields a session with needsSetup=false. Password 'TestPass123'.
+// login yields a session with needsSetup=false. Password is generated
+// fresh per run (STUDENT_PASSWORD below).
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+const STUDENT_PASSWORD = randomTestPassword();
+const ADMIN_PASSWORD = randomTestPassword();
 function seedStudent() {
   const raw = JSON.parse(readFileSync(STORE, 'utf-8')) as Record<string, unknown>;
   const students = raw.students as Array<Record<string, unknown>>;
   const salt = randomBytes(16).toString('hex');
-  const passwordHash = pbkdf2Sync('TestPass123', salt, 600000, 32, 'sha256').toString('hex');
+  const passwordHash = pbkdf2Sync(STUDENT_PASSWORD, salt, 600000, 32, 'sha256').toString('hex');
   students.push({
     id: 'std_v1069_user',
     name: 'Test 921069',
@@ -249,11 +259,12 @@ function seedStudent() {
 // Seed a system_admin founder: the disk record (data/system-admins.json,
 // read at boot into the systemAdmins map — getAuthenticatedSession checks
 // it) + the Postgres row (resolveAdminAuthRecord is Postgres-first, so
-// the stub must answer). Password 'AdminPass123', v2 hash. The PIN gate
+// the stub must answer). Password is generated fresh per run
+// (ADMIN_PASSWORD above), v2 hash. The PIN gate
 // is off in the harness (no ADMIN_PANEL_PIN env), so login is direct.
 function seedAdmin() {
   const salt = randomBytes(16).toString('hex');
-  const passwordHash = pbkdf2Sync('AdminPass123', salt, 600000, 32, 'sha256').toString('hex');
+  const passwordHash = pbkdf2Sync(ADMIN_PASSWORD, salt, 600000, 32, 'sha256').toString('hex');
   const id = 'sysadmin_v1069';
   const email = 'v1069-admin@test.com';
   const now = new Date().toISOString();
@@ -277,6 +288,8 @@ async function bootServer(): Promise<{ server: ChildProcess; ready: boolean; log
       RESEND_API_KEY: 'test-dummy-resend-key-1069',
       SUPABASE_URL: `http://127.0.0.1:${STUB_PORT}`,
       SUPABASE_SERVICE_ROLE_KEY: 'test-key-1069',
+      TURNSTILE_SECRET_KEY: 'test-dummy-turnstile-key',
+      ADMIN_PIN_GATE_DISABLED: 'true',
       CAREERJET_API_KEY: 'test-key-1069',
       CAREERJET_API_BASE_URL: `http://127.0.0.1:${CJ_PORT}/v4/query`
     },
@@ -341,13 +354,13 @@ function pgJobRow(partial: Row): Row {
 }
 
 async function loginStudent(): Promise<string> {
-  const res = await req('/api/students/login', { method: 'POST', body: { email: 'v1069-user@test.com', password: 'TestPass123' } });
+  const res = await req('/api/students/login', { method: 'POST', body: { email: 'v1069-user@test.com', password: STUDENT_PASSWORD } });
   check('student login -> 200 + sessionToken', res.status === 200 && typeof res.data.sessionToken === 'string', `got ${res.status} ${JSON.stringify(res.data).slice(0, 200)}`);
   return String(res.data.sessionToken || '');
 }
 
 async function loginAdmin(): Promise<string> {
-  const res = await req('/api/admin/login', { method: 'POST', body: { email: 'v1069-admin@test.com', password: 'AdminPass123' } });
+  const res = await req('/api/admin/login', { method: 'POST', body: { email: 'v1069-admin@test.com', password: ADMIN_PASSWORD } });
   check('admin login -> 200 + sessionToken', res.status === 200 && typeof res.data.sessionToken === 'string', `got ${res.status} ${JSON.stringify(res.data).slice(0, 300)}`);
   return String(res.data.sessionToken || '');
 }

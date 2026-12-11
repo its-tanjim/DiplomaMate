@@ -52,7 +52,7 @@ backend the app uses:
 - **Database:** Supabase Postgres (project `DiplomaMate`)
 - The page fetches the latest APK version from
   `releases/latest.json` (the same file the in-app updater reads), the live
-  server status from `GET /api/admin/pin-status`, and notices from
+  server status from `GET /api/health`, and notices from
   `GET /api/notices/bteb`.
 - The syllabus + polytechnic data files live in this repo under
   `website/data/` and are loaded at runtime from
@@ -80,8 +80,9 @@ backend the app uses:
 - **Live at:** https://www.diplomamate.online/
 - **Worker:** `diplomamate-website` (Cloudflare Workers, static single-file site)
 - **Route:** `www.diplomamate.online/*` → `diplomamate-website`
-- The app stays at `diplomamate.online` (Worker `diplomamate`); admin stays at
-  `admin.diplomamate.online` (Worker `diplomamate-admin`).
+- The app stays at `diplomamate.online` (Worker `diplomamate`); the admin
+  app is separate (Worker `diplomamate-admin`, reached by direct URL only
+  — its address is never linked or written in any public document).
 
 ## Deploy
 
@@ -97,8 +98,12 @@ then deploy:
    - `curl -s -o /dev/null -w "%{http_code}" https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/website/data/syllabusData.js` → 200
    - same for `polytechnics.js` → 200
    - `https://diplomamate.online/` still serves the app
-   - `https://api.diplomamate.online/api/admin/pin-status` still answers 200
+   - `https://api.diplomamate.online/api/health` still answers 200
    - the hero still shows the latest version from `releases/latest.json`
+   - `curl -s https://www.diplomamate.online/robots.txt` returns the
+     robots file (Disallow: /api/), not the homepage HTML; same for
+     `/sitemap.xml` (and for `https://diplomamate.online/robots.txt` +
+     `/sitemap.xml` after the next app Worker deploy)
 
 If the deploy script fails, check the live state first — do not blindly retry a
 deploy that already succeeded.

@@ -252,10 +252,18 @@ async function startCareerjetStub(): Promise<void> {
 // at boot) AND the Postgres row (same id + credentials, so a
 // Postgres-first login finds it). Verified email + v2 password
 // (PBKDF2-SHA256, 600k) so the login yields a session with
-// needsSetup=false. Password 'TestPass123'.
+// needsSetup=false. Password is generated fresh per run (TEST_PASSWORD).
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+const TEST_PASSWORD = randomTestPassword();
 function seedStudent() {
   const salt = randomBytes(16).toString('hex');
-  const passwordHash = pbkdf2Sync('TestPass123', salt, 600000, 32, 'sha256').toString('hex');
+  const passwordHash = pbkdf2Sync(TEST_PASSWORD, salt, 600000, 32, 'sha256').toString('hex');
   const raw = JSON.parse(readFileSync(STORE, 'utf-8')) as Record<string, unknown>;
   const students = raw.students as Array<Record<string, unknown>>;
   students.push({
@@ -371,7 +379,7 @@ async function killServer(server: ChildProcess) {
 }
 
 async function loginStudent(): Promise<{ token: string; account: Record<string, unknown> }> {
-  const res = await req('/api/students/login', { method: 'POST', body: { email: 'v1072-user@test.com', password: 'TestPass123' } });
+  const res = await req('/api/students/login', { method: 'POST', body: { email: 'v1072-user@test.com', password: TEST_PASSWORD } });
   check('student login -> 200 + sessionToken', res.status === 200 && typeof res.data.sessionToken === 'string', `got ${res.status} ${JSON.stringify(res.data).slice(0, 200)}`);
   return { token: String(res.data.sessionToken || ''), account: (res.data.account as Record<string, unknown>) || {} };
 }

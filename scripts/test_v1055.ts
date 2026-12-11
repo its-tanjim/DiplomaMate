@@ -53,8 +53,17 @@ const EMAIL_U = 'v1055-u@test.com'; // migration, UNVERIFIED, incomplete (decisi
 const EMAIL_V = 'v1055-v@test.com'; // migration, verified at signup, incomplete (legit skip)
 const EMAIL_W = 'v1055-w@test.com'; // fresh signup (code at signup)
 const EMAIL_X = 'v1055-x@test.com'; // password-having account (H1 control)
-const PASS_X = 'HasPass123';
-const PASS_U = 'MigratedPass1';
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
+const PASS_X = randomTestPassword();
+const PASS_U = randomTestPassword();
+const PASS_W = randomTestPassword();
 const PIN = '4321';
 const ROLL_U = '920400';
 const ROLL_V = '920401';
@@ -319,11 +328,11 @@ async function phaseC() {
   console.log('Phase C — fresh signup with code verification');
   const verify = await req('/api/auth/email/verify-code', { method: 'POST', body: { email: EMAIL_W, code: '111111' } });
   check('(c1) verify signup code → 200', verify.status === 200, `got ${verify.status}`);
-  const reg = await req('/api/students/register', { method: 'POST', body: { name: 'Test Student', email: EMAIL_W, password: 'StudentPass1', confirmPassword: 'StudentPass1', consentAccepted: true, consentVersion: '2026-11-26' } });
+  const reg = await req('/api/students/register', { method: 'POST', body: { name: 'Test Student', email: EMAIL_W, password: PASS_W, confirmPassword: PASS_W, consentAccepted: true, consentVersion: '2026-11-26' } });
   check('(c2) register → 201 + verified + profileIncomplete',
     reg.status === 201 && !!reg.data.sessionToken && reg.data.account?.emailVerified === true && reg.data.profileIncomplete === true,
     `got ${reg.status} ${JSON.stringify(reg.data).slice(0, 200)}`);
-  const login = await req('/api/students/login', { method: 'POST', body: { email: EMAIL_W, password: 'StudentPass1' } });
+  const login = await req('/api/students/login', { method: 'POST', body: { email: EMAIL_W, password: PASS_W } });
   check('(c3) email+password login → 200 + needsSetup false (gate at profile step)',
     login.status === 200 && !!login.data.sessionToken && login.data.needsSetup === false && login.data.profileIncomplete === true,
     `got ${login.status} ${JSON.stringify(login.data).slice(0, 160)}`);

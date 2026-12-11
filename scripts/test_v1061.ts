@@ -30,10 +30,11 @@
 //   A = the REAL seed record (Tanjim Khan, roll 843906, id from the
 //     repo seed, email its.mahafuj.07@gmail.com, class_captain
 //     Approved). JSON: unverified, no password, real (unknown) PIN
-//     hash. Stub Postgres: verified=true + password 'TestPass123'.
+//     hash. Stub Postgres: verified=true + password TEST_PASSWORD
+//     (generated fresh per run — see the const below).
 //   B = synthetic JSON record with a KNOWN PIN ('123456', v2 hash),
 //     no password, unverified. No stub row at first; the harness adds
-//     one mid-test (verified + 'TestPass123') to prove the flip.
+//     one mid-test (verified + TEST_PASSWORD) to prove the flip.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash, pbkdf2Sync, randomBytes } from 'node:crypto';
@@ -42,7 +43,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 
 const STORE = 'data/academic-store.json';
 const ADMINS = 'data/system-admins.json';
-const TEST_PASSWORD = 'TestPass123';
+// Test passwords are generated fresh on every run (crypto.randomBytes) —
+// no fixed known password is ever baked into this harness.
+function randomTestPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(24);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+const TEST_PASSWORD = randomTestPassword();
 const PIN_B = '123456';
 
 let pass = 0;
