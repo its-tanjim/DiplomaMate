@@ -1,9 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 
 const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string) || '';
 
-/** True when the build has a Turnstile site key (the widget can render). */
-export const isTurnstileEnabled = Boolean(TURNSTILE_SITE_KEY);
+/**
+ * True when the widget can actually render and mint a token: the build has
+ * a site key AND the app runs on the web. In the native app the origin is
+ * https://localhost, which is not an allowed domain for the Turnstile
+ * widget, so the widget can never produce a token there. Reporting
+ * "enabled" from native would make the server reject every login; with
+ * the gate off, native sends enabled=false and the server allows the
+ * request (its designed fallback), while web keeps the full check.
+ */
+export const isTurnstileEnabled = Boolean(TURNSTILE_SITE_KEY) && !Capacitor.isNativePlatform();
 
 declare global {
   interface Window {
@@ -58,7 +67,7 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ onToken }) => 
   onTokenRef.current = onToken;
 
   useEffect(() => {
-    if (!TURNSTILE_SITE_KEY) return;
+    if (!isTurnstileEnabled) return;
     let cancelled = false;
     loadTurnstileScript()
       .then(() => {
@@ -86,6 +95,6 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ onToken }) => 
     };
   }, []);
 
-  if (!TURNSTILE_SITE_KEY || failed) return null;
+  if (!isTurnstileEnabled || failed) return null;
   return <div ref={containerRef} className="flex justify-center" />;
 };
