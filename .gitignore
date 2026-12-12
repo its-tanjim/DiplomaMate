@@ -16,3 +16,7 @@ data/.admin-bootstrap-token
 # v1.0.59: runtime-built gazette result index (Postgres JSON fallback).
 # Rebuilt from the board PDFs at boot; must never reach the public repo.
 data/gazette-index.json
+
+# Credential stores live in Postgres only — never commit them
+data/system-admins.json
+data/academic-store.json
