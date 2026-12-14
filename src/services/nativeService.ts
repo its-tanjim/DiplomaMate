@@ -63,8 +63,10 @@ class NativeService {
         description: 'Notifications before each BTEB class period begins',
         importance: 4, // High importance
         visibility: 1,
-        vibration: true,
-        sound: 'beep.wav'
+        vibration: true
+        // v1.0.86: no custom sound — 'beep.wav' never existed in
+        // res/raw, so the channel fell back silently; the system
+        // default notification sound is used instead.
       });
 
       await LocalNotifications.createChannel({
@@ -111,6 +113,40 @@ class NativeService {
   }
 
   /**
+   * v1.0.86 — Android 14+ denies SCHEDULE_EXACT_ALARM by default, so
+   * without this grant class alerts degrade to inexact alarms that
+   * Doze can delay past the class start. The plugin declares the
+   * permission; this checks whether the user has actually allowed
+   * "Alarms & reminders" for the app. Web/iOS report true (no such
+   * gate there).
+   */
+  async checkExactAlarmPermission(): Promise<boolean> {
+    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return true;
+    try {
+      const status = await LocalNotifications.checkExactNotificationSetting();
+      return status.exact_alarm === 'granted';
+    } catch (err) {
+      console.warn('Exact alarm check error:', err);
+      return false;
+    }
+  }
+
+  /**
+   * Opens the system "Alarms & reminders" setting for the app and
+   * resolves with the grant state once the user returns.
+   */
+  async requestExactAlarmPermission(): Promise<boolean> {
+    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return true;
+    try {
+      const status = await LocalNotifications.changeExactNotificationSetting();
+      return status.exact_alarm === 'granted';
+    } catch (err) {
+      console.warn('Exact alarm request error:', err);
+      return false;
+    }
+  }
+
+  /**
    * Schedules a native notification for an upcoming period.
    * v1.0.49: the old version fired a 5s sample alert with a random id
    * and had no callers. It now schedules at a real date (the caller
@@ -138,7 +174,10 @@ class NativeService {
               title,
               body,
               channelId: 'bteb_routine_alerts',
-              schedule: { at: fireAt },
+              // v1.0.86: allowWhileIdle so Doze cannot hold the
+              // alert past the class start (paired with the
+              // exact-alarm grant requested at toggle time).
+              schedule: { at: fireAt, allowWhileIdle: true },
               extra: { periodId: period.id }
             }
           ]

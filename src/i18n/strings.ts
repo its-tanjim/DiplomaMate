@@ -346,6 +346,12 @@ export const strings: Record<Language, StringTable> = {
     // v1.0.49: shown when the user enables the reminder but the
     // notification permission was denied.
     'settings.reminderPermissionDenied': 'Notification permission was denied, so class reminders cannot fire. You can allow notifications in your device settings.',
+    // v1.0.86: exact-alarm ("Alarms & reminders") grant flow for
+    // on-time class alerts, plus the next-alert readout.
+    'settings.exactAlarmNeeded': 'For on-time class alerts, please allow "Alarms & reminders" for DiplomaMate on the next screen.',
+    'settings.exactAlarmStillOff': '"Alarms & reminders" is still off, so class alerts may arrive late. You can allow it in device Settings → Apps → DiplomaMate.',
+    'settings.nextClassAlert': 'Next alert',
+    'settings.noUpcomingAlert': 'No upcoming class alert is scheduled.',
     'settings.classReminder': 'Class Reminder',
     'settings.assignmentDueWarnings': 'Assignment Due Warnings',
     'settings.assignmentDueWarningsDesc': 'Notify 24 hours before assignment deadline',
@@ -710,6 +716,12 @@ export const strings: Record<Language, StringTable> = {
     // v1.0.49: রিমাইন্ডার চালু করার সময় নোটিফিকেশনের অনুমতি না
     // দিলে এই বার্তাটি দেখানো হয়।
     'settings.reminderPermissionDenied': 'নোটিফিকেশনের অনুমতি দেওয়া হয়নি, তাই ক্লাস রিমাইন্ডার কাজ করবে না। ডিভাইসের সেটিংস থেকে নোটিফিকেশন চালু করতে পারেন।',
+    // v1.0.86: সময়মতো ক্লাস অ্যালার্টের জন্য "Alarms & reminders"
+    // অনুমতির ধাপ ও পরবর্তী অ্যালার্টের তথ্য।
+    'settings.exactAlarmNeeded': 'সময়মতো ক্লাস অ্যালার্টের জন্য পরের স্ক্রিনে DiplomaMate-এর জন্য "Alarms & reminders" অনুমতি দিন।',
+    'settings.exactAlarmStillOff': '"Alarms & reminders" এখনো বন্ধ, তাই ক্লাস অ্যালার্ট দেরিতে আসতে পারে। ডিভাইসের Settings → Apps → DiplomaMate থেকে চালু করতে পারেন।',
+    'settings.nextClassAlert': 'পরবর্তী অ্যালার্ট',
+    'settings.noUpcomingAlert': 'আসন্ন কোনো ক্লাস অ্যালার্ট নির্ধারিত নেই।',
     'settings.classReminder': 'ক্লাস রিমাইন্ডার',
     'settings.assignmentDueWarnings': 'অ্যাসাইনমেন্টের শেষ তারিখের সতর্কতা',
     'settings.assignmentDueWarningsDesc': 'অ্যাসাইনমেন্ট জমার শেষ তারিখের ২৪ ঘণ্টা আগে জানানো হবে',

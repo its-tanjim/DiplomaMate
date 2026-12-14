@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -27,6 +27,7 @@ import { LanguageSwitcher } from '../LanguageSwitcher';
 import { Shift, Section, AccountType } from '../../types';
 import { apiFetch } from '../../services/apiClient';
 import { nativeService } from '../../services/nativeService';
+import { nextRoutineAlert } from '../../services/routineReminderService';
 import { ReminderLeadTimeSlider } from '../common/ReminderLeadTimeSlider';
 import {
   currentVersionLabel,
@@ -45,7 +46,8 @@ export const SettingsScreen: React.FC = () => {
     updateStudentProfileFields,
     authToken,
     showToast,
-    setActiveScreen
+    setActiveScreen,
+    routine
   } = useApp();
   const { theme, setTheme } = useTheme();
   const { lang, t } = useLanguage();
@@ -62,9 +64,39 @@ export const SettingsScreen: React.FC = () => {
     updateNotifications({ routineAlerts: next });
     if (next) {
       const granted = await nativeService.requestNotificationPermission();
-      if (!granted) showToast(t('settings.reminderPermissionDenied'));
+      if (!granted) {
+        showToast(t('settings.reminderPermissionDenied'));
+        return;
+      }
+      // v1.0.86: Android 14+ also needs the "Alarms & reminders"
+      // (exact alarm) grant, or alerts are inexact and Doze can
+      // hold them past the class start. Ask for it right here and
+      // say honestly if it stays off.
+      const exactGranted = await nativeService.checkExactAlarmPermission();
+      if (!exactGranted) {
+        showToast(t('settings.exactAlarmNeeded'));
+        const after = await nativeService.requestExactAlarmPermission();
+        if (!after) showToast(t('settings.exactAlarmStillOff'));
+      }
     }
   };
+
+  // v1.0.86: show when the next class alert will actually fire, so
+  // the reminder can be verified instead of taken on faith.
+  const nextAlert = useMemo(() => {
+    if (!notifications.routineAlerts || !platformInfo.isNative) return null;
+    return nextRoutineAlert({
+      routine,
+      shift: userProfile.shift,
+      section: userProfile.section,
+      semester: userProfile.semester,
+      leadMinutes: notifications.routineLeadMinutes ?? 30,
+      enabled: true
+    });
+  }, [notifications.routineAlerts, notifications.routineLeadMinutes, platformInfo.isNative, routine, userProfile.shift, userProfile.section, userProfile.semester]);
+  const nextAlertLabel = nextAlert
+    ? `${t('settings.nextClassAlert')}: ${nextAlert.fireAt.toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-GB', { weekday: 'short', hour: 'numeric', minute: '2-digit' })} — ${nextAlert.period.subjectName}`
+    : t('settings.noUpcomingAlert');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [deleteQueued, setDeleteQueued] = useState(false);
@@ -263,6 +295,15 @@ export const SettingsScreen: React.FC = () => {
             label={t('settings.sliderLeadTime')}
             helperText=""
           />
+        )}
+
+        {/* v1.0.86: next scheduled class alert (native only — the
+            web has no background delivery to verify). */}
+        {notifications.routineAlerts && platformInfo.isNative && (
+          <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+            <span>{nextAlertLabel}</span>
+          </p>
         )}
 
         {/* Assignment Alerts Toggle */}
