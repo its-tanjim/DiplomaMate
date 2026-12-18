@@ -1,4 +1,5 @@
 import { JWT } from 'google-auth-library';
+import { CircuitBreaker } from '../../server/circuitBreaker';
 
 /**
  * Gemini document-scan client (server-side only) — item 4.
@@ -105,6 +106,73 @@ export function isVertexConfigured(): boolean {
 
 export function isGeminiConfigured(): boolean {
   return isVertexConfigured() || getGeminiApiKey().length > 0;
+}
+
+// One breaker per backend: a Vertex outage must not pause AI Studio
+// (or vice versa) if the configured backend ever changes. A logical
+// call is recorded once, after the model-fallback chain settles —
+// the three model attempts inside one call are not three breaker
+// failures.
+const vertexCircuitBreaker = new CircuitBreaker({ name: 'Vertex AI' });
+const aiStudioCircuitBreaker = new CircuitBreaker({ name: 'Gemini AI Studio' });
+
+function getGeminiCircuitBreaker(): { breaker: CircuitBreaker; backend: GeminiBackend } {
+  return isVertexConfigured()
+    ? { breaker: vertexCircuitBreaker, backend: 'vertex' }
+    : { breaker: aiStudioCircuitBreaker, backend: 'aistudio' };
+}
+
+export function getGeminiCircuitBreakerSnapshot() {
+  const { breaker, backend } = getGeminiCircuitBreaker();
+  return { ...breaker.snapshot(), backend };
+}
+
+export function resetGeminiCircuitBreakers(): void {
+  vertexCircuitBreaker.reset();
+  aiStudioCircuitBreaker.reset();
+}
+
+function geminiCircuitOpenFailure(backend: GeminiBackend): {
+  ok: false;
+  error: string;
+  errorCode: GeminiErrorCode;
+  status: number;
+  retryable: boolean;
+} {
+  return {
+    ok: false,
+    error:
+      backend === 'vertex'
+        ? 'Vertex AI is temporarily unavailable after repeated failures. Please try again later.'
+        : 'Gemini service is temporarily unavailable after repeated failures. Please try again later.',
+    errorCode: 'AI_SERVICE_UNAVAILABLE',
+    status: 503,
+    retryable: true
+  };
+}
+
+function recordGeminiBreakerOutcome(
+  result: { ok: true } | { ok: false; errorCode: GeminiErrorCode; retryable: boolean },
+  backend: GeminiBackend,
+  breaker: CircuitBreaker
+): void {
+  if (result.ok || result.errorCode === 'AI_INVALID_RESPONSE') {
+    // The upstream answered (an invalid/empty model reply is a
+    // document/model-content outcome, not a service outage).
+    breaker.recordSuccess();
+    return;
+  }
+  if (result.retryable || backend === 'vertex') {
+    // Transient upstream failures (429/5xx/timeout/network) count
+    // on both backends. Vertex auth/billing rejections also count:
+    // they are exactly the repeated external failure the breaker
+    // exists to pause. AI Studio non-retryable config errors (bad
+    // key, retired model) fail immediately as before without
+    // pausing later calls.
+    breaker.recordFailure();
+    return;
+  }
+  breaker.recordSuccess();
 }
 
 let vertexJwt: JWT | null = null;
@@ -553,10 +621,14 @@ export async function callGeminiJson<T>(options: GeminiJsonOptions): Promise<Gem
       retryable: false
     };
   }
+  const { breaker, backend } = getGeminiCircuitBreaker();
+  if (!breaker.tryAcquire()) return geminiCircuitOpenFailure(backend);
   const totalBudgetMs = options.timeoutMs ?? GEMINI_TIMEOUT_MS;
-  return withGeminiFallback(totalBudgetMs, (model, attemptTimeoutMs) =>
+  const result: GeminiJsonResult<T> = await withGeminiFallback(totalBudgetMs, (model, attemptTimeoutMs) =>
     callGeminiJsonAttempt(options, model, attemptTimeoutMs, totalBudgetMs)
   );
+  recordGeminiBreakerOutcome(result, backend, breaker);
+  return result;
 }
 
 /**
@@ -755,10 +827,14 @@ export async function callGeminiText(options: GeminiTextOptions): Promise<Gemini
       retryable: false
     };
   }
+  const { breaker, backend } = getGeminiCircuitBreaker();
+  if (!breaker.tryAcquire()) return geminiCircuitOpenFailure(backend);
   const totalBudgetMs = options.timeoutMs ?? GEMINI_TIMEOUT_MS;
-  return withGeminiFallback(totalBudgetMs, (model, attemptTimeoutMs) =>
+  const result = await withGeminiFallback(totalBudgetMs, (model, attemptTimeoutMs) =>
     callGeminiTextAttempt(options, model, attemptTimeoutMs, totalBudgetMs)
   );
+  recordGeminiBreakerOutcome(result, backend, breaker);
+  return result;
 }
 
 // ============================================================================

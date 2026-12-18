@@ -134,9 +134,16 @@ import {
   ensureGazetteStoreReady,
   getGazetteBuildState,
   lookupGazetteRoll,
+  onGazetteIndexUpdated,
   startGazetteIndexBuild,
   startGazetteSubsetBuild
 } from './server/gazetteIndexer';
+import {
+  TtlCache,
+  cacheControlForPublicGet,
+  stableCacheKey
+} from './server/responseCache';
+import { CircuitBreaker } from './server/circuitBreaker';
 // Phase 4 route migrations 1–8: GET /api/communities, /recommended,
 // /api/roster, POST /api/students/login (read half), the captain list /
 // quota reads (GET /api/admin/management, GET /api/admin/accounts/:id),
@@ -1052,6 +1059,93 @@ function extractSessionCookie(req: Request): string | null {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Public-response cache + outbound-service circuit breakers.
+//
+// Only public, caller-independent GET data is cached. The in-memory
+// cache may serve the same public body to authenticated callers, but
+// the HTTP Cache-Control header stays `no-store` for any request with
+// an Authorization header or the session cookie (the middleware above
+// owns that header; setPublicCacheHeaders never overwrites it).
+// X-Cache is a harmless diagnostic header that makes HIT/MISS
+// behaviour verifiable from curl and the live checks.
+// ---------------------------------------------------------------------------
+const CATALOG_CACHE_TTL_SECONDS = 3600;
+const BTEB_NOTICES_CACHE_TTL_SECONDS = 300;
+const JOBS_LIST_CACHE_TTL_SECONDS = 60;
+const RESULT_CACHE_TTL_SECONDS = 600;
+const JOBS_LIST_CACHE_KEY = 'jobs:enriched-all';
+
+const catalogResponseCache = new TtlCache<unknown>({ maxEntries: 512 });
+const btebNoticesResponseCache = new TtlCache<unknown>({ maxEntries: 512 });
+const jobsListCache = new TtlCache<JobCircular[]>({ maxEntries: 4 });
+const resultResponseCache = new TtlCache<unknown>({ maxEntries: 2000 });
+
+const careerjetCircuitBreaker = new CircuitBreaker({ name: 'Careerjet' });
+const btebNoticesCircuitBreaker = new CircuitBreaker({ name: 'BTEB notices' });
+const resendCircuitBreaker = new CircuitBreaker({ name: 'Resend email' });
+
+function cloneCacheValue<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function setPublicCacheHeaders(
+  req: Request,
+  res: Response,
+  ttlSeconds: number,
+  cacheStatus: 'HIT' | 'MISS'
+): void {
+  res.setHeader('X-Cache', cacheStatus);
+  const cacheControl = cacheControlForPublicGet(req.headers, SESSION_COOKIE_NAME, ttlSeconds);
+  if (cacheControl) res.setHeader('Cache-Control', cacheControl);
+}
+
+function getCachedJsonBody(cache: TtlCache<unknown>, key: string): unknown | undefined {
+  const cached = cache.get(key);
+  return cached === undefined ? undefined : cloneCacheValue(cached);
+}
+
+function sendCachedJsonBody(
+  req: Request,
+  res: Response,
+  cache: TtlCache<unknown>,
+  key: string,
+  ttlSeconds: number,
+  body: unknown
+): Response {
+  cache.set(key, cloneCacheValue(body), ttlSeconds * 1000);
+  setPublicCacheHeaders(req, res, ttlSeconds, 'MISS');
+  return res.status(200).json(body);
+}
+
+function sendCacheHitJsonBody(req: Request, res: Response, ttlSeconds: number, body: unknown): Response {
+  setPublicCacheHeaders(req, res, ttlSeconds, 'HIT');
+  return res.status(200).json(body);
+}
+
+function invalidateCatalogCache(): void {
+  catalogResponseCache.invalidatePrefix('catalog:');
+}
+
+function invalidateBtebNoticesCache(): void {
+  btebNoticesResponseCache.invalidatePrefix('notices:bteb:');
+}
+
+function invalidateJobsCache(): void {
+  jobsListCache.invalidateExact(JOBS_LIST_CACHE_KEY);
+}
+
+function invalidateResultCaches(): void {
+  resultResponseCache.invalidatePrefix('results:');
+}
+
+// A gazette publish/backfill must never leave a stale result behind:
+// the indexer notifies here after it writes new roll data, and every
+// cached result response (gazette + legacy result routes) is dropped.
+onGazetteIndexUpdated(() => {
+  invalidateResultCaches();
+});
+
 // v1.0.54: grace window for the just-rotated token, on the session
 // refresh path ONLY. After a migration login the ProfileSetupGate's
 // mount-time refresh and the session effect's refresh fire in the same
@@ -1572,6 +1666,13 @@ async function sendVerificationEmail(email: string, code: string): Promise<boole
 async function sendCodeEmail(email: string, code: string, purpose: 'verify' | 'reset'): Promise<boolean> {
   const apiKey = (process.env.RESEND_API_KEY || '').trim();
   if (!apiKey) return false;
+  if (!resendCircuitBreaker.tryAcquire()) {
+    // Fail fast through the existing false path: callers already turn
+    // a failed send into the same 503 / generic reset response, and
+    // the stored code is removed there. No signup semantics change.
+    console.error('[EmailVerify] Resend circuit open; failing fast without calling Resend.');
+    return false;
+  }
   const subject =
     purpose === 'reset' ? 'Your DiplomaMate password reset code' : 'Your DiplomaMate verification code';
   const text =
@@ -1599,11 +1700,14 @@ async function sendCodeEmail(email: string, code: string, purpose: 'verify' | 'r
       signal: AbortSignal.timeout(10000)
     });
     if (!response.ok) {
+      resendCircuitBreaker.recordFailure();
       console.error('[EmailVerify] Resend request failed:', response.status);
       return false;
     }
+    resendCircuitBreaker.recordSuccess();
     return true;
   } catch (err) {
+    resendCircuitBreaker.recordFailure();
     console.error('[EmailVerify] Resend request error:', err);
     return false;
   }
@@ -8009,6 +8113,12 @@ app.get('/api/results/individual', resultsLookupLimiter, (req: Request, res: Res
     const examYearParam = req.query.examYear ? String(req.query.examYear).trim() : 'all';
     const examTypeParam = req.query.examType ? String(req.query.examType).trim() : 'all';
 
+    const cacheKey = stableCacheKey('results:individual', req.query);
+    const cachedBody = getCachedJsonBody(resultResponseCache, cacheKey);
+    if (cachedBody !== undefined) {
+      return sendCacheHitJsonBody(req, res, RESULT_CACHE_TTL_SECONDS, cachedBody);
+    }
+
     // All records for this roll across all semesters (for the 1st-8th Semester Progression Strip)
     const allRollRecords = btebResultsStore.studentResults
       .filter(r => matchesBtebRoll(r.rollNumber, roll))
@@ -8046,7 +8156,7 @@ app.get('/api/results/individual', resultsLookupLimiter, (req: Request, res: Res
       return true;
     });
 
-    return res.status(200).json({
+    return sendCachedJsonBody(req, res, resultResponseCache, cacheKey, RESULT_CACHE_TTL_SECONDS, {
       success: true,
       rollNumber: roll,
       found: matchedRecords.length > 0,
@@ -8304,9 +8414,18 @@ app.get('/api/results/lookup', resultsLookupLimiter, async (req: Request, res: R
       });
     }
 
+    const cacheKey = stableCacheKey('results:lookup', req.query);
+    const cachedBody = getCachedJsonBody(resultResponseCache, cacheKey) as
+      | { statement?: { retrievedAt?: string } }
+      | undefined;
+    if (cachedBody !== undefined) {
+      if (cachedBody.statement) cachedBody.statement.retrievedAt = new Date().toISOString();
+      return sendCacheHitJsonBody(req, res, RESULT_CACHE_TTL_SECONDS, cachedBody);
+    }
+
     const localStatement = buildStatementFromLocalStore(rawRoll, curriculum, regulation);
     if (localStatement) {
-      return res.status(200).json({
+      return sendCachedJsonBody(req, res, resultResponseCache, cacheKey, RESULT_CACHE_TTL_SECONDS, {
         success: true,
         found: true,
         rollNumber: rawRoll,
@@ -8370,8 +8489,9 @@ app.get('/api/results/lookup', resultsLookupLimiter, async (req: Request, res: R
  * build failed). No CGPA is ever computed (gazettes publish no CGPA);
  * no marks are ever shown (gazettes have none); subject names are
  * empty strings — the client resolves codes from its own catalog.
- * No lookup caching: every lookup reads the live Postgres row (or
- * the JSON fallback when Postgres is unreachable). Each semesterResults entry carries `promoted` (semesters 1-7
+ * Successful found lookups are cached for 600 s per full query; the
+ * cache is invalidated whenever the gazette indexer writes new roll
+ * data, and unavailable/error answers are never cached. Each semesterResults entry carries `promoted` (semesters 1-7
  * unless the roll was dropped out in that gazette) and its
  * publication carries `promotionType: 'promoted'` when promoted —
  * the client badge for a FAILED-but-promoted semester (e.g. roll
@@ -8391,6 +8511,14 @@ app.get('/api/results/gazette', gazetteLookupLimiter, async (req: Request, res: 
   // returns partial or guessed result data.
   if (!rawRoll || !/^\d{6}$/.test(rawRoll)) {
     return res.status(200).json({ success: true, available: false, reason: 'invalid_roll', source: 'bteb_gazette' });
+  }
+  const cacheKey = stableCacheKey('results:gazette', req.query);
+  const cachedBody = getCachedJsonBody(resultResponseCache, cacheKey) as
+    | { fetchedAt?: string }
+    | undefined;
+  if (cachedBody !== undefined) {
+    cachedBody.fetchedAt = new Date().toISOString();
+    return sendCacheHitJsonBody(req, res, RESULT_CACHE_TTL_SECONDS, cachedBody);
   }
   try {
     // v1.0.60: Postgres-first per-roll read — no full in-memory index,
@@ -8478,7 +8606,7 @@ app.get('/api/results/gazette', gazetteLookupLimiter, async (req: Request, res: 
       fileName: latestSem.fileName,
       failedSubjects: currentFailedSubjects
     };
-    return res.status(200).json({
+    return sendCachedJsonBody(req, res, resultResponseCache, cacheKey, RESULT_CACHE_TTL_SECONDS, {
       success: true,
       available: true,
       source: 'bteb_gazette',
@@ -9064,6 +9192,7 @@ app.post('/api/admin/results/import', requireSystemAdmin, async (req: Request, r
     btebResultsStore.resultBatches = nextStore.resultBatches;
     btebResultsStore.studentResults = nextStore.studentResults;
     btebResultsStore.importAuditLogs = nextStore.importAuditLogs;
+    invalidateResultCaches();
 
     console.info(
       `[BTEB Results Import] Saved batch ${batchId}: parsed=${parsedRecords.length}, inserted=${insertedCount}, updated=${updatedCount}, skipped=${skippedCount}.`
@@ -9115,6 +9244,7 @@ app.delete('/api/admin/results/batches/:batchId', requireSystemAdmin, (req: Requ
     btebResultsStore.resultBatches = nextStore.resultBatches;
     btebResultsStore.studentResults = nextStore.studentResults;
     btebResultsStore.importAuditLogs = nextStore.importAuditLogs;
+    invalidateResultCaches();
 
     return res.status(200).json({
       success: true,
@@ -15128,13 +15258,24 @@ app.get('/api/catalog/subjects', (req: Request, res: Response) => {
     const allowInactive =
       isAdmin && (String(includeInactive) === 'true' || String(activeOnly) === 'false');
 
+    // The only caller-dependent output dimension is admin inactive
+    // visibility, so it is part of the key: an admin inactive view
+    // can never be served to a public caller (and vice versa).
+    const cacheKey = stableCacheKey('catalog:subjects', { query: req.query, allowInactive });
+    const cachedBody = getCachedJsonBody(catalogResponseCache, cacheKey);
+    if (cachedBody !== undefined) {
+      return sendCacheHitJsonBody(req, res, CATALOG_CACHE_TTL_SECONDS, cachedBody);
+    }
+    const respond = (body: unknown) =>
+      sendCachedJsonBody(req, res, catalogResponseCache, cacheKey, CATALOG_CACHE_TTL_SECONDS, body);
+
     let results = subjectCatalogStore.records.filter((r) => (allowInactive ? true : r.is_active));
 
     // 1. Technology filter (strictly resolved — never falls back to another technology)
     if (technology !== undefined && String(technology).trim() !== '' && String(technology) !== 'ALL') {
       const matchedTech = findExactTechnology(String(technology));
       if (!matchedTech) {
-        return res.status(200).json({
+        return respond({
           success: true,
           records: [],
           total: 0,
@@ -15148,7 +15289,7 @@ app.get('/api/catalog/subjects', (req: Request, res: Response) => {
     if (regulation !== undefined && String(regulation).trim() !== '' && String(regulation) !== 'ALL') {
       const regStr = String(regulation).trim();
       if (regStr !== '2016' && regStr !== '2022') {
-        return res.status(200).json({
+        return respond({
           success: true,
           records: [],
           total: 0,
@@ -15168,7 +15309,7 @@ app.get('/api/catalog/subjects', (req: Request, res: Response) => {
         .filter((n) => Number.isInteger(n) && n >= 1 && n <= 8);
 
       if (parsedSems.length === 0) {
-        return res.status(200).json({
+        return respond({
           success: true,
           records: [],
           total: 0,
@@ -15229,7 +15370,7 @@ app.get('/api/catalog/subjects', (req: Request, res: Response) => {
       );
     });
 
-    return res.status(200).json({
+    return respond({
       success: true,
       records: results,
       total: results.length,
@@ -15246,8 +15387,13 @@ app.get('/api/catalog/subjects', (req: Request, res: Response) => {
  * - Shows transparent, accurate coverage across all 19 technologies and regulations (2016 & 2022)
  * - Highlights which semesters are available vs missing and verified vs provisional
  */
-app.get('/api/catalog/coverage', (_req: Request, res: Response) => {
+app.get('/api/catalog/coverage', (req: Request, res: Response) => {
   try {
+    const cacheKey = stableCacheKey('catalog:coverage', {});
+    const cachedBody = getCachedJsonBody(catalogResponseCache, cacheKey);
+    if (cachedBody !== undefined) {
+      return sendCacheHitJsonBody(req, res, CATALOG_CACHE_TTL_SECONDS, cachedBody);
+    }
     const activeRecords = subjectCatalogStore.records.filter((r) => r.is_active);
     const technologiesSummary = TECHNOLOGIES_DIRECTORY.map((tech) => {
       const techRecords = activeRecords.filter((r) => r.technology_key === tech.id);
@@ -15301,7 +15447,7 @@ app.get('/api/catalog/coverage', (_req: Request, res: Response) => {
       };
     });
 
-    return res.status(200).json({
+    return sendCachedJsonBody(req, res, catalogResponseCache, cacheKey, CATALOG_CACHE_TTL_SECONDS, {
       success: true,
       totalActiveRecords: activeRecords.length,
       totalInactiveRecords: subjectCatalogStore.records.length - activeRecords.length,
@@ -15586,6 +15732,7 @@ app.post('/api/admin/catalog/import', requireSystemAdmin, (req: Request, res: Re
 
     subjectCatalogStore.importAuditLogs.unshift(auditEntry);
     saveCatalogStore(subjectCatalogStore);
+    invalidateCatalogCache();
 
     return res.status(200).json({
       success: true,
@@ -15643,6 +15790,7 @@ app.post('/api/admin/catalog/records', requireSystemAdmin, (req: Request, res: R
 
     subjectCatalogStore.records.push(newRecord);
     saveCatalogStore(subjectCatalogStore);
+    invalidateCatalogCache();
 
     return res.status(201).json({
       success: true,
@@ -15732,6 +15880,7 @@ app.put('/api/admin/catalog/records/:id', requireSystemAdmin, (req: Request, res
 
     subjectCatalogStore.records[idx] = updated;
     saveCatalogStore(subjectCatalogStore);
+    invalidateCatalogCache();
 
     return res.status(200).json({
       success: true,
@@ -16869,6 +17018,10 @@ async function persistJobToSupabase(job: JobCircular, logTag: string): Promise<v
     await upsertRecordToSupabase('jobs', toJobRow(job));
   } catch (err) {
     console.warn(`[${logTag}] Supabase write failed, continuing with JSON store:`, err);
+  } finally {
+    // Covers fire-and-forget writes too: a list cached while the
+    // Postgres write was still in flight must not survive it.
+    invalidateJobsCache();
   }
 }
 
@@ -16899,6 +17052,8 @@ async function persistJobDeleteToSupabase(id: string, logTag: string): Promise<v
     await deleteRecordByIdToSupabase('jobs', id);
   } catch (err) {
     console.warn(`[${logTag}] Supabase delete failed, continuing with JSON store:`, err);
+  } finally {
+    invalidateJobsCache();
   }
 }
 
@@ -24083,6 +24238,8 @@ let isBtebSyncInProgress = false;
 async function syncBtebOfficialNotices(options?: {
   force?: boolean;
   simulateOutage?: boolean;
+  /** Admin-triggered probe: admit one call even while the breaker is open. */
+  bypassCircuitBreaker?: boolean;
 }): Promise<{
   success: boolean;
   insertedCount: number;
@@ -24112,6 +24269,22 @@ async function syncBtebOfficialNotices(options?: {
       totalNotices: btebNoticesCache.notices.length,
       pagesFetched: btebNoticesCache.pagesFetched,
       lastSyncedAt: btebNoticesCache.lastSyncedAt
+    };
+  }
+
+  // A simulated outage is a test of the preservation path, not a
+  // real outbound call, so it neither consumes nor records breaker
+  // state. Real fetches go through the breaker: when open, the sync
+  // is skipped and the preserved notices keep serving.
+  if (!options?.simulateOutage && !btebNoticesCircuitBreaker.tryAcquire({ bypassOpen: options?.bypassCircuitBreaker })) {
+    return {
+      success: false,
+      insertedCount: 0,
+      updatedCount: 0,
+      totalNotices: btebNoticesCache.notices.length,
+      pagesFetched: btebNoticesCache.pagesFetched,
+      lastSyncedAt: btebNoticesCache.lastSyncedAt,
+      error: `${btebNoticesCircuitBreaker.pausedMessage('BTEB live synchronization')} Displaying ${btebNoticesCache.notices.length} preserved cached notices.`
     };
   }
 
@@ -24248,6 +24421,8 @@ async function syncBtebOfficialNotices(options?: {
     btebNoticesCache.pagesFetched = effectiveStandardPagesCovered;
     btebNoticesCache.totalReportedOnBteb = totalReported || finalNotices.length;
     saveBtebNoticesCache(btebNoticesCache);
+    btebNoticesCircuitBreaker.recordSuccess();
+    invalidateBtebNoticesCache();
 
     isBtebSyncInProgress = false;
     return {
@@ -24260,6 +24435,7 @@ async function syncBtebOfficialNotices(options?: {
     };
   } catch (err: any) {
     isBtebSyncInProgress = false;
+    if (!options?.simulateOutage) btebNoticesCircuitBreaker.recordFailure();
     const errMsg = err?.message || 'Unable to reach official BTEB server (bteb.gov.bd).';
     console.warn('[BTEB Notice Sync] Warning — preserving cached notices:', errMsg);
     btebNoticesCache.lastSyncError = errMsg;
@@ -24313,7 +24489,17 @@ app.get('/api/notices/bteb', async (req: Request, res: Response) => {
 
     let syncResult = null;
     if (effectiveForceRefresh || effectiveSimulateOutage || isBtebNoticesSyncDue()) {
-      syncResult = await syncBtebOfficialNotices({ force: effectiveForceRefresh, simulateOutage: effectiveSimulateOutage });
+      // An admin-forced refresh is the operator probe that may pass
+      // an open circuit breaker once; scheduled/due syncs may not.
+      const adminForceBypass =
+        effectiveForceRefresh &&
+        !!refreshSession &&
+        (refreshSession.role === 'system_admin' || (ADMIN_ROLES as string[]).includes(refreshSession.role));
+      syncResult = await syncBtebOfficialNotices({
+        force: effectiveForceRefresh,
+        simulateOutage: effectiveSimulateOutage,
+        bypassCircuitBreaker: adminForceBypass
+      });
     }
 
     const q = String(req.query.q || '').trim().toLowerCase();
@@ -24322,6 +24508,25 @@ app.get('/api/notices/bteb', async (req: Request, res: Response) => {
     const dateTo = String(req.query.dateTo || '').trim();
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const pageSize = Math.min(500, Math.max(1, parseInt(String(req.query.pageSize || '25'), 10) || 25));
+
+    // Cache the computed page for 300 s. The key carries the sync
+    // state fingerprint (plus this request's sync outcome), so a
+    // sync success, a sync failure, or a manual import can never be
+    // masked by a stale page; successful syncs also invalidate.
+    const cacheKey = stableCacheKey('notices:bteb', {
+      query: req.query,
+      lastSyncedAt: btebNoticesCache.lastSyncedAt,
+      lastSyncAttemptAt: btebNoticesCache.lastSyncAttemptAt,
+      lastSyncError: btebNoticesCache.lastSyncError,
+      pagesFetched: btebNoticesCache.pagesFetched,
+      totalReportedOnBteb: btebNoticesCache.totalReportedOnBteb,
+      totalCached: btebNoticesCache.notices.length,
+      syncError: syncResult?.error || null
+    });
+    const cachedBody = getCachedJsonBody(btebNoticesResponseCache, cacheKey);
+    if (cachedBody !== undefined) {
+      return sendCacheHitJsonBody(req, res, BTEB_NOTICES_CACHE_TTL_SECONDS, cachedBody);
+    }
 
     const filtered = btebNoticesCache.notices.filter(item => {
       if (q && !item.title.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q) && !item.publishedDateDisplay.includes(q) && !item.publishedDateBn.includes(q)) {
@@ -24350,7 +24555,7 @@ app.get('/api/notices/bteb', async (req: Request, res: Response) => {
       categoryCounts[n.category] = (categoryCounts[n.category] || 0) + 1;
     }
 
-    return res.status(200).json({
+    return sendCachedJsonBody(req, res, btebNoticesResponseCache, cacheKey, BTEB_NOTICES_CACHE_TTL_SECONDS, {
       success: true,
       sourceLabel: 'Bangladesh Technical Education Board (BTEB)',
       sourceUrl: 'https://bteb.gov.bd/pages/notices',
@@ -24500,6 +24705,7 @@ app.post('/api/notices/bteb/sync', requireAuth, async (req: Request, res: Respon
 
       btebNoticesCache.lastSyncedAt = nowIso;
       saveBtebNoticesCache(btebNoticesCache);
+      invalidateBtebNoticesCache();
 
       return res.status(200).json({
         success: true,
@@ -24514,7 +24720,8 @@ app.post('/api/notices/bteb/sync', requireAuth, async (req: Request, res: Respon
 
     const result = await syncBtebOfficialNotices({
       force: true,
-      simulateOutage: Boolean(simulateOutage)
+      simulateOutage: Boolean(simulateOutage),
+      bypassCircuitBreaker: syncSession.role === 'system_admin'
     });
 
     return res.status(200).json({
@@ -25413,6 +25620,7 @@ async function dedupeJobsStore(reason: string): Promise<{
     for (let i = 0; i < ids.length; i += BATCH) {
       await Promise.all(ids.slice(i, i + BATCH).map((id) => persistJobDeleteToSupabase(id, 'JobDedupe')));
     }
+    invalidateJobsCache();
     console.log(`[Jobs Dedupe] ${reason}: removed ${ids.length} stale duplicate rows, kept ${merged.length - ids.length} of ${merged.length}.`);
     return { totalBefore: merged.length, kept: merged.length - ids.length, removed: ids.length, removedIds: ids };
   } catch (err) {
@@ -25439,6 +25647,19 @@ async function syncCareerjetJobs(): Promise<{
     };
   }
 
+  if (!careerjetCircuitBreaker.tryAcquire()) {
+    const pausedMsg = `${careerjetCircuitBreaker.pausedMessage('Careerjet API sync')} Preserving existing verified job listings.`;
+    lastJobsSyncAt = new Date().toISOString();
+    lastJobsSyncStatusMsg = pausedMsg;
+    return {
+      syncedFromApi: false,
+      insertedCount: 0,
+      updatedCount: 0,
+      message: pausedMsg
+    };
+  }
+
+  let careerjetFetchSucceeded = false;
   try {
     const authHeader = 'Basic ' + Buffer.from(`${apiKey}:`).toString('base64');
     // v1.0.69: base URL overridable for the harness (CAREERJET_API_BASE_URL);
@@ -25470,6 +25691,8 @@ async function syncCareerjetJobs(): Promise<{
     }
 
     const data = (await response.json()) as any;
+    careerjetFetchSucceeded = true;
+    careerjetCircuitBreaker.recordSuccess();
     const rawJobs: any[] = Array.isArray(data?.jobs) ? data.jobs : [];
     let insertedCount = 0;
     let updatedCount = 0;
@@ -25555,6 +25778,7 @@ async function syncCareerjetJobs(): Promise<{
     for (const j of changedJobs) {
       await persistJobToSupabase(j, 'JobSync');
     }
+    invalidateJobsCache();
 
     return {
       syncedFromApi: true,
@@ -25563,6 +25787,11 @@ async function syncCareerjetJobs(): Promise<{
       message: lastJobsSyncStatusMsg
     };
   } catch (err: any) {
+    // Only an actual Careerjet call failure counts toward the
+    // breaker; a local merge/persist failure after a successful
+    // fetch must not pause a healthy feed.
+    if (!careerjetFetchSucceeded) careerjetCircuitBreaker.recordFailure();
+    invalidateJobsCache();
     console.warn('[Careerjet Sync] Warning:', err?.message);
     // Record the failure in the status the GET endpoint reports — a failed
     // sync must NOT keep showing the boot-time "configured and active"
@@ -25635,9 +25864,19 @@ app.get('/api/jobs', async (req: Request, res: Response) => {
 
     // Stage 1 data cutover: jobs read Postgres first, merged with the
     // JSON store (see listPostgresFirstMerged); filtering/sorting
-    // below is unchanged.
-    const allJobs = await listPostgresFirstMerged('jobs', academicStore.jobs, fromJobRow, 'Jobs');
-    const enrichedAll = allJobs.map(enrichJobCircular);
+    // below is unchanged. The merged+enriched list is cached for
+    // 60 s; filtering, sorting, pagination and syncInfo still run
+    // per request, and every job write/sync invalidates the list.
+    let jobsCacheStatus: 'HIT' | 'MISS' = 'MISS';
+    let enrichedAll = jobsListCache.get(JOBS_LIST_CACHE_KEY);
+    if (enrichedAll) {
+      jobsCacheStatus = 'HIT';
+      enrichedAll = cloneCacheValue(enrichedAll);
+    } else {
+      const allJobs = await listPostgresFirstMerged('jobs', academicStore.jobs, fromJobRow, 'Jobs');
+      enrichedAll = allJobs.map(enrichJobCircular);
+      jobsListCache.set(JOBS_LIST_CACHE_KEY, cloneCacheValue(enrichedAll), JOBS_LIST_CACHE_TTL_SECONDS * 1000);
+    }
 
     const filtered = enrichedAll.filter(job => {
       if (
@@ -25713,6 +25952,7 @@ app.get('/api/jobs', async (req: Request, res: Response) => {
       if (j.type) typesSet.add(j.type);
     }
 
+    setPublicCacheHeaders(req, res, JOBS_LIST_CACHE_TTL_SECONDS, jobsCacheStatus);
     return res.status(200).json({
       success: true,
       total,
@@ -25908,6 +26148,7 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
       saveAcademicStore(academicStore);
       // B19 dual-write.
       await persistJobToSupabase(duplicate, 'JobUpdate');
+      invalidateJobsCache();
 
       return res.status(200).json({
         success: true,
@@ -25975,6 +26216,7 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
     saveAcademicStore(academicStore);
     // B19 dual-write.
     await persistJobToSupabase(newJob, 'JobCreate');
+    invalidateJobsCache();
 
     return res.status(201).json({
       success: true,
@@ -26097,6 +26339,7 @@ app.post('/api/admin/jobs/import', requireSystemAdmin, (req: Request, res: Respo
 
     lastJobsSyncAt = nowIso;
     saveAcademicStore(academicStore);
+    invalidateJobsCache();
     // B19 dual-write (fire-and-forget: this handler is sync).
     for (const j of changedJobs) {
       void persistJobToSupabase(j, 'JobImport');
@@ -26140,6 +26383,7 @@ app.delete('/api/jobs/:id', (req: Request, res: Response) => {
 
     academicStore.jobs = academicStore.jobs.filter(j => j.id !== req.params.id);
     saveAcademicStore(academicStore);
+    invalidateJobsCache();
     // B19 dual-write (fire-and-forget: this handler is sync).
     void persistJobDeleteToSupabase(req.params.id, 'JobDelete');
 

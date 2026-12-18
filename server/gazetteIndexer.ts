@@ -304,6 +304,26 @@ const rolls = new Map<string, GazetteRollRecord>();
 let buildInFlight: Promise<void> | null = null;
 let postgresMissingLogged = false;
 
+// Cache-invalidation listeners (server.ts registers one to drop cached
+// result responses). Notified after this module writes new roll data
+// — a full build swap/persist, or a chunked backfill file write — so
+// a cached result can never survive a gazette publish.
+const gazetteIndexUpdatedListeners = new Set<() => void>();
+
+export function onGazetteIndexUpdated(listener: () => void): void {
+  gazetteIndexUpdatedListeners.add(listener);
+}
+
+function notifyGazetteIndexUpdated(): void {
+  for (const listener of gazetteIndexUpdatedListeners) {
+    try {
+      listener();
+    } catch (err: any) {
+      console.warn(`[Gazette Index] update listener failed (${err?.message || String(err)}) — continuing.`);
+    }
+  }
+}
+
 export function getGazetteBuildState(): GazetteIndexState {
   return { ...state };
 }
@@ -743,6 +763,9 @@ async function buildGazetteIndex(): Promise<void> {
   state.rollCount = rolls.size;
   state.filesIndexed = filesIndexed;
   state.lastError = failures.length > 0 ? failures.join('; ') : null;
+  // The swapped index is already serving lookups while persistence
+  // runs below: drop cached results now, and again after persist.
+  notifyGazetteIndexUpdated();
 
   // Persist: Postgres-first. When Postgres takes the data, the
   // in-memory map is released immediately and NO JSON file is written
@@ -776,6 +799,9 @@ async function buildGazetteIndex(): Promise<void> {
       console.warn(`[Gazette Index] JSON persist failed (${err?.message || String(err)}) — in-memory index still live.`);
     }
   }
+  // The new index is live (in memory and/or Postgres): drop any
+  // cached result responses before further lookups are served.
+  notifyGazetteIndexUpdated();
   log('done', `${rolls.size} rolls from ${filesIndexed} files (${entriesTotal} entries)` +
     (failures.length > 0 ? `; ${failures.length} file(s) failed: ${failures.join('; ')}` : ''));
 }
@@ -977,6 +1003,7 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
       publishedDate: file.publishedDate,
       fileName: file.fileName
     };
+    let fileWriteAttempted = false;
     try {
       let pdf: Buffer | null = null;
       if (seedDir) {
@@ -1011,6 +1038,11 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
       const merged = mergeGazetteEntries(next, parsed.entries, meta);
       let written = 0;
       if (next.size > 0) {
+        fileWriteAttempted = true;
+        // Rows land batch by batch during the persist below: clear
+        // cached results at write start so no pre-publish body can
+        // be served once this file's rows start landing.
+        notifyGazetteIndexUpdated();
         if (isSupabaseConfigured()) {
           const pg = await persistToPostgres([...next.values()]);
           written = pg.written;
@@ -1036,11 +1068,17 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
         added: merged.added,
         updated: merged.updated
       });
+      // This file's rolls are live now: cached results for them (and
+      // every other roll) must not survive the publish.
+      if (written > 0) notifyGazetteIndexUpdated();
       log('chunk-file', `${file.fileName}: ${parsed.entries.length} entries, ${parsed.instituteCount} institutes — ${merged.added} added, ${merged.updated} updated, ${written} upserted` +
         (parsed.warnings.length > 0 ? ` — ${parsed.warnings.length} warnings, first: ${parsed.warnings[0]}` : ''));
       // `parsed`, `next` and `pdf` go out of scope here; nothing from
       // this file is retained, so the next file starts with a clean heap.
     } catch (err: any) {
+      // A write that failed midway may still have landed some rows:
+      // invalidate cached results rather than risk serving stale data.
+      if (fileWriteAttempted) notifyGazetteIndexUpdated();
       const msg = err?.message || String(err);
       failures.push(`${file.fileName}: ${msg}`);
       console.warn(`[Gazette Index] chunk ${file.fileName} FAILED (${msg}) — continuing with the other files.`);
