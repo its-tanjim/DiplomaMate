@@ -296,6 +296,20 @@ const GAZETTE_CHUNKS: GazetteChunk[] = [
     deferredFiles: 0,
     failedFiles: 0,
   },
+  {
+    id: 13,
+    title: 'Chunk 13 — Dec 2026 publications',
+    exam: 'BTEB notices dated 15 Dec 2026: Allied 2nd-semester rescrutiny revised result + manual CGPA notice',
+    fileIds: [
+      're_RESULT_2nd_2016_Allied_Rescrutiny_2026-12-15.pdf',
+      'manual-cgpa-2026-12-15',
+    ],
+    safeFiles: 2,
+    safeEntries: 9,
+    deferredFiles: 0,
+    failedFiles: 0,
+    note: 'Adds rolls 190507, 191706, 192262, 192631, 192873, 192951 (Allied 2nd sem) and CGPA for 187869, 186432, 403996. Verify roll 190507 (passed, GPA 3.36) after it finishes.',
+  },
 ];
 
 type ChunkResult = {
