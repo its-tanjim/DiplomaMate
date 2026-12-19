@@ -76,6 +76,8 @@ type GazetteResult = {
   roll: number | string;
   regulation: number | string;
   curriculumId: string;
+  /** Board-published CGPA (manual CGPA publications only). */
+  cgpa?: { value: number; publishedDate?: string; fileName?: string };
   institute: { code?: number | string; district: string; name: string; districtBn?: string; nameBn?: string };
   currentFailedSubjects: GazetteSubject[];
   semesterResults: GazetteSemester[];
@@ -86,9 +88,9 @@ type GroupSortField = 'roll_asc' | 'roll_desc' | 'gpa_desc' | 'gpa_asc' | 'statu
 type GroupStatusFilter = 'ALL' | 'PASSED' | 'REFERRED' | 'NOT_FOUND';
 type GazetteReason = 'invalid_roll' | 'not_found' | 'not_indexed' | 'upstream_unavailable';
 
-// DiplomaMate shows Diploma in Engineering results only — there is no
-// curriculum picker anywhere in this flow. The gazette store itself holds
-// Diploma in Engineering records only.
+// DiplomaMate shows Diploma in Engineering results (plus the Allied
+// rescrutiny records the gazette index carries, labelled as Allied).
+// There is no curriculum picker anywhere in this flow.
 const DIPLOMA_CURRICULUM_ID = 'diploma_in_engineering';
 const DIPLOMA_CURRICULUM_LABEL = 'Diploma in Engineering';
 const RESULT_LOOKUP_TIMEOUT_MS = 15_000;
@@ -575,6 +577,10 @@ export const BTEBResultsScreen: React.FC = () => {
         : null;
     const view = buildGazetteResultView(native, selfTechnology);
     const failedNow = view.yetToPass;
+    const isAlliedResult = native.curriculumId === 'allied';
+    const curriculumLabel = isAlliedResult
+      ? t('results.gazetteCurriculumAllied')
+      : DIPLOMA_CURRICULUM_LABEL;
     const formatPubDate = (iso: string) => {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return iso;
@@ -592,12 +598,18 @@ export const BTEBResultsScreen: React.FC = () => {
       const lines: string[] = [
         `DiplomaMate — BTEB Result`,
         `${t('results.boardRollNumberLabel')}: ${native.roll}`,
-        `${DIPLOMA_CURRICULUM_LABEL} · ${t('results.gazetteRegulation')} ${native.regulation}`,
+        `${curriculumLabel} · ${t('results.gazetteRegulation')} ${native.regulation}`,
         native.institute.name,
         failedNow.length > 0
           ? `${failedNow.length} ${t('results.gazetteYetToPass')}`
           : t('results.gazetteAllPassed')
       ];
+      if (view.cgpa) {
+        lines.push(
+          `${t('results.gazetteCgpa')} ${view.cgpa.value.toFixed(2)} — ${t('results.gazetteCgpaNote')}` +
+            (view.cgpa.publishedDate ? ` · ${t('results.gazettePublished')}: ${formatPubDate(view.cgpa.publishedDate)}` : '')
+        );
+      }
       for (const sem of view.semesters) {
         const isPassed = sem.status === 'passed';
         const failedCount = failedCountForSemester(sem);
@@ -862,9 +874,11 @@ export const BTEBResultsScreen: React.FC = () => {
               <Award aria-hidden="true" className="w-3.5 h-3.5" />
               BTEB OFFICIAL GAZETTE
             </span>
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-extrabold tracking-wide">
-              {t('results.diplomaOnlyBadge')}
-            </span>
+            {!isAlliedResult && (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-extrabold tracking-wide">
+                {t('results.diplomaOnlyBadge')}
+              </span>
+            )}
           </div>
           <p className="text-[11px] font-semibold text-teal-800">
             {t('results.gazetteSourceCredit')}
@@ -880,7 +894,7 @@ export const BTEBResultsScreen: React.FC = () => {
             <div className="min-w-0">
               <h1 className="text-2xl font-extrabold tracking-tight text-text-primary font-mono">{native.roll}</h1>
               <p className="text-sm text-slate-500 mt-1">
-                {DIPLOMA_CURRICULUM_LABEL} · {t('results.gazetteRegulation')} {native.regulation}
+                {curriculumLabel} · {t('results.gazetteRegulation')} {native.regulation}
               </p>
               <p className="text-sm text-slate-500 mt-0.5">{native.institute.name}</p>
               <p className="text-xs text-slate-400 mt-0.5">
@@ -939,6 +953,25 @@ export const BTEBResultsScreen: React.FC = () => {
           <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 shadow-xs flex items-center justify-center gap-2" role="status">
             <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0" />
             <p className="text-sm font-bold text-emerald-700">{t('results.gazetteAllPassed')}</p>
+          </div>
+        )}
+
+        {/* Board-published CGPA (manual CGPA publications only) —
+            shown as CGPA with its provenance, never as a semester GPA. */}
+        {view.cgpa && (
+          <div className="bg-surface rounded-2xl border border-teal-200 p-4 sm:p-5 shadow-xs flex flex-wrap items-center justify-between gap-3" role="status">
+            <div>
+              <p className="text-[11px] font-extrabold tracking-widest text-teal-700 uppercase">
+                {t('results.gazetteCgpa')}
+              </p>
+              <p className="text-3xl font-extrabold text-teal-700 mt-0.5">{view.cgpa.value.toFixed(2)}</p>
+            </div>
+            <p className="text-xs text-slate-500 max-w-xs">
+              {t('results.gazetteCgpaNote')}
+              {view.cgpa.publishedDate
+                ? ` · ${t('results.gazettePublished')}: ${formatPubDate(view.cgpa.publishedDate)}`
+                : ''}
+            </p>
           </div>
         )}
 
@@ -1187,7 +1220,7 @@ export const BTEBResultsScreen: React.FC = () => {
             <div style={{ border: '1px solid #e2e8f0', borderRadius: 20, padding: 20, background: '#ffffff' }}>
               <div style={{ fontSize: 26, fontWeight: 800 }}>{native.roll}</div>
               <div style={{ fontSize: 14, color: '#64748b', marginTop: 4 }}>
-                {DIPLOMA_CURRICULUM_LABEL} · {t('results.gazetteRegulation')} {native.regulation}
+                {curriculumLabel} · {t('results.gazetteRegulation')} {native.regulation}
               </div>
               <div style={{ fontSize: 14, color: '#64748b', marginTop: 2 }}>{native.institute.name}</div>
             </div>
@@ -1198,6 +1231,18 @@ export const BTEBResultsScreen: React.FC = () => {
             ) : (
               <div style={{ marginTop: 16, background: '#ccfbf1', color: '#0f766e', borderRadius: 14, padding: '12px 16px', fontWeight: 700, textAlign: 'center' }}>
                 {t('results.gazetteAllPassed')}
+              </div>
+            )}
+            {view.cgpa && (
+              <div style={{ marginTop: 14, border: '1px solid #99f6e4', borderRadius: 20, padding: 18, background: '#f0fdfa', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: '#0f766e' }}>{t('results.gazetteCgpa')}</div>
+                  <div style={{ fontSize: 30, fontWeight: 800, color: '#0f766e' }}>{view.cgpa.value.toFixed(2)}</div>
+                </div>
+                <div style={{ fontSize: 12, color: '#64748b', maxWidth: 320 }}>
+                  {t('results.gazetteCgpaNote')}
+                  {view.cgpa.publishedDate ? ` · ${t('results.gazettePublished')}: ${formatPubDate(view.cgpa.publishedDate)}` : ''}
+                </div>
               </div>
             )}
             {view.semesters.map((sem) => {

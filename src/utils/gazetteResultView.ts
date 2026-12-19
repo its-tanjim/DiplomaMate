@@ -35,7 +35,10 @@
 // - NO card is built for the semester after the latest published one
 //   (the semester the student is sitting now). A running semester's
 //   subjects are not results and must not be shown as "yet to pass".
-// - No marks and no CGPA anywhere: gazettes publish neither.
+// - No marks anywhere: gazettes publish none. CGPA appears only
+//   when the server sends a board-published one (manual CGPA
+//   publications) — it is passed through untouched, never computed
+//   from semester GPAs and never shown as a semester GPA.
 import {
   getBtebSemesterSubjects,
   getBtebSubjectSemester,
@@ -92,6 +95,12 @@ export type GazetteResultView = {
   semesters: GazetteViewSemester[];
   gpaHistory: GazetteGpaHistoryRow[];
   /**
+   * Board-published CGPA from a manual CGPA publication, passed
+   * through untouched. Never computed here; absent unless the
+   * server sent one.
+   */
+  cgpa?: { value: number; publishedDate?: string; fileName?: string };
+  /**
    * Still-failed subjects whose origin semester has no card (its
    * gazette is not indexed). Each carries its origin semester so the
    * UI can tag it — these subjects are never hidden inside the
@@ -110,6 +119,10 @@ export type GazetteResultView = {
 export type GazetteResultViewInput = {
   roll: number | string;
   regulation: number | string;
+  /** 'diploma_in_engineering' | 'allied' | ...; absent = diploma. */
+  curriculumId?: string;
+  /** Board-published CGPA (manual CGPA publications only). */
+  cgpa?: { value: number; publishedDate?: string; fileName?: string };
   currentFailedSubjects: Array<{
     subCode: number | string;
     subName?: string;
@@ -182,8 +195,14 @@ export function buildGazetteResultView(
   // appear in many technologies, so code inference alone often
   // returns null and the full lists collapse. The override is used
   // only when it names a real dataset for this regulation.
+  // Non-diploma curricula (e.g. Allied) never get technology
+  // inference or catalog lists: the catalog is the 2022 Diploma in
+  // Engineering curriculum, and borrowing its semester mapping for
+  // another curriculum would misplace subjects.
+  const isDiplomaCurriculum =
+    result.curriculumId === undefined || result.curriculumId === 'diploma_in_engineering';
   let technologyName: string | null = null;
-  if (technologyOverride) {
+  if (isDiplomaCurriculum && technologyOverride) {
     let valid = false;
     for (let s = 1; s <= 8; s++) {
       if (getBtebSemesterSubjects(technologyOverride, regulation, s)) {
@@ -193,7 +212,7 @@ export function buildGazetteResultView(
     }
     if (valid) technologyName = technologyOverride;
   }
-  if (!technologyName) technologyName = inferBtebTechnology(allCodes);
+  if (!technologyName && isDiplomaCurriculum) technologyName = inferBtebTechnology(allCodes);
   const fullListsAvailable = technologyName !== null && String(regulation) === '2022';
 
   // The still-failed list (from the latest publication): code ->
@@ -204,19 +223,26 @@ export function buildGazetteResultView(
   for (const f of stillList ?? []) {
     const code = String(f.subCode);
     if (stillFailed.has(code)) continue;
+    // The catalog's semester mapping is the 2022 Diploma curriculum;
+    // it is an origin source only when full lists are in play. For
+    // other regulations/curricula the server's earliest-gazette
+    // origin is the honest one (a 2022 catalog semester for a 2016
+    // Allied subject would misplace it).
     const origin =
-      (technologyName ? getBtebSubjectSemester(technologyName, regulation, code) : null) ??
+      (fullListsAvailable && technologyName ? getBtebSubjectSemester(technologyName, regulation, code) : null) ??
       (typeof f.originSemester === 'number' ? f.originSemester : null) ??
       0;
     stillFailed.set(code, { origin, marker: f.type || '' });
   }
   // Origin of a code: the catalog's curriculum semester first (the
-  // true home of the subject), then the server's earliest-gazette
-  // origin, then the semester whose publication lists it.
+  // true home of the subject — 2022 diploma only, see above), then
+  // the server's earliest-gazette origin, then the semester whose
+  // publication lists it.
   const originOf = (code: string, fallbackSemester: number, serverOrigin?: number): number => {
-    const fromCatalog = technologyName
-      ? getBtebSubjectSemester(technologyName, regulation, code)
-      : null;
+    const fromCatalog =
+      fullListsAvailable && technologyName
+        ? getBtebSubjectSemester(technologyName, regulation, code)
+        : null;
     if (fromCatalog !== null) return fromCatalog;
     if (typeof serverOrigin === 'number' && serverOrigin >= 1 && serverOrigin <= 8) return serverOrigin;
     const fromStill = stillFailed.get(code);
@@ -416,7 +442,7 @@ export function buildGazetteResultView(
         name: viewSubjectName(f),
         type: f.type || 'T',
         originSemester:
-          (technologyName ? getBtebSubjectSemester(technologyName, regulation, String(f.subCode)) : null) ??
+          (fullListsAvailable && technologyName ? getBtebSubjectSemester(technologyName, regulation, String(f.subCode)) : null) ??
           f.originSemester ??
           0,
         status: 'failed' as const,
@@ -429,5 +455,14 @@ export function buildGazetteResultView(
     }
   }
 
-  return { technologyName, fullListsAvailable, yetToPass, semesters, gpaHistory, stillReferredOrphans, gaps };
+  return {
+    technologyName,
+    fullListsAvailable,
+    yetToPass,
+    semesters,
+    gpaHistory,
+    ...(result.cgpa && typeof result.cgpa.value === 'number' ? { cgpa: result.cgpa } : {}),
+    stillReferredOrphans,
+    gaps
+  };
 }

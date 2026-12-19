@@ -361,7 +361,7 @@ console.log('A. parser section-context fix');
 // ---------------------------------------------------------------- B. Manifest
 console.log('B. manifest (91 engineering backfill entries)');
 {
-  check('manifest has 109 entries', GAZETTE_MANIFEST.length === 109, `got ${GAZETTE_MANIFEST.length}`);
+  check('manifest has 110 entries', GAZETTE_MANIFEST.length === 110, `got ${GAZETTE_MANIFEST.length}`);
   const engWithId = GAZETTE_MANIFEST.filter((f) => f.curriculum === 'diploma_in_engineering' && f.driveFileId);
   check('102 engineering files have Drive IDs', engWithId.length === 102, `got ${engWithId.length}`);
   const ids = GAZETTE_MANIFEST.filter((f) => f.driveFileId).map((f) => f.driveFileId as string);
@@ -385,18 +385,23 @@ console.log('B. manifest (91 engineering backfill entries)');
     re7?.driveFileId === '1T2eSZ69QVVog4d0AoTlSb3Gwm3te44FE',
     `got ${re7?.driveFileId}`
   );
-  // The 7 non-engineering files are the PRE-EXISTING Nov 2026
-  // ones (Allied / Marine Trade / Tourism / manual) — the indexer
-  // skips them. The backfill must not have added any more.
+  // The 7 PRE-EXISTING non-engineering files (Allied / Marine
+  // Trade / Tourism / manual) stay skipped. The 8th non-engineering
+  // file is the 2026-12-15 Allied rescrutiny, the only one that
+  // opts in with indexNonDiploma (curriculum-tagged, merge-guarded).
   const KNOWN_NON_ENG = [
     'RESULT_1st_Allied.pdf', 'RESULT_2nd_Allied.pdf', 'RESULT_2nd_Marine_Trade.pdf',
     'RESULT_3rd_Marine_Trade.pdf', 'RESULT_4th_Marine_Trade.pdf', 'RESULT_7th_Tourism.pdf',
     'Manual Result-2026.pdf'
   ];
   const nonEng = GAZETTE_MANIFEST.filter((f) => f.curriculum !== 'diploma_in_engineering').map((f) => f.fileName).sort();
-  check('non-engineering files are exactly the 7 pre-existing ones',
-    JSON.stringify(nonEng) === JSON.stringify([...KNOWN_NON_ENG].sort()),
+  check('non-engineering files are the 7 pre-existing ones plus the 2026-12-15 allied rescrutiny',
+    JSON.stringify(nonEng) === JSON.stringify([...KNOWN_NON_ENG, 're_RESULT_2nd_2016_Allied_Rescrutiny_2026-12-15.pdf'].sort()),
     nonEng.join(', '));
+  const optIns = GAZETTE_MANIFEST.filter((f) => f.indexNonDiploma);
+  check('only the 2026-12-15 allied rescrutiny opts into indexing',
+    optIns.length === 1 && optIns[0].fileName === 're_RESULT_2nd_2016_Allied_Rescrutiny_2026-12-15.pdf',
+    optIns.map((f) => f.fileName).join(', '));
   const outOfScope = GAZETTE_MANIFEST.filter((f) =>
     f.curriculum === 'diploma_in_engineering' &&
     /naval|tourism|allied|marine|manual|cgpa|unchanged|army|makeup/i.test(f.fileName)

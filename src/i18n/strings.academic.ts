@@ -217,6 +217,9 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.gazettePromoted': 'Promoted to the next semester',
     'results.gazettePublished': 'Published',
     'results.gazetteGpa': 'GPA',
+    'results.gazetteCgpa': 'CGPA',
+    'results.gazetteCgpaNote': 'CGPA published by BTEB in a manual CGPA notice',
+    'results.gazetteCurriculumAllied': 'Diploma in Engineering (Allied)',
     // ---- v1.0.68: result header actions (mockup layout) ----
     'results.gazetteSave': 'Save',
     'results.gazetteCopy': 'Copy',
@@ -254,7 +257,7 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.gazetteNoSavedResult':
       'No saved result on this device yet. Connect to the internet and view a result once to save it for offline viewing.',
     'results.gazetteOnlyNote':
-      'Results come only from BTEB’s official published gazettes (bteb.gov.bd). Gazettes publish GPA and referred subjects only — no subject marks and no CGPA, so none is shown here.',
+      'Results come only from BTEB’s official publications (bteb.gov.bd). Gazettes publish GPA and referred subjects only — no subject marks, so none is shown here. A CGPA appears only when BTEB publishes one in a separate manual CGPA notice.',
     'results.gazetteOfflineHint': 'You are offline. Your last saved result is still available.',
     'results.gazetteCheckAgain': 'Check again',
     'results.rollPlaceholder': 'Enter 6-digit Board Roll (e.g. 542880, 750102, 750104)',
@@ -605,6 +608,9 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.gazettePromoted': 'পরের সেমিস্টারে উত্তীর্ণ',
     'results.gazettePublished': 'প্রকাশিত',
     'results.gazetteGpa': 'GPA',
+    'results.gazetteCgpa': 'CGPA',
+    'results.gazetteCgpaNote': 'BTEB-র ম্যানুয়াল CGPA বিজ্ঞপ্তিতে প্রকাশিত CGPA',
+    'results.gazetteCurriculumAllied': 'ডিপ্লোমা ইন ইঞ্জিনিয়ারিং (অ্যালাইড)',
     // ---- v1.0.68: result header actions (mockup layout) ----
     'results.gazetteSave': 'সংরক্ষণ',
     'results.gazetteCopy': 'কপি',
@@ -640,7 +646,7 @@ export const academicStrings: { en: Record<string, string>; bn: Record<string, s
     'results.gazetteNoSavedResult':
       'এই ডিভাইসে এখনো কোনো সংরক্ষিত ফলাফল নেই। অফলাইনে দেখার জন্য ইন্টারনেট সংযোগ করে একবার ফলাফল দেখুন।',
     'results.gazetteOnlyNote':
-      'ফলাফল শুধু BTEB-এর অফিসিয়াল প্রকাশিত গেজেট (bteb.gov.bd) থেকে আসে। গেজেটে শুধু GPA ও রেফার্ড বিষয় প্রকাশিত হয় — বিষয়ভিত্তিক নম্বর ও CGPA থাকে না, তাই এখানেও দেখানো হয় না।',
+      'ফলাফল শুধু BTEB-এর অফিসিয়াল প্রকাশনা (bteb.gov.bd) থেকে আসে। গেজেটে শুধু GPA ও রেফার্ড বিষয় প্রকাশিত হয় — বিষয়ভিত্তিক নম্বর থাকে না, তাই এখানেও দেখানো হয় না। CGPA শুধু তখনই দেখানো হয় যখন BTEB আলাদা ম্যানুয়াল CGPA বিজ্ঞপ্তিতে তা প্রকাশ করে।',
     'results.gazetteOfflineHint': 'আপনি অফলাইনে আছেন। আপনার সর্বশেষ সংরক্ষিত ফলাফল এখনো দেখা যাবে।',
     'results.gazetteCheckAgain': 'আবার যাচাই করুন',
     'results.rollPlaceholder': '৬ সংখ্যার বোর্ড রোল লিখুন (যেমন: 542880, 750102, 750104)',

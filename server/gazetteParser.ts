@@ -71,6 +71,12 @@ export interface GazetteParseMeta {
   /** ISO date (YYYY-MM-DD) the gazette was published. */
   publishedDate: string;
   fileName: string;
+  /**
+   * Curriculum the file belongs to ('diploma_in_engineering' |
+   * 'allied' | ...). Carried for the indexer's merge guard; the
+   * parser itself does not use it. Absent = diploma_in_engineering.
+   */
+  curriculum?: string;
 }
 
 export interface GazetteParseResult {

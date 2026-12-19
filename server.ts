@@ -8486,8 +8486,11 @@ app.get('/api/results/lookup', resultsLookupLimiter, async (req: Request, res: R
  * reason and NO result data — never partial, guessed, or placeholder
  * data. Reasons: invalid_roll (not exactly 6 digits) / not_found /
  * not_indexed (index not ready yet) / upstream_unavailable (index
- * build failed). No CGPA is ever computed (gazettes publish no CGPA);
- * no marks are ever shown (gazettes have none); subject names are
+ * build failed). No CGPA is ever computed; a `cgpa` field is
+ * returned only when BTEB itself published one in a manual CGPA
+ * publication (MANUAL_CGPA_PUBLICATIONS in gazetteIndexer.ts),
+ * never derived from semester GPAs. No marks are ever shown
+ * (gazettes have none); subject names are
  * empty strings — the client resolves codes from its own catalog.
  * Successful found lookups are cached for 600 s per full query; the
  * cache is invalidated whenever the gazette indexer writes new roll
@@ -8613,8 +8616,19 @@ app.get('/api/results/gazette', gazetteLookupLimiter, async (req: Request, res: 
       fetchedAt: new Date().toISOString(),
       data: {
         roll: rawRoll,
-        curriculumId: 'diploma_in_engineering',
+        curriculumId: record.curriculum ?? 'diploma_in_engineering',
         regulation: Number(record.regulation) || record.regulation,
+        // Board-published CGPA (manual CGPA publications only —
+        // never computed). Absent unless BTEB published one.
+        ...(typeof record.cgpa === 'number'
+          ? {
+              cgpa: {
+                value: record.cgpa,
+                publishedDate: record.cgpaPublication?.publishedDate,
+                fileName: record.cgpaPublication?.fileName
+              }
+            }
+          : {}),
         institute: {
           name: record.instituteName,
           code: Number(record.instituteCode) || record.instituteCode,

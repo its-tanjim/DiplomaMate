@@ -59,6 +59,19 @@ export interface GazetteManifestFile {
   fileName: string;
   /** Google Drive file ID; null when the file is local-only (no ID known). */
   driveFileId: string | null;
+  /**
+   * Direct HTTPS URL of the official PDF (e.g. a BTEB notice on the
+   * board's Oracle object storage). Used when there is no Drive file
+   * ID. Host must be on the allowlist in downloadFromUrl.
+   */
+  sourceUrl?: string;
+  /**
+   * Opt-in for indexing a non-Diploma-in-Engineering file (e.g. an
+   * Allied rescrutiny). Without this flag non-diploma files are
+   * skipped. Indexed non-diploma entries are curriculum-tagged and
+   * the merge guard never mixes curricula in one roll record.
+   */
+  indexNonDiploma?: boolean;
   semester: number;
   regulation: string;
   curriculum: GazetteCurriculum;
@@ -86,12 +99,16 @@ const NOV_2026_PUBLISHED = '2026-11-10';
  * 7th-semester 2022-regulation proof file (exam 2024, local only —
  * its Drive file ID is not known yet).
  *
- * Only `diploma_in_engineering` files are merged into the index: the
- * Allied / Marine Trade / Tourism files are other curricula, and a
- * roll can exist in several of them — indexing them under the diploma
- * curriculum could show a wrong result. They stay listed here so a
- * later release can add them as separate curricula; they are logged
- * as skipped, never silently indexed. Files flagged
+ * Only `diploma_in_engineering` files are merged into the index by
+ * default: the Allied / Marine Trade / Tourism files are other
+ * curricula, and a roll can exist in several of them — indexing them
+ * under the diploma curriculum could show a wrong result. A
+ * non-diploma file is indexed only when it opts in with
+ * `indexNonDiploma: true` (parser proven on that file); its entries
+ * are curriculum-tagged and the merge guard never mixes curricula in
+ * one roll record. They stay listed here so a later release can add
+ * them as separate curricula; they are logged as skipped, never
+ * silently indexed. Files flagged
  * `requiresLayoutText` are likewise logged as skipped: the v2 offline
  * verifier proved the layout extractor parses them differently from
  * the pdftotext ground truth, and skipping them is the fail-closed choice.
@@ -115,6 +132,19 @@ export const GAZETTE_MANIFEST: GazetteManifestFile[] = [
   { fileName: 'RESULT_8th_irr_2016_Regulation.pdf', driveFileId: '1CjJKR-8Rhw5lR0FGpxpIoRfc7hpce-up', semester: 8, regulation: '2016', curriculum: 'diploma_in_engineering', examLabel: NOV_2026_EXAM_LABEL, publishedDate: NOV_2026_PUBLISHED },
   { fileName: 'RESULT_8th_irr_2022_Regulation.pdf', driveFileId: '1TSU6kfPJy-CKEarQNDWbuKtrgZqHsAAT', semester: 8, regulation: '2022', curriculum: 'diploma_in_engineering', examLabel: NOV_2026_EXAM_LABEL, publishedDate: NOV_2026_PUBLISHED, requiresLayoutText: true },
   { fileName: 'Manual Result-2026.pdf', driveFileId: '1yQZQPLiqhZwxW57EW7uzT85WA1vZDBgo', semester: 0, regulation: '', curriculum: 'manual', examLabel: NOV_2026_EXAM_LABEL, publishedDate: NOV_2026_PUBLISHED },
+
+  // 2026-12-15 rescrutiny (memo 57.17.0000.301.31.01.26.419): revised
+  // 2nd-semester (2016 Regulation) results for DIPLOMA IN ENGINEERING
+  // (ALLIED), Examination 2025 (held Aug-Sep 2026) — 6 rolls whose
+  // results changed on re-scrutiny. Official PDF on BTEB's Oracle
+  // object storage (no Drive copy). Parser proven on this file
+  // 2026-12-19: production layout extractor and pdftotext text both
+  // yield exactly the 6 published entries, identical. Indexed under
+  // the allied curriculum with the merge guard (never mixed into a
+  // diploma record); publishedDate 2026-12-15 makes it win over the
+  // original Nov 2026 gazette for these rolls whenever that is
+  // indexed.
+  { fileName: 're_RESULT_2nd_2016_Allied_Rescrutiny_2026-12-15.pdf', driveFileId: null, sourceUrl: 'https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bteb/2026/11/1667aac9-48f0-404c-80eb-022a2edefa18.pdf', indexNonDiploma: true, semester: 2, regulation: '2016', curriculum: 'allied', examLabel: 'Diploma in Engineering, Examination 2025 (Held Aug–Sep 2026) Rescrutiny & Correction', publishedDate: '2026-12-15' },
 
   // v1.0.63 backfill — Diploma in Engineering gazettes, 2021-2025
   // exams + the pre-Nov-2026 sessions (90 entries; the 91st, the
@@ -268,6 +298,21 @@ export interface GazetteRollRecord {
   district: string;
   semesters: GazetteSemesterResult[];
   indexedAt: string;
+  /**
+   * Curriculum the record's entries belong to. Absent on records
+   * written before 2026-12-19 — those are all Diploma in
+   * Engineering. The merge guard refuses to mix curricula in one
+   * record, so an Allied entry can never land on a diploma roll
+   * (or the reverse).
+   */
+  curriculum?: GazetteCurriculum;
+  /**
+   * Board-published CGPA from a manual CGPA publication (see
+   * MANUAL_CGPA_PUBLICATIONS). Never computed from GPAs — set only
+   * when BTEB itself published the number.
+   */
+  cgpa?: number;
+  cgpaPublication?: { publishedDate: string; fileName: string; sourceUrl?: string };
   /**
    * Which entry the roll-level institute came from (latest
    * publishedDate wins, ties break to the higher semester) — so an
@@ -446,8 +491,18 @@ function isMissingTableError(error: unknown): boolean {
   return /relation .* does not exist|Could not find the table/i.test(message);
 }
 
-async function downloadFromDrive(fileId: string, fileName: string): Promise<Buffer> {
-  const url = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+const PDF_DOWNLOAD_HOSTS = new Set([
+  'drive.google.com',
+  'objectstorage.ap-dcc-gazipur-1.oraclecloud15.com',
+  'bteb.gov.bd',
+  'www.bteb.gov.bd'
+]);
+
+async function downloadPdfBytes(url: string, fileName: string, sourceLabel: string): Promise<Buffer> {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || !PDF_DOWNLOAD_HOSTS.has(parsed.hostname)) {
+    throw new Error(`refusing to download ${fileName} from non-allowlisted host ${parsed.hostname}`);
+  }
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -458,12 +513,12 @@ async function downloadFromDrive(fileId: string, fileName: string): Promise<Buff
         },
         signal: AbortSignal.timeout(DRIVE_DOWNLOAD_TIMEOUT_MS)
       });
-      if (!res.ok) throw new Error(`Drive HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`${sourceLabel} HTTP ${res.status}`);
       const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length === 0) throw new Error('Drive returned an empty file');
-      if (buf.length > DRIVE_MAX_BYTES) throw new Error(`Drive file too large (${buf.length} bytes)`);
+      if (buf.length === 0) throw new Error(`${sourceLabel} returned an empty file`);
+      if (buf.length > DRIVE_MAX_BYTES) throw new Error(`${sourceLabel} file too large (${buf.length} bytes)`);
       // A Drive virus-scan warning page is HTML, not a PDF.
-      if (buf[0] === 0x3c) throw new Error('Drive returned an HTML page (download warning), not a PDF');
+      if (buf[0] === 0x3c) throw new Error(`${sourceLabel} returned an HTML page (download warning), not a PDF`);
       if (buf.subarray(0, 4).toString('latin1') !== '%PDF') {
         throw new Error('Downloaded file is not a PDF');
       }
@@ -475,7 +530,16 @@ async function downloadFromDrive(fileId: string, fileName: string): Promise<Buff
       }
     }
   }
-  throw lastError || new Error('Drive download failed');
+  throw lastError || new Error(`${sourceLabel} download failed`);
+}
+
+async function downloadFromDrive(fileId: string, fileName: string): Promise<Buffer> {
+  const url = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+  return downloadPdfBytes(url, fileName, 'Drive');
+}
+
+async function downloadFromUrl(sourceUrl: string, fileName: string): Promise<Buffer> {
+  return downloadPdfBytes(sourceUrl, fileName, 'Official source');
 }
 
 function splitSubjectToken(token: string): { subCode: string; type: string } {
@@ -519,9 +583,11 @@ export function mergeGazetteEntries(
   target: Map<string, GazetteRollRecord>,
   entries: GazetteEntry[],
   meta: GazetteParseMeta
-): { added: number; updated: number } {
+): { added: number; updated: number; skipped: number } {
   let added = 0;
   let updated = 0;
+  let skipped = 0;
+  const incomingCurriculum = (meta.curriculum || 'diploma_in_engineering') as GazetteCurriculum;
   for (const entry of entries) {
     const semesterResult = entryToSemesterResult(entry, meta);
     const existing = target.get(entry.roll);
@@ -534,9 +600,22 @@ export function mergeGazetteEntries(
         district: entry.district,
         semesters: [semesterResult],
         indexedAt: new Date().toISOString(),
+        curriculum: incomingCurriculum,
         instituteSource: { publishedDate: meta.publishedDate, semester: meta.semester }
       });
       added += 1;
+      continue;
+    }
+    // Curriculum guard: one record holds one curriculum. A roll
+    // number can recur across curricula/exams — mixing an Allied
+    // entry into a diploma record (or the reverse) could show a
+    // student another curriculum's result. Fail closed: skip.
+    const existingCurriculum = existing.curriculum || 'diploma_in_engineering';
+    if (existingCurriculum !== incomingCurriculum) {
+      skipped += 1;
+      console.warn(
+        `[Gazette Index] roll ${entry.roll}: ${meta.fileName} is ${incomingCurriculum} but the existing record is ${existingCurriculum} — entry skipped (curricula never mix).`
+      );
       continue;
     }
     const slot = existing.semesters.find((s) => s.semester === meta.semester);
@@ -569,7 +648,169 @@ export function mergeGazetteEntries(
     }
     existing.indexedAt = new Date().toISOString();
   }
-  return { added, updated };
+  return { added, updated, skipped };
+}
+
+// ---------------------------------------------------------------------------
+// Manual CGPA publications — BTEB notices that publish a CGPA for
+// students whose CGPA was withheld at result time (institute GPA data
+// missing). These are scanned Bangla notices, not gazette PDFs the
+// parser can read, so each entry is transcribed here from the
+// official notice and merged by mergeManualCgpaPublication.
+//
+// Representation rules (fail-closed):
+// - The CGPA is stored on the record as `cgpa` with its publication
+//   provenance — it is NEVER written into a semester's `gpa`.
+// - A CGPA publication proves the diploma is complete (BTEB publishes
+//   a CGPA only after the 8th semester), so a roll with no indexed
+//   8th-semester entry gets a bare 8th-semester "passed" entry: no
+//   GPA, no subjects, no ladder — nothing the notice did not say.
+//   Its publishedDate is the ORIGINAL result memo date from the
+//   notice, so a real 8th-semester gazette indexed later (same or
+//   later date) replaces it with full detail.
+// - A roll whose indexed 8th entry is referred/droppedOut conflicts
+//   with a published CGPA: the entry is skipped with a warning
+//   rather than overwriting either side.
+// ---------------------------------------------------------------------------
+
+export interface ManualCgpaEntry {
+  roll: string;
+  regulation: string;
+  instituteCode: string;
+  instituteName: string;
+  district: string;
+  cgpa: number;
+  /** ISO date of the original result memo named in the notice. */
+  resultPublishedDate: string;
+  examLabel: string;
+}
+
+export interface ManualCgpaPublication {
+  /** Chunk-backfill identifier (POST /api/admin/gazette/backfill files list). */
+  id: string;
+  /** ISO date the CGPA notice was published. */
+  publishedDate: string;
+  fileName: string;
+  sourceUrl: string;
+  entries: ManualCgpaEntry[];
+}
+
+export const MANUAL_CGPA_PUBLICATIONS: ManualCgpaPublication[] = [
+  {
+    id: 'manual-cgpa-2026-12-15',
+    publishedDate: '2026-12-15',
+    fileName: 'Manual CGPA Publication 2026-12-15 (Memo 57.17.0000.301.31.001.26.420)',
+    sourceUrl:
+      'https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bteb/2026/11/99bac522-5f06-43bf-ac3c-a9f26a32d60a.pdf',
+    entries: [
+      {
+        roll: '187869',
+        regulation: '2016',
+        instituteCode: '52041',
+        instituteName: 'Narsingdi Govt. Polytechnic Institute, Narsingdi',
+        district: 'Narsingdi',
+        cgpa: 3.14,
+        resultPublishedDate: '2026-04-28',
+        examLabel: 'Diploma in Engineering, Examination 2025 (Held Jan-Mar 2026)'
+      },
+      {
+        roll: '186432',
+        regulation: '2016',
+        instituteCode: '45024',
+        instituteName: 'Gopalganj Biggan & Projukti Mohabiddaloy, Gopalganj',
+        district: 'Gopalganj',
+        cgpa: 3.58,
+        resultPublishedDate: '2025-10-26',
+        examLabel: 'Diploma in Engineering, Examination 2024 (Held Jul-Aug 2025)'
+      },
+      {
+        roll: '403996',
+        regulation: '2016',
+        instituteCode: '13206',
+        instituteName: 'Oriental Polytechnic Institute, Dinajpur',
+        district: 'Dinajpur',
+        cgpa: 3.44,
+        resultPublishedDate: '2025-03-11',
+        examLabel: 'Diploma in Engineering, Examination 2024 (Held Dec 2024-Jan 2025)'
+      }
+    ]
+  }
+];
+
+function manualEighthSemesterResult(entry: ManualCgpaEntry, pub: ManualCgpaPublication): GazetteSemesterResult {
+  return {
+    semester: 8,
+    regulation: entry.regulation,
+    status: 'passed',
+    promoted: false,
+    gpaBySemester: {},
+    referredSubjects: [],
+    examLabel: entry.examLabel,
+    publishedDate: entry.resultPublishedDate,
+    fileName: pub.fileName
+  };
+}
+
+export function mergeManualCgpaPublication(
+  target: Map<string, GazetteRollRecord>,
+  pub: ManualCgpaPublication
+): { added: number; updated: number; skipped: number } {
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+  for (const entry of pub.entries) {
+    const existing = target.get(entry.roll);
+    if (!existing) {
+      target.set(entry.roll, {
+        roll: entry.roll,
+        regulation: entry.regulation,
+        instituteCode: entry.instituteCode,
+        instituteName: entry.instituteName,
+        district: entry.district,
+        semesters: [manualEighthSemesterResult(entry, pub)],
+        indexedAt: new Date().toISOString(),
+        curriculum: 'diploma_in_engineering',
+        cgpa: entry.cgpa,
+        cgpaPublication: { publishedDate: pub.publishedDate, fileName: pub.fileName, sourceUrl: pub.sourceUrl },
+        instituteSource: { publishedDate: entry.resultPublishedDate, semester: 8 }
+      });
+      added += 1;
+      continue;
+    }
+    const existingCurriculum = existing.curriculum || 'diploma_in_engineering';
+    if (existingCurriculum !== 'diploma_in_engineering') {
+      skipped += 1;
+      console.warn(
+        `[Gazette Index] manual CGPA roll ${entry.roll}: existing record is ${existingCurriculum} — entry skipped (curricula never mix).`
+      );
+      continue;
+    }
+    const eighth = existing.semesters.find((s) => s.semester === 8);
+    if (eighth && eighth.status !== 'passed') {
+      skipped += 1;
+      console.warn(
+        `[Gazette Index] manual CGPA roll ${entry.roll}: indexed 8th semester is ${eighth.status} but the CGPA notice implies completion — entry skipped rather than overwrite either side.`
+      );
+      continue;
+    }
+    if (!eighth) {
+      existing.semesters.push(manualEighthSemesterResult(entry, pub));
+      existing.semesters.sort((a, b) => a.semester - b.semester);
+      existing.regulation = existing.semesters[existing.semesters.length - 1].regulation;
+    }
+    const existingCgpaDate = existing.cgpaPublication?.publishedDate || '';
+    if (typeof existing.cgpa !== 'number' || pub.publishedDate >= existingCgpaDate) {
+      existing.cgpa = entry.cgpa;
+      existing.cgpaPublication = { publishedDate: pub.publishedDate, fileName: pub.fileName, sourceUrl: pub.sourceUrl };
+    }
+    existing.indexedAt = new Date().toISOString();
+    updated += 1;
+  }
+  return { added, updated, skipped };
+}
+
+export function findManualCgpaPublication(id: string): ManualCgpaPublication | undefined {
+  return MANUAL_CGPA_PUBLICATIONS.find((p) => p.id === id || p.fileName === id);
 }
 
 async function persistToPostgres(records: GazetteRollRecord[]): Promise<{ written: number; skippedMissingTable: boolean }> {
@@ -688,7 +929,7 @@ async function buildGazetteIndex(): Promise<void> {
       }
       seedFileClaimed.add(file.fileName);
     }
-    if (file.curriculum !== 'diploma_in_engineering') {
+    if (file.curriculum !== 'diploma_in_engineering' && !file.indexNonDiploma) {
       log('skip', `${file.fileName} is ${file.curriculum}, not Diploma-in-Engineering — not indexed`);
       continue;
     }
@@ -701,7 +942,8 @@ async function buildGazetteIndex(): Promise<void> {
       regulation: file.regulation,
       examLabel: file.examLabel,
       publishedDate: file.publishedDate,
-      fileName: file.fileName
+      fileName: file.fileName,
+      curriculum: file.curriculum
     };
     let pdf: Buffer | null = null;
     try {
@@ -712,12 +954,13 @@ async function buildGazetteIndex(): Promise<void> {
           continue;
         }
         pdf = fs.readFileSync(localPath);
-      } else {
-        if (!file.driveFileId) {
-          log('skip', `${file.fileName} has no Drive file ID and no GAZETTE_SEED_DIR — skipped`);
-          continue;
-        }
+      } else if (file.driveFileId) {
         pdf = await downloadFromDrive(file.driveFileId, file.fileName);
+      } else if (file.sourceUrl) {
+        pdf = await downloadFromUrl(file.sourceUrl, file.fileName);
+      } else {
+        log('skip', `${file.fileName} has no Drive file ID, no sourceUrl and no GAZETTE_SEED_DIR — skipped`);
+        continue;
       }
       // Layout-ordered extraction (pdf.js geometry, column-major):
       // the old raw-stream extractor hoists section intros above the
@@ -737,7 +980,7 @@ async function buildGazetteIndex(): Promise<void> {
       log(
         'file',
         `${file.fileName}: ${parsed.entries.length} entries, ${parsed.instituteCount} institutes ` +
-          `(added ${merged.added}, updated ${merged.updated})` +
+          `(added ${merged.added}, updated ${merged.updated}${merged.skipped > 0 ? `, skipped ${merged.skipped}` : ''})` +
           (parsed.warnings.length > 0 ? ` — ${parsed.warnings.length} warnings, first: ${parsed.warnings[0]}` : '')
       );
     } catch (err: any) {
@@ -745,6 +988,17 @@ async function buildGazetteIndex(): Promise<void> {
       failures.push(`${file.fileName}: ${msg}`);
       console.warn(`[Gazette Index] ${file.fileName} FAILED (${msg}) — continuing with the other files.`);
     }
+  }
+
+  // Manual CGPA publications merge after the gazette files, so a
+  // CGPA attaches to the fullest record the build produced.
+  for (const pub of MANUAL_CGPA_PUBLICATIONS) {
+    const merged = mergeManualCgpaPublication(next, pub);
+    entriesTotal += pub.entries.length;
+    log(
+      'manual-cgpa',
+      `${pub.fileName}: ${pub.entries.length} entries (added ${merged.added}, updated ${merged.updated}${merged.skipped > 0 ? `, skipped ${merged.skipped}` : ''})`
+    );
   }
 
   if (filesIndexed === 0) {
@@ -955,15 +1209,21 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
   const seedDir = (process.env.GAZETTE_SEED_DIR || '').trim();
   const wanted = [...new Set(fileNames.map((f) => String(f).trim()).filter(Boolean))];
   const resolved: typeof GAZETTE_MANIFEST = [];
+  const resolvedManual: ManualCgpaPublication[] = [];
   const skippedFiles: string[] = [];
   const failures: string[] = [];
   for (const name of wanted) {
+    const manualPub = findManualCgpaPublication(name);
+    if (manualPub) {
+      resolvedManual.push(manualPub);
+      continue;
+    }
     const file = resolveGazetteSubsetFile(name);
     if (!file) {
       skippedFiles.push(`${name}: not in GAZETTE_MANIFEST`);
       continue;
     }
-    if (file.curriculum !== 'diploma_in_engineering') {
+    if (file.curriculum !== 'diploma_in_engineering' && !file.indexNonDiploma) {
       skippedFiles.push(`${file.fileName}: ${file.curriculum}, not Diploma-in-Engineering`);
       continue;
     }
@@ -1001,7 +1261,8 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
       regulation: file.regulation,
       examLabel: file.examLabel,
       publishedDate: file.publishedDate,
-      fileName: file.fileName
+      fileName: file.fileName,
+      curriculum: file.curriculum
     };
     let fileWriteAttempted = false;
     try {
@@ -1013,12 +1274,13 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
           continue;
         }
         pdf = fs.readFileSync(localPath);
-      } else {
-        if (!file.driveFileId) {
-          skippedFiles.push(`${file.fileName}: no Drive file ID`);
-          continue;
-        }
+      } else if (file.driveFileId) {
         pdf = await downloadFromDrive(file.driveFileId, file.fileName);
+      } else if (file.sourceUrl) {
+        pdf = await downloadFromUrl(file.sourceUrl, file.fileName);
+      } else {
+        skippedFiles.push(`${file.fileName}: no Drive file ID and no sourceUrl`);
+        continue;
       }
       // Layout-ordered extraction (pdf.js geometry, column-major):
       // see buildGazetteIndex above — the raw-stream extractor
@@ -1071,7 +1333,7 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
       // This file's rolls are live now: cached results for them (and
       // every other roll) must not survive the publish.
       if (written > 0) notifyGazetteIndexUpdated();
-      log('chunk-file', `${file.fileName}: ${parsed.entries.length} entries, ${parsed.instituteCount} institutes — ${merged.added} added, ${merged.updated} updated, ${written} upserted` +
+      log('chunk-file', `${file.fileName}: ${parsed.entries.length} entries, ${parsed.instituteCount} institutes — ${merged.added} added, ${merged.updated} updated${merged.skipped > 0 ? `, ${merged.skipped} skipped` : ''}, ${written} upserted` +
         (parsed.warnings.length > 0 ? ` — ${parsed.warnings.length} warnings, first: ${parsed.warnings[0]}` : ''));
       // `parsed`, `next` and `pdf` go out of scope here; nothing from
       // this file is retained, so the next file starts with a clean heap.
@@ -1082,6 +1344,52 @@ async function buildGazetteSubset(fileNames: string[]): Promise<GazetteBackfillC
       const msg = err?.message || String(err);
       failures.push(`${file.fileName}: ${msg}`);
       console.warn(`[Gazette Index] chunk ${file.fileName} FAILED (${msg}) — continuing with the other files.`);
+    }
+  }
+
+  // Manual CGPA publications in this chunk: fetch the touched
+  // rolls' current records, merge, persist — same per-file pattern.
+  for (const pub of resolvedManual) {
+    let fileWriteAttempted = false;
+    try {
+      const touched = new Set(pub.entries.map((e) => e.roll));
+      const next = await fetchExistingRollRecords([...touched]);
+      const merged = mergeManualCgpaPublication(next, pub);
+      let written = 0;
+      if (next.size > 0) {
+        fileWriteAttempted = true;
+        notifyGazetteIndexUpdated();
+        if (isSupabaseConfigured()) {
+          const pg = await persistToPostgres([...next.values()]);
+          written = pg.written;
+          if (!pg.skippedMissingTable) pgOk = true;
+        } else {
+          for (const r of next.values()) rolls.set(r.roll, r);
+          await persistToJson([...rolls.values()], state.filesIndexed + filesWritten + 1);
+          written = next.size;
+        }
+      }
+      for (const roll of touched) allTouched.add(roll);
+      totalAdded += merged.added;
+      totalUpdated += merged.updated;
+      totalWritten += written;
+      filesWritten += 1;
+      fileResults.push({
+        fileName: pub.fileName,
+        semester: 8,
+        regulation: pub.entries[0]?.regulation || '',
+        publishedDate: pub.publishedDate,
+        entries: pub.entries.length,
+        added: merged.added,
+        updated: merged.updated
+      });
+      if (written > 0) notifyGazetteIndexUpdated();
+      log('chunk-manual-cgpa', `${pub.fileName}: ${pub.entries.length} entries — ${merged.added} added, ${merged.updated} updated${merged.skipped > 0 ? `, ${merged.skipped} skipped` : ''}, ${written} upserted`);
+    } catch (err: any) {
+      if (fileWriteAttempted) notifyGazetteIndexUpdated();
+      const msg = err?.message || String(err);
+      failures.push(`${pub.fileName}: ${msg}`);
+      console.warn(`[Gazette Index] chunk ${pub.fileName} FAILED (${msg}) — continuing.`);
     }
   }
 

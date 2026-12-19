@@ -1305,9 +1305,13 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   // Plain-text summary for Copy / Share — same facts as the page.
   function buildResultText(d){
-    var lines = ['DiplomaMate — BTEB Result', 'Board Roll: ' + d.roll, 'Diploma in Engineering · Regulation ' + d.regulation, (d.institute || {}).name || ''];
+    var currLabel = (d.curriculumId === 'allied') ? 'Diploma in Engineering (Allied)' : 'Diploma in Engineering';
+    var lines = ['DiplomaMate — BTEB Result', 'Board Roll: ' + d.roll, currLabel + ' · Regulation ' + d.regulation, (d.institute || {}).name || ''];
     var yet = (d.currentFailedSubjects || []).length;
     lines.push(yet > 0 ? yet + ' subjects yet to pass' : 'All passed');
+    if (d.cgpa && typeof d.cgpa.value === 'number'){
+      lines.push('CGPA ' + Number(d.cgpa.value).toFixed(2) + ' — CGPA published by BTEB in a manual CGPA notice' + (d.cgpa.publishedDate ? ' · Published: ' + formatPubDate(d.cgpa.publishedDate) : ''));
+    }
     var sems = (d.semesterResults || []).slice().sort(function(a,b){ return b.semester - a.semester; });
     sems.forEach(function(sm){
       var failed = cardFailedSubjects(d, sm);
@@ -1400,8 +1404,10 @@ document.addEventListener('DOMContentLoaded', function(){
   // The app's gazette page, rebuilt for the website: roll first, then
   // regulation + institute, Save / Copy / Download / Share, a centred
   // yet-to-pass alert, and per-semester cards (newest first) where a
-  // passed semester shows only its GPA. No CGPA, no marks, no guessed
-  // subject names — the gazette publishes none of those.
+  // passed semester shows only its GPA. No marks and no guessed
+  // subject names — the gazette publishes none of those. A CGPA
+  // block appears only when BTEB published one in a manual CGPA
+  // notice (never computed, never shown as a semester GPA).
   function renderRollResult(d){
     if (!rollResult) return Promise.resolve();
     var sems = (d.semesterResults || []).slice().sort(function(a,b){ return b.semester - a.semester; });
@@ -1417,7 +1423,8 @@ document.addEventListener('DOMContentLoaded', function(){
       // Header — roll first, then regulation + institute, actions on the right.
       html += '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start">';
       html += '<div style="min-width:0"><h3 style="margin:0;font-size:26px;font-weight:800;letter-spacing:-0.5px;font-family:monospace">' + esc(d.roll) + '</h3>';
-      html += '<p class="muted" style="margin:6px 0 0;font-size:14px">Diploma in Engineering · Regulation ' + esc(d.regulation) + '</p>';
+      var currLabel = (d.curriculumId === 'allied') ? 'Diploma in Engineering (Allied)' : 'Diploma in Engineering';
+      html += '<p class="muted" style="margin:6px 0 0;font-size:14px">' + esc(currLabel) + ' · Regulation ' + esc(d.regulation) + '</p>';
       if (inst.name) html += '<p class="muted" style="margin:2px 0 0;font-size:14px">' + esc(inst.name) + '</p>';
       html += '<p class="muted" style="margin:2px 0 0;font-size:12px">Institute Code: <strong>' + esc(inst.code != null ? inst.code : '—') + '</strong> · ' + esc(inst.district || '') + '</p></div>';
       html += '<div class="rollResultActions" style="display:flex;flex-wrap:wrap;gap:8px">';
@@ -1431,6 +1438,13 @@ document.addEventListener('DOMContentLoaded', function(){
         html += '<div style="margin-top:14px;background:#fff1f2;border:1px solid #fecdd3;border-radius:14px;padding:12px 16px;text-align:center"><strong style="color:#be123c;font-size:14px">' + yet + ' subjects yet to pass</strong></div>';
       } else {
         html += '<div style="margin-top:14px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:14px;padding:12px 16px;text-align:center"><strong style="color:#047857;font-size:14px">✓ All passed</strong></div>';
+      }
+      // Board-published CGPA (manual CGPA publications only) — shown
+      // as CGPA with its provenance, never as a semester GPA.
+      if (d.cgpa && typeof d.cgpa.value === 'number'){
+        html += '<div style="margin-top:14px;border:1px solid #99f6e4;border-radius:14px;padding:14px;background:#f0fdfa;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">';
+        html += '<div><p style="margin:0;font-size:11px;font-weight:800;letter-spacing:2px;color:#0f766e">CGPA</p><p style="margin:2px 0 0;font-size:30px;font-weight:800;color:#0f766e">' + Number(d.cgpa.value).toFixed(2) + '</p></div>';
+        html += '<p class="muted" style="margin:0;font-size:12px;max-width:320px">CGPA published by BTEB in a manual CGPA notice' + (d.cgpa.publishedDate ? ' · Published: ' + esc(formatPubDate(d.cgpa.publishedDate)) : '') + '</p></div>';
       }
       // Per-semester cards — newest first.
       sems.forEach(function(sm){
@@ -1528,7 +1542,7 @@ document.addEventListener('DOMContentLoaded', function(){
       rollResult.innerHTML = html;
       rollResult.hidden = false;
       wireResultActions(d);
-      setRollHint('Gazette result — Diploma in Engineering only.');
+      setRollHint('Gazette result — Diploma in Engineering (incl. Allied rescrutiny records).');
     });
   }
   function rollGo(){
@@ -1548,7 +1562,7 @@ document.addEventListener('DOMContentLoaded', function(){
       .then(function(r){ if (timer) clearTimeout(timer); if (!r.ok) throw new Error('bad'); return r.json(); })
       .then(function(j){
         if (myReq !== rollReq) return;
-        if (j && j.available && j.data){ renderRollResult(j.data); if (rollHint) rollHint.textContent = 'Gazette result — Diploma in Engineering only.'; return; }
+        if (j && j.available && j.data){ renderRollResult(j.data); if (rollHint) rollHint.textContent = 'Gazette result — Diploma in Engineering (incl. Allied rescrutiny records).'; return; }
         if (rollResult){
           rollResult.innerHTML = '<p style="margin:0">No gazette result was found for roll <strong>' + esc(roll) + '</strong>. Check the roll number, or try the official portals below.</p>';
           rollResult.hidden = false;
