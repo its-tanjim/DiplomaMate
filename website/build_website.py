@@ -132,14 +132,14 @@ NAV = """<header><div class="wrap header-in">
 <a class="brand" href="/"><img src="/icons/logo-72.png" alt="DiplomaMate logo" width="36" height="36">DiplomaMate</a>
 <nav aria-label="Main">
 <a href="/">Home</a><a href="/booklists/">Booklists</a><a href="/cgpa/">CGPA</a><a href="/results/">Results</a><a href="/polytechnics/">Polytechnics</a><a href="/faq">FAQ</a>
-<a class="btn" href="https://diplomamate.online/">Open App</a>
+<a class="btn" href="https://app.diplomamate.online/">Open App</a>
 </nav></div></header>"""
 
 FOOTER = """<footer><div class="wrap">
 <div class="foot-cols">
 <div><h2>DiplomaMate</h2><p style="color:var(--muted);font-size:14.5px;max-width:320px">The all-in-one app for BTEB Diploma in Engineering students in Bangladesh.</p>
 <p style="color:var(--muted);font-size:14.5px;margin-top:8px">Operated by Tanjim Khan<br>Contact: <a href="mailto:its.tanjim.06@gmail.com" style="display:inline;padding:0">its.tanjim.06@gmail.com</a></p></div>
-<div><h2>App</h2><a href="https://diplomamate.online/">Open Web App</a><a href="/#download">Download APK</a><a href="/faq">FAQ</a></div>
+<div><h2>App</h2><a href="https://app.diplomamate.online/">Open Web App</a><a href="/#download">Download APK</a><a href="/faq">FAQ</a></div>
 <div><h2>Tools</h2><a href="/booklists/">Booklists</a><a href="/cgpa/">CGPA Calculator</a><a href="/results/">Check Results</a><a href="/polytechnics/">Government Polytechnics</a></div>
 <div><h2>Legal</h2><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/delete-account">Delete My Account</a></div>
 </div>
@@ -431,9 +431,9 @@ FAQ = [
      "আমার অ্যাকাউন্ট কীভাবে মুছব?",
      "অ্যাপে: Settings → Delete my account। অথবা সাইন ইন ছাড়াই www.diplomamate.online/delete-account পাতায় ইমেইল ও পাসওয়ার্ড দিয়ে অনুরোধ করুন। আপনার ব্যক্তিগত ডেটা পুরোপুরি মুছে ফেলা হয়; শুধু নামবিহীন একাডেমিক রেকর্ড রাখা হয়।"),
     ("Which devices does DiplomaMate work on?",
-     "Android 9 and newer (direct APK download, no Play Store needed). On iPhone and computer, use the web app at diplomamate.online — on iPhone, tap Share → Add to Home Screen to install it like an app.",
+     "Android 9 and newer (direct APK download, no Play Store needed). On iPhone and computer, use the web app at app.diplomamate.online — on iPhone, tap Share → Add to Home Screen to install it like an app.",
      "DiplomaMate কোন ডিভাইসে চলে?",
-     "Android ৯ ও তার নতুন সংস্করণে (সরাসরি APK ডাউনলোড, Play Store লাগবে না)। iPhone ও কম্পিউটারে diplomamate.online-এর ওয়েব অ্যাপ ব্যবহার করুন — iPhone-এ Share → Add to Home Screen চাপলে অ্যাপের মতো ইনস্টল হয়ে যাবে।"),
+     "Android ৯ ও তার নতুন সংস্করণে (সরাসরি APK ডাউনলোড, Play Store লাগবে না)। iPhone ও কম্পিউটারে app.diplomamate.online-এর ওয়েব অ্যাপ ব্যবহার করুন — iPhone-এ Share → Add to Home Screen চাপলে অ্যাপের মতো ইনস্টল হয়ে যাবে।"),
     ("Is my data safe?",
      "Your password is stored only as a strong salted hash, your account data lives in a Supabase database, and DiplomaMate runs no advertising or analytics. Read the full Privacy Policy for exactly what is collected, where it is stored and how to delete it.",
      "আমার ডেটা কি নিরাপদ?",
@@ -714,7 +714,7 @@ def cta_grid():
     return """<div class="cta-grid">
 <div class="cta-card"><h3>CGPA Calculator</h3><p>Work out your CGPA with the official BTEB semester weights for your regulation.</p><a class="btn" href="/cgpa/">Calculate CGPA</a></div>
 <div class="cta-card"><h3>Check Your Result</h3><p>See your Diploma in Engineering gazette result by Board Roll.</p><a class="btn" href="/results/">Check Result</a></div>
-<div class="cta-card"><h3>DiplomaMate App</h3><p>Routines, attendance, notices, notes and results — free for BTEB diploma students.</p><a class="btn" href="https://diplomamate.online/">Open App</a></div>
+<div class="cta-card"><h3>DiplomaMate App</h3><p>Routines, attendance, notices, notes and results — free for BTEB diploma students.</p><a class="btn" href="https://app.diplomamate.online/">Open App</a></div>
 </div>"""
 
 
