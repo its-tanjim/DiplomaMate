@@ -45,6 +45,7 @@ img{max-width:100%}
 .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
 p a{text-decoration:underline;text-underline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 button{font:inherit}
 .skip-link{position:absolute;left:-9999px;top:0;background:var(--primary);color:#fff;padding:10px 16px;z-index:100;border-radius:0 0 10px 0;font-weight:700}
 .skip-link:focus{left:0}
@@ -745,7 +746,7 @@ body[data-view="more"] footer{display:block}
   <a href="/booklists/" data-tab="syllabus"><svg aria-hidden="true"><use href="#i-book"/></svg><span>Booklists</span></a>
   <a href="/cgpa/" data-tab="cgpa"><svg aria-hidden="true"><use href="#i-calc"/></svg><span>CGPA</span></a>
   <a href="/results/" data-tab="results"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>Results</span></a>
-  <a href="#more" data-tab="more" aria-label="More DiplomaMate sections"><svg aria-hidden="true"><use href="#i-more"/></svg><span>More</span></a>
+  <a href="#more" data-tab="more"><svg aria-hidden="true"><use href="#i-more"/></svg><span>More<span class="sr-only"> DiplomaMate sections</span></span></a>
 </nav>
 
 <script>

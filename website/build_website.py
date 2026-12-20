@@ -1301,7 +1301,7 @@ def main():
         for m in _re.findall(r"<script>(.*?)</script>", text, _re.S):
             digest = _b64.b64encode(hashlib.sha256(m.encode("utf-8")).digest()).decode()
             script_hashes.add(f"'sha256-{digest}'")
-    script_src = "'self' " + " ".join(sorted(script_hashes))
+    script_src = "'self' https://static.cloudflareinsights.com " + " ".join(sorted(script_hashes))
     print(f"  CSP script hashes: {len(script_hashes)}")
     (DIST / "_headers").write_text(f"""/*
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
@@ -1310,7 +1310,7 @@ def main():
   Cross-Origin-Opener-Policy: same-origin
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src {script_src}; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' https://api.diplomamate.online https://raw.githubusercontent.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src {script_src}; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' https://api.diplomamate.online https://raw.githubusercontent.com https://cloudflareinsights.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
 
 /data/*
   Cache-Control: public, max-age=31536000, immutable
@@ -1375,7 +1375,7 @@ def main():
     assert '<h2 class="panel-h2">' in cgpa_html and "<h3>" not in cgpa_html
     headers = (DIST / "_headers").read_text(encoding="utf-8")
     csp_line = next(l for l in headers.splitlines() if "Content-Security-Policy" in l)
-    assert "script-src 'self' 'sha256-" in csp_line and "'unsafe-inline'" not in csp_line.split("style-src")[0]
+    assert "script-src 'self' https://static.cloudflareinsights.com 'sha256-" in csp_line and "'unsafe-inline'" not in csp_line.split("style-src")[0]
     assert "Cross-Origin-Opener-Policy: same-origin" in headers
     assert (DIST / "icons/logo-72.png").exists()
     assert (DIST / "polytechnics/barishal-polytechnic-institute/index.html").exists()
