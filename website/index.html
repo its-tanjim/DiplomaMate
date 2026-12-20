@@ -9,8 +9,25 @@
 <meta property="og:description" content="Results, routine, community, attendance, notes — everything a diploma student needs, in one app.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://www.diplomamate.online/">
-<meta property="og:image" content="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/public/diploma-mate-logo.png">
-<link rel="icon" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/public/diploma-mate-logo.png">
+<meta property="og:site_name" content="DiplomaMate">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://www.diplomamate.online/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="DiplomaMate — BTEB Diploma Students' App">
+<link rel="canonical" href="https://www.diplomamate.online/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DiplomaMate — BTEB Diploma Students' App">
+<meta name="twitter:description" content="Results, routine, community, attendance, notes — everything a diploma student needs, in one app.">
+<meta name="twitter:image" content="https://www.diplomamate.online/og-image.png">
+<meta name="theme-color" content="#0066cc">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="/icons/logo-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/logo-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"DiplomaMate","url":"https://www.diplomamate.online/","inLanguage":["en","bn"],"publisher":{"@type":"Person","name":"Tanjim Khan"}},{"@type":"SoftwareApplication","name":"DiplomaMate","operatingSystem":"Android 9+","applicationCategory":"EducationApplication","url":"https://www.diplomamate.online/","image":"https://www.diplomamate.online/og-image.png","description":"DiplomaMate is the all-in-one app for BTEB Diploma in Engineering students in Bangladesh — results, routine, community, attendance, notes and more.","offers":{"@type":"Offer","price":"0","priceCurrency":"BDT"},"author":{"@type":"Person","name":"Tanjim Khan"}}]}
+</script>
 <style>
 :root{
   --primary:#0066cc; --primary-dark:#0058b0; --accent:#0066cc; --accent-dark:#0058b0;
@@ -27,6 +44,8 @@ img{max-width:100%}
 .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
 button{font:inherit}
+.skip-link{position:absolute;left:-9999px;top:0;background:var(--primary);color:#fff;padding:10px 16px;z-index:100;border-radius:0 0 10px 0;font-weight:700}
+.skip-link:focus{left:0}
 @media (prefers-reduced-motion: reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{transition:none !important;animation:none !important}
@@ -104,8 +123,10 @@ footer .bottom{border-top:1px solid var(--separator);padding-top:18px;font-size:
 /* --- v2 additions: panels, controls, tables, cards --- */
 .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
 .controls{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin-bottom:18px}
-.controls label{font-size:13px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;gap:6px}
-.controls select,.controls input[type="search"],.controls input[type="text"],.controls input[type="number"]{font:inherit;font-size:15px;color:var(--ink);background:#fff;border:1px solid var(--border);border-radius:10px;padding:9px 12px;min-height:44px;min-width:0}
+.controls label{font-size:13px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;gap:6px;min-width:0}
+.controls select,.controls input[type="search"],.controls input[type="text"],.controls input[type="number"]{font:inherit;font-size:15px;color:var(--ink);background:#fff;border:1px solid var(--border);border-radius:10px;padding:9px 12px;min-height:44px;min-width:0;width:100%;max-width:100%}
+.controls select{text-overflow:ellipsis}
+.view-syllabus .controls label:first-child{flex:1 1 260px;min-width:0}
 .controls select:focus,.controls input:focus{outline:2px solid var(--primary);outline-offset:1px;border-color:var(--primary)}
 .seg{display:inline-flex;background:var(--separator);border-radius:10px;padding:2px}
 .seg button{font:inherit;font-size:14px;font-weight:700;padding:9px 16px;min-height:40px;border:0;background:transparent;color:var(--ink);cursor:pointer;border-radius:8px}
@@ -308,6 +329,7 @@ body[data-view="more"] footer{display:block}
 </style>
 </head>
 <body data-view="home">
+<a class="skip-link" href="#top">Skip to content</a>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
 <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></symbol>
@@ -330,7 +352,7 @@ body[data-view="more"] footer{display:block}
 </defs></svg>
 <header>
   <div class="wrap header-in">
-    <a class="brand" href="#top"><img src="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/public/diploma-mate-logo.png" alt="DiplomaMate logo">DiplomaMate</a>
+    <a class="brand" href="#top"><img src="/icons/logo-192.png" alt="DiplomaMate logo" width="36" height="36">DiplomaMate</a>
     <nav id="mainNav">
       <a href="#home">Home</a>
       <a href="#booklists">Booklists</a>
@@ -349,7 +371,7 @@ body[data-view="more"] footer{display:block}
     <div class="wrap">
       <span class="badge">Made for BTEB Diploma in Engineering students</span>
       <h1>Everything a diploma student needs.<br><span>In one app.</span></h1>
-      <p class="bn">ডিপ্লোমা শিক্ষার্থীদের সবকিছু — এক অ্যাপে।</p>
+      <p class="bn" lang="bn">ডিপ্লোমা শিক্ষার্থীদের সবকিছু — এক অ্যাপে।</p>
       <p class="sub">Results, class routine, community, attendance, notes, jobs and notices — DiplomaMate keeps your whole polytechnic life in one place. Free on Android and the web.</p>
       <div class="cta-row">
         <a class="btn" id="apkBtn" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.86-debug.apk">Download APK</a>
@@ -400,11 +422,11 @@ body[data-view="more"] footer{display:block}
     <div class="wrap">
       <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span>Home</span></a>
       <h2 class="view-title">Booklists</h2>
-      <p class="sec-sub">Booklists — pick your technology and semester, see every subject with its code, credits and marks. / সিলেবাস দেখুন।</p>
+      <p class="sec-sub">Booklists — pick your technology and semester, see every subject with its code, credits and marks. / <span lang="bn">সিলেবাস দেখুন।</span></p>
       <div class="panel">
         <div class="controls">
           <label>Technology
-            <select id="sylTech" style="min-width:280px"></select>
+            <select id="sylTech"></select>
           </label>
           <label>Regulation
             <span class="seg" id="sylReg">
@@ -434,7 +456,7 @@ body[data-view="more"] footer{display:block}
     <div class="wrap">
       <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span>Home</span></a>
       <h2 class="view-title">Government Polytechnics</h2>
-      <p class="sec-sub">All 54 government polytechnic institutes across Bangladesh — search by name or district, or filter by division. / পলিটেকনিক খুঁজুন।</p>
+      <p class="sec-sub">All 54 government polytechnic institutes across Bangladesh — search by name or district, or filter by division. / <span lang="bn">পলিটেকনিক খুঁজুন।</span></p>
       <div class="controls" style="justify-content:center">
         <label style="flex:1;min-width:220px;max-width:420px">Search
           <input type="search" id="polySearch" placeholder="Institute name or district…">
@@ -603,7 +625,7 @@ body[data-view="more"] footer{display:block}
   <section id="notices" class="view-home">
     <div class="wrap">
       <h2>Latest BTEB Notices</h2>
-      <p class="sec-sub">Fresh from the Bangladesh Technical Education Board — the same notices the app shows. / সর্বশেষ নোটিশ।</p>
+      <p class="sec-sub">Fresh from the Bangladesh Technical Education Board — the same notices the app shows. / <span lang="bn">সর্বশেষ নোটিশ।</span></p>
       <div id="noticeStatus" class="note-line" style="max-width:860px;margin:0 auto 16px" hidden></div>
       <div class="notice-list" id="noticeList"></div>
       <p class="src-note" style="text-align:center">Source: Official BTEB (bteb.gov.bd) — synced by DiplomaMate. <a href="https://diplomamate.online/">See all notices in the app &rarr;</a></p>
@@ -621,8 +643,8 @@ body[data-view="more"] footer{display:block}
 
   <section id="noticesMore" class="view-more">
     <div class="wrap">
-      <h2>Latest BTEB Notices</h2>
-      <p class="sec-sub">Fresh from the Bangladesh Technical Education Board — the same notices the app shows. / সর্বশেষ নোটিশ।</p>
+      <h2>All BTEB Notices</h2>
+      <p class="sec-sub">Fresh from the Bangladesh Technical Education Board — the same notices the app shows. / <span lang="bn">সর্বশেষ নোটিশ।</span></p>
       <div id="noticeStatusMore" class="note-line" style="max-width:860px;margin:0 auto 16px" hidden></div>
       <div class="notice-list" id="noticeListMore"></div>
       <p class="src-note" style="text-align:center">Source: Official BTEB (bteb.gov.bd) — synced by DiplomaMate. <a href="https://diplomamate.online/">See all notices in the app &rarr;</a></p>
@@ -635,7 +657,7 @@ body[data-view="more"] footer{display:block}
       <p class="sec-sub">Three steps — two minutes — and you are in.</p>
       <div class="steps">
         <div class="step"><div class="n">1</div><h3>Get the app</h3><p>Download the APK for Android, or just open the web app — no install needed on computer or iPhone.</p></div>
-        <div class="step"><div class="n">2</div><h3>Register</h3><p>Sign up with your Board Roll and Registration Number, then set your own PIN. You can also continue with Google.</p></div>
+        <div class="step"><div class="n">2</div><h3>Register</h3><p>Sign up with your name and Gmail, verify your email, then add your Board Roll, section and shift. You can also continue with Google.</p></div>
         <div class="step"><div class="n">3</div><h3>Explore</h3><p>See your routine, results, community and notices — everything for your semester, in one place.</p></div>
       </div>
     </div>
@@ -665,7 +687,7 @@ body[data-view="more"] footer{display:block}
         </div>
       </div>
       <div class="note" style="margin-top:16px">
-        <b>About results:</b> BTEB results on DiplomaMate come from <b>BTEB Result Zone</b> and the <b>Official BTEB</b> portal (result.bteb.gov.bd). Result Zone and the official portal are different sites — we credit each one where its results appear.
+        <b>About results:</b> BTEB results in DiplomaMate come from the <b>BTEB Official Gazette</b> (bteb.gov.bd). The results page also links to <b>BTEB Result Zone</b> and the <b>Official BTEB</b> portal (result.bteb.gov.bd) so you can cross-check — each source is credited where it appears.
       </div>
     </div>
   </section>
@@ -677,8 +699,8 @@ body[data-view="more"] footer{display:block}
       <div class="faq">
         <details><summary>Is DiplomaMate really free?</summary><p>Yes — free for students. There are no fees inside the app.</p></details>
         <details><summary>Which phones does it work on?</summary><p>Android 9 and newer. On iPhone and computer, use the web app at diplomamate.online — it works in the browser and can be added to the home screen.</p></details>
-        <details><summary>Do I need an account?</summary><p>Yes — register once with your Board Roll and Registration Number, then set a PIN. Your account, routine and community stay saved, on the app and the website.</p></details>
-        <details><summary>Where do the results come from?</summary><p>From BTEB Result Zone and the Official BTEB portal. DiplomaMate shows them clearly and credits the source — it does not publish its own results.</p></details>
+        <details><summary>Do I need an account?</summary><p>Yes — register once with your name and Gmail, verify your email, then add your Board Roll, section and shift (registration number is optional). Your account, routine and community stay saved, on the app and the website.</p></details>
+        <details><summary>Where do the results come from?</summary><p>From the BTEB Official Gazette (bteb.gov.bd) — DiplomaMate indexes BTEB’s own published gazettes and shows your result from them. The results page also links to BTEB Result Zone and the Official BTEB portal for cross-checking. DiplomaMate does not publish its own results.</p></details>
         <details><summary>Is my data safe?</summary><p>Your data lives in a secure database, and you can delete your account anytime from Settings in the app, or from the delete-account page linked below.</p></details>
       </div>
     </div>
@@ -700,14 +722,14 @@ body[data-view="more"] footer{display:block}
       </div>
       <div>
         <h4>Legal</h4>
-        <a href="https://diplomamate.online/privacy">Privacy Policy</a>
-        <a href="https://diplomamate.online/terms">Terms of Service</a>
-        <a href="https://diplomamate.online/delete-account">Delete My Account</a>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
+        <a href="/delete-account">Delete My Account</a>
       </div>
     </div>
     <div class="bottom">
       <span>&copy; <span id="year">2026</span> DiplomaMate. All rights reserved.</span>
-      <span>Results: BTEB Result Zone &middot; Official BTEB</span>
+      <span>Results: BTEB Official Gazette &middot; BTEB Result Zone &middot; Official BTEB</span>
     </div>
   </div>
 </footer>
@@ -721,12 +743,35 @@ body[data-view="more"] footer{display:block}
 </nav>
 
 <script>
-/* Data-file load failures (syllabus + polytechnics) are recorded here;
-   the sections below degrade gracefully instead of breaking the page. */
-window.__dataFail = function(name){ window['__' + name + 'Failed'] = true; };
+/* Static data files (syllabus + polytechnics) are self-hosted under /data/
+   and loaded lazily — only when their view first opens — so the home page
+   no longer pays ~485 KB for data it may never show. The build step
+   rewrites these two paths to content-hashed filenames. Load failures are
+   recorded so the sections below degrade gracefully. */
+window.__dataState = { syllabus: 'idle', poly: 'idle' };
+window.__dataWaiters = { syllabus: [], poly: [] };
+window.__loadStaticData = function(name, src, done){
+  if (window.__dataState[name] === 'ready') { if (done) done(true); return; }
+  if (window.__dataState[name] === 'failed') { if (done) done(false); return; }
+  if (done) window.__dataWaiters[name].push(done);
+  if (window.__dataState[name] === 'loading') return;
+  window.__dataState[name] = 'loading';
+  var el = document.createElement('script');
+  el.src = src;
+  el.onload = function(){
+    window.__dataState[name] = 'ready';
+    var w = window.__dataWaiters[name]; window.__dataWaiters[name] = [];
+    w.forEach(function(f){ f(true); });
+  };
+  el.onerror = function(){
+    window.__dataState[name] = 'failed';
+    window['__' + name + 'Failed'] = true;
+    var w = window.__dataWaiters[name]; window.__dataWaiters[name] = [];
+    w.forEach(function(f){ f(false); });
+  };
+  document.head.appendChild(el);
+};
 </script>
-<script defer src="https://cdn.jsdelivr.net/gh/its-tanjim/DiplomaMate@main/website/data/syllabusData.js" onerror="window.__dataFail('syllabus')"></script>
-<script defer src="https://cdn.jsdelivr.net/gh/its-tanjim/DiplomaMate@main/website/data/polytechnics.js" onerror="window.__dataFail('poly')"></script>
 
 <script>
 (function(){
@@ -760,9 +805,9 @@ window.__dataFail = function(name){ window['__' + name + 'Failed'] = true; };
 </script>
 
 <script>
-/* NOTE: `defer` is ignored on inline scripts, so this init must wait for
-   DOMContentLoaded — deferred external data scripts run before that event,
-   which is what guarantees TECHNOLOGIES_DATA / POLYTECHNIC_DATA exist. */
+/* Static data (TECHNOLOGIES_DATA / SYLLABUS_DATA / POLYTECHNIC_DATA) is
+   loaded lazily by ensureSyllabus()/ensurePoly() when their view opens;
+   renderers below handle the loading state explicitly. */
 document.addEventListener('DOMContentLoaded', function(){
   var API = 'https://api.diplomamate.online';
 
@@ -778,6 +823,8 @@ document.addEventListener('DOMContentLoaded', function(){
     var v = VIEW_HASHES[h] || 'home';
     if (v === 'more' && !isMobileView()) v = 'home';
     document.body.setAttribute('data-view', v);
+    if (v === 'syllabus') ensureSyllabus();
+    if (v === 'polytechnics') ensurePoly();
     if (tabbar){
       var tabs = tabbar.querySelectorAll('a[data-tab]');
       for (var i = 0; i < tabs.length; i++){
@@ -821,6 +868,15 @@ document.addEventListener('DOMContentLoaded', function(){
   var syl = { reg: '2022', tech: 'tech_cst', sem: 4 };
   var apiTechs = null;   // [{key, name, short}] from /api/catalog/coverage
   var sylReq = 0;        // race guard for the live subject fetch
+  var sylStarted = false;  // lazy: set when the Booklists view first opens
+  var sylApiDone = false;  // coverage fetch settled (ok or failed)
+  function ensureSyllabus(){
+    if (sylStarted) { sylRender(); return; }
+    sylStarted = true;
+    loadSylTechs();
+    window.__loadStaticData('syllabus', 'data/syllabusData.js', function(){ sylRender(); });
+    sylRender();
+  }
   function sylReady(){ return typeof TECHNOLOGIES_DATA !== 'undefined' && typeof SYLLABUS_DATA !== 'undefined' && !window.__syllabusFailed; }
   function staticTechByKey(key){
     if (typeof TECHNOLOGIES_DATA === 'undefined') return null;
@@ -893,14 +949,18 @@ document.addEventListener('DOMContentLoaded', function(){
     if (sylTable) sylTable.style.display = '';
   }
   function sylRender(){
+    if (!sylStarted) return;
     if (!sylReady() && !(apiTechs && apiTechs.length)){
-      show(sylStatus, 'Booklists data could not be loaded — check your connection and refresh, or explore the subjects in the DiplomaMate app.', true);
+      var loading = window.__dataState.syllabus === 'loading' || window.__dataState.syllabus === 'idle' || !sylApiDone;
+      show(sylStatus, loading ? 'Loading booklists…' : 'Booklists data could not be loaded — check your connection and refresh, or explore the subjects in the DiplomaMate app.', !loading);
       if (sylTable) sylTable.style.display = 'none';
       if (sylList) sylList.innerHTML = '';
       return;
     }
     // Instant render from the built-in list, then upgrade from the live API.
-    sylRenderList(sylSubjects());
+    var instant = sylSubjects();
+    if (instant) sylRenderList(instant);
+    else if (window.__dataState.syllabus === 'loading') show(sylStatus, 'Loading booklists…', false);
     var myReq = ++sylReq;
     var ctl = ('AbortController' in window) ? new AbortController() : null;
     var timer = null;
@@ -920,21 +980,22 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   // Technology list from the live catalogue (adds the technologies the
   // built-in file does not have yet); falls back to the built-in list.
-  (function loadSylTechs(){
+  function loadSylTechs(){
     var ctl = ('AbortController' in window) ? new AbortController() : null;
     var timer = null;
     if (ctl) { timer = setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 9000); }
     fetch(API + '/api/catalog/coverage', {signal: ctl ? ctl.signal : undefined, cache: 'no-store'})
       .then(function(r){ if (timer) clearTimeout(timer); if (!r.ok) throw new Error('bad'); return r.json(); })
       .then(function(j){
+        sylApiDone = true;
         var list = (j && Array.isArray(j.technologies)) ? j.technologies : [];
-        if (list.length === 0) return;
+        if (list.length === 0) { sylRender(); return; }
         apiTechs = list.map(function(t){ return { key: t.technology_key, name: t.technology, short: t.shortCode }; });
         if (sylTech){ sylTech.innerHTML = ''; }
         sylRender();
       })
-      .catch(function(){ if (timer) clearTimeout(timer); });
-  })();
+      .catch(function(){ sylApiDone = true; if (timer) clearTimeout(timer); sylRender(); });
+  }
   if (sylTech && sylSem){
     for (var s = 1; s <= 8; s++){
       var b = document.createElement('button');
@@ -969,11 +1030,22 @@ document.addEventListener('DOMContentLoaded', function(){
   var polyCount = document.getElementById('polyCount');
   var polyStatus = document.getElementById('polyStatus');
   var apiPoly = null; // institutes from /api/polytechnics when reachable
+  var polyStarted = false;  // lazy: set when the Polytechnics view first opens
+  var polyApiDone = false;  // institutes fetch settled (ok or failed)
+  function ensurePoly(){
+    if (polyStarted) { polyRender(); return; }
+    polyStarted = true;
+    loadPoly();
+    window.__loadStaticData('poly', 'data/polytechnics.js', function(){ polyRender(); });
+    polyRender();
+  }
   function polyList(){ return apiPoly || (typeof POLYTECHNIC_DATA !== 'undefined' ? POLYTECHNIC_DATA : null); }
   function polyReady(){ var l = polyList(); return !!l && (apiPoly !== null || !window.__polyFailed); }
   function polyRender(){
+    if (!polyStarted) return;
     if (!polyReady()){
-      show(polyStatus, 'Polytechnic data could not be loaded — check your connection and refresh, or see the full list in the DiplomaMate app.', true);
+      var loading = window.__dataState.poly === 'loading' || window.__dataState.poly === 'idle' || !polyApiDone;
+      show(polyStatus, loading ? 'Loading institutes…' : 'Polytechnic data could not be loaded — check your connection and refresh, or see the full list in the DiplomaMate app.', !loading);
       if (polyCount) polyCount.textContent = '';
       return;
     }
@@ -1005,20 +1077,21 @@ document.addEventListener('DOMContentLoaded', function(){
     polyRender();
   }
   // Live polytechnic list from the app API; the built-in file stays as fallback.
-  (function loadPoly(){
+  function loadPoly(){
     var ctl = ('AbortController' in window) ? new AbortController() : null;
     var timer = null;
     if (ctl) { timer = setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 9000); }
     fetch(API + '/api/polytechnics', {signal: ctl ? ctl.signal : undefined, cache: 'no-store'})
       .then(function(r){ if (timer) clearTimeout(timer); if (!r.ok) throw new Error('bad'); return r.json(); })
       .then(function(j){
+        polyApiDone = true;
         var list = (j && Array.isArray(j.institutes)) ? j.institutes : [];
-        if (list.length === 0) return;
+        if (list.length === 0) { polyRender(); return; }
         apiPoly = list;
         polyRender();
       })
-      .catch(function(){ if (timer) clearTimeout(timer); });
-  })();
+      .catch(function(){ polyApiDone = true; if (timer) clearTimeout(timer); polyRender(); });
+  }
 
   /* ---------- CGPA calculator (BTEB weights per regulation) ---------- */
   var CGPA_REGULATIONS = {

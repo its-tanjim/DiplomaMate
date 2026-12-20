@@ -20,3 +20,4 @@ data/gazette-index.json
 # Credential stores live in Postgres only — never commit them
 data/system-admins.json
 data/academic-store.json
+website-dist/

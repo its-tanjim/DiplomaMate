@@ -1,42 +1,43 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { ArrowLeft, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ShieldCheck } from 'lucide-react';
 
-// Privacy Policy — version 2026-11-26.
-// Grounded ONLY in real app behaviour verified in the 2026-11-26 compliance
-// audit: roll+PIN login, salted PIN hashes, JSON store + Supabase, Render
-// hosting, Gemini document scan, BTEB Official Gazette results only,
-// Turnstile, social login only-if-enabled, no analytics SDK found in code,
-// SMS verification currently OFF. Facts the audit could not verify are
-// marked [PLACEHOLDER] — do not invent them.
+// Privacy Policy — version 2026-12-20.
+// Grounded ONLY in real app behaviour. Updated 2026-12-20 for the public
+// website legal pages: email+password accounts (PIN is migration-only),
+// Supabase Postgres as the store, the old public GitHub account-store
+// backup is OFF and its credential files were purged from repo history
+// (Dec 2026), Google sign-in live, Resend for verification/reset email,
+// no SMS, no analytics SDK.
 
 type Section = { h: string; b: string[] };
 
-const EN: { title: string; updated: string; intro: string[]; backupTitle: string; backup: string[]; sections: Section[] } = {
+const EN: { title: string; updated: string; intro: string[]; storageTitle: string; storage: string[]; sections: Section[] } = {
   title: 'Privacy Policy',
-  updated: 'Last updated: 26 November 2026 · Version 2026-11-26',
+  updated: 'Last updated: 20 December 2026 · Version 2026-12-20',
   intro: [
     'DiplomaMate is an app for BTEB Diploma in Engineering students, teachers, class captains and administrators of polytechnic institutes in Bangladesh. It helps students follow their class routine, results, notes, assignments, jobs and community groups.',
     'Data controller / operator: Tanjim Khan. Privacy contact: its.tanjim.06@gmail.com. If you have a question about your data, contact us at that address.',
     'This policy explains what data DiplomaMate collects, why, where it is stored, who can see it, how long it is kept, and how you can ask for it to be deleted.'
   ],
-  backupTitle: 'Important — please read: your account data is copied to a public GitHub repository',
-  backup: [
-    'DiplomaMate keeps its account store in a file (data/academic-store.json) on its server. Until the planned move to Supabase is complete, the server automatically commits that whole file to the public GitHub repository its-tanjim/DiplomaMate after every change (about 60 seconds later).',
-    'That means the full account store — including names, board rolls, registration numbers, phone numbers, email addresses and salted PIN hashes — is copied into a public repository that anyone on the internet can read. Your PIN itself is never stored in plain text (see Security below), but the hashed form of it is in that public copy.',
-    'We are telling you this plainly because you should know it before you create an account. The durable fix — moving all account data to Supabase and switching this backup off — is in progress.'
+  storageTitle: 'Where your data lives',
+  storage: [
+    'Your account and academic data is stored in a Supabase Postgres database (Singapore region), and the DiplomaMate server runs on Render. Files you upload (such as profile photos and community files) are stored in Supabase Storage.',
+    'An earlier version of DiplomaMate automatically copied its account store into a public GitHub repository. That backup is OFF, the credential files were removed from the repository history in December 2026, and the public repository now contains only the app’s code — no account data and no password hashes.',
+    'Your password is never stored in plain text. We store only a strong salted hash of it (see Security below).'
   ],
   sections: [
     {
       h: '1. Data we collect',
       b: [
-        'Account data: your name, board roll, registration number, college, department, semester, shift, section, session, phone number and email address (if you give one).',
-        'Login credential: a 4–6 digit PIN that you choose. We store only a salted hash of your PIN, never the PIN itself in plain text.',
+        'Account data: your name, Gmail address, Board Roll, registration number (optional), college, department, semester, shift, section and session, phone number (if you give one), and a profile photo (if you upload one).',
+        'Login credential: the password you choose. We store only a strong salted hash of your password (PBKDF2), never the password itself. If you sign in with Google, Google confirms your email address to us; we use it only to match your existing DiplomaMate account.',
+        'Old accounts: a small number of accounts created before passwords existed can still sign in with their old PIN until they set a password. Setting a password deletes the old PIN permanently.',
         'Content you create: community messages and files, notes, assignments and submissions, job posts, campus notices, reminders, attendance records, and marks / GPA you save.',
         'Result lookups: when you look up a gazette result we send your board roll (and regulation) to the server for the lookup. Roll queries for gazette lookup are not saved to disk.',
-        'Device / usage data: we do not run any analytics or crash-reporting SDK in the app — no analytics or crash-reporting tool was found in the app code. The app does store your profile, session token, routines and notes on your own device (local storage) so it works offline.',
-        'What we do NOT collect: the app asks for no camera, location, microphone, contacts or storage permission. Files are picked with the normal file picker.'
+        'Device / usage data: we do not run any analytics or crash-reporting SDK in the app. The app does store your profile, session token, routines and notes on your own device (local storage) so it works offline. The Android app asks for notification permission only if you turn on class reminders.',
+        'What we do NOT collect: the app asks for no location, contacts or microphone permission. Files are picked with the normal file picker.'
       ]
     },
     {
@@ -52,15 +53,13 @@ const EN: { title: string; updated: string; intro: string[]; backupTitle: string
     {
       h: '3. Where your data is stored and who processes it',
       b: [
-        'Render (server hosting): the DiplomaMate server runs on Render. Your account data lives in the server’s JSON store (data/academic-store.json) and, where the migration has reached, in Supabase Postgres (Singapore region).',
-        'GitHub (automatic backup): as explained in the box above, the whole account store is committed to the public GitHub repository its-tanjim/DiplomaMate until the Supabase move is complete.',
-        'Supabase: where migrated, account and academic records are stored in Supabase Postgres and files in Supabase Storage (buckets such as community-files).',
-        'Google Gemini (document scanning): when you upload a routine, note, assignment or other document for text extraction, the document is sent to Google’s Gemini API for OCR / text extraction.',
-        'Cloudflare Turnstile (bot check): the sign-in and sign-up screens show a Turnstile check when a site key is configured, to stop automated abuse.',
+        'Supabase (database and file storage): your account and academic records are stored in Supabase Postgres (Singapore region), and files you upload are stored in Supabase Storage.',
+        'Render (server hosting): the DiplomaMate server runs on Render.',
+        'Resend (email): your Gmail verification and password-reset emails are sent through Resend, which receives your email address to deliver them.',
+        'Cloudflare (hosting and bot check): the website and web app are served through Cloudflare, and the sign-in and sign-up screens use Cloudflare Turnstile to stop automated abuse.',
+        'Google (sign-in, AI and fonts): Google sign-in confirms your email address only. When you use document scanning or AI study features, the document or text is sent to Google Gemini / Vertex AI for processing. The app loads its fonts from Google Fonts, which sees the usual request details (IP address, browser) when your device fetches them.',
         'BTEB Official Gazette (bteb.gov.bd): results are shown only from BTEB’s own published gazettes. DiplomaMate downloads and indexes the gazette PDFs on its own server — no result is shown from any other website, and the roll you type is sent only to DiplomaMate’s own result service.',
-        'Google / Facebook (social sign-in, only if enabled): Google and Facebook sign-in buttons appear only when the app is configured with their client IDs. In the current live build neither button appears, so no data goes to Google or Facebook for sign-in. If social sign-in is ever enabled, only your verified email is used, to link to an account you already registered.',
-        'Google Fonts: the app loads its fonts (Plus Jakarta Sans, JetBrains Mono) from Google Fonts, which sees the usual request details (IP address, browser) when your device fetches them.',
-        'SMS verification is currently OFF. No SMS provider receives your phone number or any code today. If SMS login codes are ever switched on, this policy will name the provider first.'
+        'SMS: DiplomaMate does not use SMS. Sign-up verification is by Gmail, and no SMS provider receives your phone number.'
       ]
     },
     {
@@ -70,15 +69,15 @@ const EN: { title: string; updated: string; intro: string[]; backupTitle: string
         'Community members can see the messages and files you post in their groups.',
         'Teachers and class captains can see the roster, attendance and notes for their cohort.',
         'Marks and GPA you save are private to your account and enforced on the server.',
-        'Nobody else inside the app can see your personal data. The exception is the public GitHub backup described above, which anyone on the internet can read until it is switched off.'
+        'Nobody else inside the app can see your personal data, and your account data is not published anywhere.'
       ]
     },
     {
       h: '5. How long we keep your data, and deletion',
       b: [
         'We keep your account data while your account exists, and delete it when your account is deleted.',
-        'To delete your account, use Settings → “Delete my account” while signed in, or open the public page at /delete-account and verify with your board roll and PIN. Your request is queued for the admin, and your personal data is then hard-erased.',
-        'What is kept after deletion: only anonymised academic records (for example attendance or result records with personal details removed). No name, roll, registration number, phone, email or PIN hash is kept.',
+        'To delete your account, use Settings → “Delete my account” while signed in, or open the public page at www.diplomamate.online/delete-account and verify with your email and password (old accounts without a password yet: Board Roll and PIN). Teachers delete their account from inside the app. Your request is queued for the admin, and your personal data is then hard-erased.',
+        'What is kept after deletion: only anonymised academic records (for example attendance or result records with personal details removed). No name, roll, registration number, phone, email or password hash is kept.',
         'Admin deactivation is different from deletion: an admin can deactivate an account, but deactivation keeps the account record. Full erasure happens only through a deletion request.'
       ]
     },
@@ -94,24 +93,23 @@ const EN: { title: string; updated: string; intro: string[]; backupTitle: string
     {
       h: '7. Security',
       b: [
-        'PINs are stored only as salted hashes, never in plain text.',
-        'Sign-in uses session tokens, auth routes are rate-limited, and academic data is scoped to your cohort (college / department / semester / shift / section).',
+        'Passwords are stored only as strong salted hashes (PBKDF2), never in plain text.',
+        'Sign-in uses session tokens, auth routes are rate-limited, and academic data is scoped to your cohort (college / department / semester / shift / section). All traffic between the app and the server uses HTTPS.',
         'Admin sign-in is additionally protected: 5 failed admin password attempts lock the account for 15 minutes, and 3 wrong admin PINs lock the admin panel for 5 hours.',
-        'Plainly stated: because the account store is currently also committed to a public GitHub repository (see the box at the top), the salted PIN hashes in that store are publicly readable. That is the single biggest security weakness of the current setup and the reason the Supabase move is under way. Choose a PIN you do not use anywhere else.'
+        'Choose a password you do not use anywhere else. If you think someone else knows your password, reset it from the sign-in screen as soon as you can.'
       ]
     },
     {
       h: '8. Children and students',
       b: [
-        'DiplomaMate is for diploma (BTEB) students, who are generally older school-leavers. The exact age range of users and the position on guardian consent is [PLACEHOLDER — to be confirmed by the operator].',
+        'DiplomaMate is made for BTEB diploma students and teachers of polytechnic institutes.',
         'If you are under 18, please ask a parent or guardian before creating an account.'
       ]
     },
     {
       h: '9. Changes to this policy',
       b: [
-        'If this policy changes in an important way, we will show the new version in the app and ask you to accept it again when you next sign up or sign in. The version date at the top of this page tells you which version you are reading.',
-        'The GitHub-backup disclosure above will stay in this policy until the backup is switched off.'
+        'If this policy changes in an important way, we will show the new version in the app and on the website. The version date at the top of this page tells you which version you are reading.'
       ]
     },
     {
@@ -119,7 +117,7 @@ const EN: { title: string; updated: string; intro: string[]; backupTitle: string
       b: [
         'Data controller / operator: Tanjim Khan.',
         'Privacy contact email: its.tanjim.06@gmail.com.',
-        'For account deletion, use Settings → “Delete my account” or the public /delete-account page in the app.'
+        'For account deletion, use Settings → “Delete my account” or the public page at www.diplomamate.online/delete-account.'
       ]
     }
   ]
@@ -127,28 +125,29 @@ const EN: { title: string; updated: string; intro: string[]; backupTitle: string
 
 const BN: typeof EN = {
   title: 'গোপনীয়তা নীতি',
-  updated: 'সর্বশেষ হালনাগাদ: ২৬ নভেম্বর ২০২৬ · সংস্করণ 2026-11-26',
+  updated: 'সর্বশেষ হালনাগাদ: ২০ ডিসেম্বর ২০২৬ · সংস্করণ 2026-12-20',
   intro: [
     'DiplomaMate বাংলাদেশের পলিটেকনিক ইনস্টিটিউটের BTEB ডিপ্লোমা ইন ইঞ্জিনিয়ারিং শিক্ষার্থী, শিক্ষক, ক্লাস ক্যাপ্টেন এবং অ্যাডমিনদের জন্য একটি অ্যাপ। এটি শিক্ষার্থীদের ক্লাস রুটিন, রেজাল্ট, নোট, অ্যাসাইনমেন্ট, চাকরি এবং কমিউনিটি গ্রুপ অনুসরণ করতে সাহায্য করে।',
     'ডেটা নিয়ন্ত্রক / পরিচালক: Tanjim Khan। গোপনীয়তা যোগাযোগ: its.tanjim.06@gmail.com। আপনার ডেটা সম্পর্কে কোনো প্রশ্ন থাকলে ওই ঠিকানায় যোগাযোগ করুন।',
     'এই নীতিতে বলা হয়েছে DiplomaMate কী ডেটা সংগ্রহ করে, কেন করে, কোথায় সংরক্ষণ করে, কে দেখতে পারে, কতদিন রাখা হয় এবং কীভাবে মুছে ফেলার অনুরোধ করবেন।'
   ],
-  backupTitle: 'গুরুত্বপূর্ণ — দয়া করে পড়ুন: আপনার অ্যাকাউন্টের ডেটা একটি পাবলিক GitHub রিপোজিটরিতে কপি করা হয়',
-  backup: [
-    'DiplomaMate তার অ্যাকাউন্টের তথ্য সার্ভারের একটি ফাইলে (data/academic-store.json) রাখে। Supabase-এ স্থানান্তর শেষ না হওয়া পর্যন্ত, প্রতিটি পরিবর্তনের প্রায় ৬০ সেকেন্ড পর সার্ভার স্বয়ংক্রিয়ভাবে পুরো ফাইলটি পাবলিক GitHub রিপোজিটরি its-tanjim/DiplomaMate-এ কমিট করে।',
-    'এর মানে হলো পুরো অ্যাকাউন্টের তথ্য — নাম, বোর্ড রোল, রেজিস্ট্রেশন নম্বর, ফোন নম্বর, ইমেইল ঠিকানা এবং সল্টেড PIN হ্যাশসহ — এমন একটি পাবলিক রিপোজিটরিতে কপি হয় যা ইন্টারনেটের যে কেউ পড়তে পারে। আপনার PIN কখনোই সরল টেক্সটে সংরক্ষণ করা হয় না (নিচে নিরাপত্তা দেখুন), তবে তার হ্যাশ করা রূপ ওই পাবলিক কপিতে থাকে।',
-    'আপনি অ্যাকাউন্ট খোলার আগেই এটি জানা উচিত বলেই আমরা স্পষ্টভাবে জানাচ্ছি। স্থায়ী সমাধান — সব অ্যাকাউন্ট ডেটা Supabase-এ নিয়ে এই ব্যাকআপ বন্ধ করা — চলমান আছে।'
+  storageTitle: 'আপনার ডেটা কোথায় থাকে',
+  storage: [
+    'আপনার অ্যাকাউন্ট ও একাডেমিক ডেটা Supabase Postgres ডেটাবেসে (সিঙ্গাপুর অঞ্চল) সংরক্ষিত থাকে, আর DiplomaMate সার্ভার Render-এ চলে। আপনার আপলোড করা ফাইল (যেমন প্রোফাইল ছবি ও কমিউনিটি ফাইল) Supabase Storage-এ থাকে।',
+    'DiplomaMate-এর আগের সংস্করণে অ্যাকাউন্টের তথ্য স্বয়ংক্রিয়ভাবে একটি পাবলিক GitHub রিপোজিটরিতে কপি হতো। সেই ব্যাকআপ এখন বন্ধ, ২০২৬ সালের ডিসেম্বরে রিপোজিটরির ইতিহাস থেকে পরিচয়পত্রের ফাইলগুলো সরিয়ে দেওয়া হয়েছে, এবং পাবলিক রিপোজিটরিতে এখন শুধু অ্যাপের কোড আছে — কোনো অ্যাকাউন্ট ডেটা বা পাসওয়ার্ড হ্যাশ নেই।',
+    'আপনার পাসওয়ার্ড কখনোই সরল টেক্সটে সংরক্ষণ করা হয় না। আমরা শুধু এর শক্তিশালী সল্টেড হ্যাশ রাখি (নিচে নিরাপত্তা দেখুন)।'
   ],
   sections: [
     {
       h: '১. আমরা কী ডেটা সংগ্রহ করি',
       b: [
-        'অ্যাকাউন্টের ডেটা: আপনার নাম, বোর্ড রোল, রেজিস্ট্রেশন নম্বর, কলেজ, বিভাগ, সেমিস্টার, শিফট, সেকশন, সেশন, ফোন নম্বর এবং ইমেইল ঠিকানা (যদি দেন)।',
-        'লগইন তথ্য: আপনার বেছে নেওয়া ৪–৬ সংখ্যার PIN। আমরা শুধু PIN-এর সল্টেড হ্যাশ সংরক্ষণ করি, PIN সরল টেক্সটে কখনোই রাখি না।',
+        'অ্যাকাউন্টের ডেটা: আপনার নাম, Gmail ঠিকানা, বোর্ড রোল, রেজিস্ট্রেশন নম্বর (ঐচ্ছিক), কলেজ, বিভাগ, সেমিস্টার, শিফট, সেকশন ও সেশন, ফোন নম্বর (যদি দেন), এবং প্রোফাইল ছবি (যদি আপলোড করেন)।',
+        'লগইন তথ্য: আপনার বেছে নেওয়া পাসওয়ার্ড। আমরা শুধু পাসওয়ার্ডের শক্তিশালী সল্টেড হ্যাশ (PBKDF2) সংরক্ষণ করি, পাসওয়ার্ড সরল টেক্সটে কখনোই রাখি না। Google দিয়ে সাইন ইন করলে Google আপনার ইমেইল ঠিকানা আমাদের নিশ্চিত করে; আমরা তা শুধু আপনার বিদ্যমান DiplomaMate অ্যাকাউন্টের সঙ্গে মেলাতে ব্যবহার করি।',
+        'পুরনো অ্যাকাউন্ট: পাসওয়ার্ড চালু হওয়ার আগে তৈরি কিছু অ্যাকাউন্ট পাসওয়ার্ড সেট না করা পর্যন্ত পুরনো PIN দিয়ে সাইন ইন করতে পারে। পাসওয়ার্ড সেট করলেই পুরনো PIN স্থায়ীভাবে মুছে যায়।',
         'আপনার তৈরি কনটেন্ট: কমিউনিটি মেসেজ ও ফাইল, নোট, অ্যাসাইনমেন্ট ও জমা, চাকরির পোস্ট, ক্যাম্পাস নোটিশ, রিমাইন্ডার, উপস্থিতির রেকর্ড এবং আপনার সংরক্ষিত নম্বর / GPA।',
         'রেজাল্ট খোঁজা: গেজেট রেজাল্ট খুঁজতে আপনার বোর্ড রোল (ও রেগুলেশন) সার্ভারে পাঠানো হয়। গেজেট খোঁজার রোল ডিস্কে সংরক্ষণ করা হয় না।',
-        'ডিভাইস / ব্যবহারের ডেটা: অ্যাপে কোনো অ্যানালিটিক্স বা ক্র্যাশ-রিপোর্টিং SDK চলে না — অ্যাপের কোডে এমন কোনো টুল পাওয়া যায়নি। অ্যাপটি অফলাইনে কাজ করার জন্য আপনার প্রোফাইল, সেশন টোকেন, রুটিন ও নোট আপনার ডিভাইসে (লোকাল স্টোরেজ) রাখে।',
-        'যা আমরা সংগ্রহ করি না: অ্যাপটি ক্যামেরা, লোকেশন, মাইক্রোফোন, কনট্যাক্ট বা স্টোরেজের অনুমতি চায় না। ফাইল সাধারণ ফাইল পিকার দিয়ে বেছে নেওয়া হয়।'
+        'ডিভাইস / ব্যবহারের ডেটা: অ্যাপে কোনো অ্যানালিটিক্স বা ক্র্যাশ-রিপোর্টিং SDK চলে না। অ্যাপটি অফলাইনে কাজ করার জন্য আপনার প্রোফাইল, সেশন টোকেন, রুটিন ও নোট আপনার ডিভাইসে (লোকাল স্টোরেজ) রাখে। Android অ্যাপে ক্লাস রিমাইন্ডার চালু করলেই কেবল নোটিফিকেশনের অনুমতি চাওয়া হয়।',
+        'যা আমরা সংগ্রহ করি না: অ্যাপটি লোকেশন, কনট্যাক্ট বা মাইক্রোফোনের অনুমতি চায় না। ফাইল সাধারণ ফাইল পিকার দিয়ে বেছে নেওয়া হয়।'
       ]
     },
     {
@@ -164,15 +163,13 @@ const BN: typeof EN = {
     {
       h: '৩. আপনার ডেটা কোথায় সংরক্ষিত হয় এবং কে প্রক্রিয়া করে',
       b: [
-        'Render (সার্ভার হোস্টিং): DiplomaMate সার্ভার Render-এ চলে। আপনার অ্যাকাউন্টের ডেটা সার্ভারের JSON স্টোরে (data/academic-store.json) এবং যেখানে স্থানান্তর হয়েছে সেখানে Supabase Postgres-এ (সিঙ্গাপুর অঞ্চল) থাকে।',
-        'GitHub (স্বয়ংক্রিয় ব্যাকআপ): উপরের বাক্সে যেমন বলা হয়েছে, Supabase-এ স্থানান্তর শেষ না হওয়া পর্যন্ত পুরো অ্যাকাউন্ট স্টোর পাবলিক GitHub রিপোজিটরি its-tanjim/DiplomaMate-এ কমিট করা হয়।',
-        'Supabase: যেখানে স্থানান্তর হয়েছে, অ্যাকাউন্ট ও একাডেমিক রেকর্ড Supabase Postgres-এ এবং ফাইল Supabase Storage-এ (যেমন community-files বাকেট) সংরক্ষিত হয়।',
-        'Google Gemini (ডকুমেন্ট স্ক্যান): টেক্সট বের করার জন্য রুটিন, নোট, অ্যাসাইনমেন্ট বা অন্য কোনো ডকুমেন্ট আপলোড করলে ডকুমেন্টটি OCR / টেক্সট বের করার জন্য Google-এর Gemini API-তে পাঠানো হয়।',
-        'Cloudflare Turnstile (বট যাচাই): সাইট কি কনফিগার করা থাকলে সাইন-ইন ও সাইন-আপ পর্দায় স্বয়ংক্রিয় অপব্যবহার ঠেকাতে Turnstile যাচাই দেখানো হয়।',
+        'Supabase (ডেটাবেস ও ফাইল স্টোরেজ): আপনার অ্যাকাউন্ট ও একাডেমিক রেকর্ড Supabase Postgres-এ (সিঙ্গাপুর অঞ্চল) থাকে, আর আপলোড করা ফাইল Supabase Storage-এ সংরক্ষিত হয়।',
+        'Render (সার্ভার হোস্টিং): DiplomaMate সার্ভার Render-এ চলে।',
+        'Resend (ইমেইল): আপনার Gmail যাচাইকরণ ও পাসওয়ার্ড রিসেটের ইমেইল Resend দিয়ে পাঠানো হয়; পৌঁছে দেওয়ার জন্য Resend আপনার ইমেইল ঠিকানা পায়।',
+        'Cloudflare (হোস্টিং ও বট যাচাই): ওয়েবসাইট ও ওয়েব অ্যাপ Cloudflare দিয়ে পরিবেশন করা হয়, এবং স্বয়ংক্রিয় অপব্যবহার ঠেকাতে সাইন-ইন ও সাইন-আপ পর্দায় Cloudflare Turnstile যাচাই ব্যবহার হয়।',
+        'Google (সাইন-ইন, AI ও ফন্ট): Google সাইন-ইন শুধু আপনার ইমেইল ঠিকানা নিশ্চিত করে। ডকুমেন্ট স্ক্যান বা AI স্টাডি ফিচার ব্যবহার করলে ডকুমেন্ট বা টেক্সট প্রক্রিয়াকরণের জন্য Google Gemini / Vertex AI-তে পাঠানো হয়। অ্যাপ তার ফন্ট Google Fonts থেকে লোড করে; আপনার ডিভাইস ফন্ট আনতে গেলে Google সাধারণ অনুরোধের তথ্য (IP ঠিকানা, ব্রাউজার) দেখতে পায়।',
         'BTEB অফিসিয়াল গেজেট (bteb.gov.bd): ফলাফল শুধু BTEB-এর নিজস্ব প্রকাশিত গেজেট থেকে দেখানো হয়। DiplomaMate গেজেট PDF নিজের সার্ভারে ডাউনলোড করে ইনডেক্স করে — অন্য কোনো ওয়েবসাইট থেকে ফলাফল দেখানো হয় না, এবং আপনি যে রোল টাইপ করেন তা শুধু DiplomaMate-এর নিজের ফলাফল সেবায় পাঠানো হয়।',
-        'Google / Facebook (সোশ্যাল সাইন-ইন, শুধু চালু থাকলে): Google ও Facebook সাইন-ইন বোতাম তখনই দেখা যায় যখন অ্যাপে তাদের ক্লায়েন্ট ID কনফিগার করা থাকে। বর্তমান লাইভ সংস্করণে কোনো বোতামই দেখা যায় না, তাই সাইন-ইনের জন্য Google বা Facebook-এ কোনো ডেটা যায় না। সোশ্যাল সাইন-ইন কখনো চালু হলে শুধু আপনার যাচাই করা ইমেইল ব্যবহার করা হবে, আপনার আগে থেকে নিবন্ধিত অ্যাকাউন্টের সঙ্গে যুক্ত করতে।',
-        'Google Fonts: অ্যাপ তার ফন্ট (Plus Jakarta Sans, JetBrains Mono) Google Fonts থেকে লোড করে; আপনার ডিভাইস ফন্ট আনতে গেলে Google সাধারণ অনুরোধের তথ্য (IP ঠিকানা, ব্রাউজার) দেখতে পায়।',
-        'SMS যাচাইকরণ বর্তমানে বন্ধ আছে। আজ কোনো SMS প্রদানকারীর কাছে আপনার ফোন নম্বর বা কোনো কোড যায় না। SMS লগইন কোড কখনো চালু হলে এই নীতিতে আগে প্রদানকারীর নাম লেখা হবে।'
+        'SMS: DiplomaMate SMS ব্যবহার করে না। সাইন-আপ যাচাইকরণ Gmail দিয়ে হয়, এবং কোনো SMS প্রদানকারীর কাছে আপনার ফোন নম্বর যায় না।'
       ]
     },
     {
@@ -182,15 +179,15 @@ const BN: typeof EN = {
         'কমিউনিটির সদস্যরা তাদের গ্রুপে আপনার পোস্ট করা মেসেজ ও ফাইল দেখতে পারেন।',
         'শিক্ষক ও ক্লাস ক্যাপ্টেনরা তাদের কোহর্টের রোস্টার, উপস্থিতি ও নোট দেখতে পারেন।',
         'আপনার সংরক্ষিত নম্বর ও GPA শুধু আপনার অ্যাকাউন্টের জন্য ব্যক্তিগত এবং সার্ভারে তা কার্যকর করা হয়।',
-        'অ্যাপের ভেতরে আর কেউ আপনার ব্যক্তিগত ডেটা দেখতে পারে না। ব্যতিক্রম হলো উপরে বর্ণিত পাবলিক GitHub ব্যাকআপ, যা বন্ধ না হওয়া পর্যন্ত ইন্টারনেটের যে কেউ পড়তে পারে।'
+        'অ্যাপের ভেতরে আর কেউ আপনার ব্যক্তিগত ডেটা দেখতে পারে না, এবং আপনার অ্যাকাউন্টের ডেটা কোথাও প্রকাশ করা হয় না।'
       ]
     },
     {
       h: '৫. আপনার ডেটা কতদিন রাখা হয়, এবং মুছে ফেলা',
       b: [
         'আপনার অ্যাকাউন্ট থাকা পর্যন্ত আমরা আপনার অ্যাকাউন্টের ডেটা রাখি, আর অ্যাকাউন্ট মুছে ফেললে তা মুছে ফেলা হয়।',
-        'অ্যাকাউন্ট মুছতে সাইন ইন অবস্থায় Settings → “Delete my account” ব্যবহার করুন, অথবা অ্যাপের পাবলিক /delete-account পাতায় গিয়ে আপনার বোর্ড রোল ও PIN দিয়ে যাচাই করুন। আপনার অনুরোধ অ্যাডমিনের কাছে সারিতে যায়, তারপর আপনার ব্যক্তিগত ডেটা পুরোপুরি মুছে ফেলা হয়।',
-        'মুছে ফেলার পর যা রাখা হয়: শুধু নামবিহীন (anonymised) একাডেমিক রেকর্ড (যেমন ব্যক্তিগত তথ্য সরানো উপস্থিতি বা রেজাল্টের রেকর্ড)। নাম, রোল, রেজিস্ট্রেশন নম্বর, ফোন, ইমেইল বা PIN হ্যাশ কিছুই রাখা হয় না।',
+        'অ্যাকাউন্ট মুছতে সাইন ইন অবস্থায় Settings → “Delete my account” ব্যবহার করুন, অথবা পাবলিক পাতা www.diplomamate.online/delete-account-এ গিয়ে ইমেইল ও পাসওয়ার্ড দিয়ে যাচাই করুন (পাসওয়ার্ডবিহীন পুরনো অ্যাকাউন্ট: বোর্ড রোল ও PIN)। শিক্ষকরা অ্যাপের ভেতর থেকেই অ্যাকাউন্ট মুছতে পারেন। আপনার অনুরোধ অ্যাডমিনের কাছে সারিতে যায়, তারপর আপনার ব্যক্তিগত ডেটা পুরোপুরি মুছে ফেলা হয়।',
+        'মুছে ফেলার পর যা রাখা হয়: শুধু নামবিহীন (anonymised) একাডেমিক রেকর্ড (যেমন ব্যক্তিগত তথ্য সরানো উপস্থিতি বা রেজাল্টের রেকর্ড)। নাম, রোল, রেজিস্ট্রেশন নম্বর, ফোন, ইমেইল বা পাসওয়ার্ড হ্যাশ কিছুই রাখা হয় না।',
         'অ্যাডমিনের নিষ্ক্রিয় করা আর মুছে ফেলা এক নয়: অ্যাডমিন অ্যাকাউন্ট নিষ্ক্রিয় করতে পারেন, কিন্তু তাতে অ্যাকাউন্টের রেকর্ড থেকে যায়। পুরো মুছে ফেলা শুধু মুছে ফেলার অনুরোধের মাধ্যমেই হয়।'
       ]
     },
@@ -206,24 +203,23 @@ const BN: typeof EN = {
     {
       h: '৭. নিরাপত্তা',
       b: [
-        'PIN শুধু সল্টেড হ্যাশ হিসেবে সংরক্ষণ করা হয়, সরল টেক্সটে কখনোই নয়।',
-        'সাইন-ইনে সেশন টোকেন ব্যবহার হয়, লগইন রুটে হার-সীমা (rate limit) আছে, এবং একাডেমিক ডেটা আপনার কোহর্টের (কলেজ / বিভাগ / সেমিস্টার / শিফট / সেকশন) মধ্যে সীমাবদ্ধ।',
+        'পাসওয়ার্ড শুধু শক্তিশালী সল্টেড হ্যাশ (PBKDF2) হিসেবে সংরক্ষণ করা হয়, সরল টেক্সটে কখনোই নয়।',
+        'সাইন-ইনে সেশন টোকেন ব্যবহার হয়, লগইন রুটে হার-সীমা (rate limit) আছে, এবং একাডেমিক ডেটা আপনার কোহর্টের (কলেজ / বিভাগ / সেমিস্টার / শিফট / সেকশন) মধ্যে সীমাবদ্ধ। অ্যাপ ও সার্ভারের মধ্যে সব যোগাযোগ HTTPS দিয়ে হয়।',
         'অ্যাডমিন সাইন-ইনে অতিরিক্ত সুরক্ষা আছে: ৫ বার ভুল অ্যাডমিন পাসওয়ার্ড দিলে অ্যাকাউন্ট ১৫ মিনিটের জন্য লক হয়, আর ৩ বার ভুল অ্যাডমিন PIN দিলে অ্যাডমিন প্যানেল ৫ ঘণ্টার জন্য লক হয়।',
-        'স্পষ্টভাবে বলা হচ্ছে: অ্যাকাউন্ট স্টোরটি বর্তমানে একটি পাবলিক GitHub রিপোজিটরিতেও কমিট করা হয় (উপরের বাক্স দেখুন), তাই ওই স্টোরের সল্টেড PIN হ্যাশগুলো প্রকাশ্যে পড়া যায়। বর্তমান ব্যবস্থার এটাই সবচেয়ে বড় নিরাপত্তা দুর্বলতা এবং এ কারণেই Supabase-এ স্থানান্তর চলছে। এমন PIN বেছে নিন যা আপনি আর কোথাও ব্যবহার করেন না।'
+        'এমন পাসওয়ার্ড বেছে নিন যা আপনি আর কোথাও ব্যবহার করেন না। অন্য কেউ আপনার পাসওয়ার্ড জেনে গেছে মনে হলে যত তাড়াতাড়ি সম্ভব সাইন-ইন পর্দা থেকে পাসওয়ার্ড রিসেট করুন।'
       ]
     },
     {
       h: '৮. শিশু ও শিক্ষার্থী',
       b: [
-        'DiplomaMate ডিপ্লোমা (BTEB) শিক্ষার্থীদের জন্য, যারা সাধারণত স্কুল শেষ করা বয়স্ক শিক্ষার্থী। ব্যবহারকারীদের সঠিক বয়সসীমা এবং অভিভাবকের সম্মতি সম্পর্কে অবস্থান [PLACEHOLDER — পরিচালকের নিশ্চিত করার বিষয়]।',
+        'DiplomaMate পলিটেকনিক ইনস্টিটিউটের BTEB ডিপ্লোমা শিক্ষার্থী ও শিক্ষকদের জন্য তৈরি।',
         'আপনার বয়স ১৮ বছরের কম হলে অ্যাকাউন্ট খোলার আগে বাবা-মা বা অভিভাবকের কাছে জিজ্ঞাসা করুন।'
       ]
     },
     {
       h: '৯. এই নীতির পরিবর্তন',
       b: [
-        'এই নীতিতে গুরুত্বপূর্ণ পরিবর্তন হলে নতুন সংস্করণ অ্যাপে দেখানো হবে এবং পরের সাইন-আপ বা সাইন-ইনে আবার আপনার সম্মতি চাওয়া হবে। এই পাতার উপরের সংস্করণের তারিখ দেখে বুঝবেন আপনি কোন সংস্করণ পড়ছেন।',
-        'ব্যাকআপ বন্ধ না হওয়া পর্যন্ত উপরের GitHub-ব্যাকআপের ঘোষণা এই নীতিতে থাকবে।'
+        'এই নীতিতে গুরুত্বপূর্ণ পরিবর্তন হলে নতুন সংস্করণ অ্যাপে ও ওয়েবসাইটে দেখানো হবে। এই পাতার উপরের সংস্করণের তারিখ দেখে বুঝবেন আপনি কোন সংস্করণ পড়ছেন।'
       ]
     },
     {
@@ -231,7 +227,7 @@ const BN: typeof EN = {
       b: [
         'ডেটা নিয়ন্ত্রক / পরিচালক: Tanjim Khan।',
         'গোপনীয়তা যোগাযোগের ইমেইল: its.tanjim.06@gmail.com।',
-        'অ্যাকাউন্ট মুছতে Settings → “Delete my account” ব্যবহার করুন অথবা অ্যাপের পাবলিক /delete-account পাতা ব্যবহার করুন।'
+        'অ্যাকাউন্ট মুছতে Settings → “Delete my account” ব্যবহার করুন অথবা পাবলিক পাতা www.diplomamate.online/delete-account ব্যবহার করুন।'
       ]
     }
   ]
@@ -271,12 +267,12 @@ export const PrivacyPolicyScreen: React.FC = () => {
             ))}
           </div>
 
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 space-y-2">
+          <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 space-y-2">
             <p className="text-xs font-bold flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              {L.backupTitle}
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              {L.storageTitle}
             </p>
-            {L.backup.map((p, i) => (
+            {L.storage.map((p, i) => (
               <p key={i} className="text-[11px] leading-relaxed">{p}</p>
             ))}
           </div>

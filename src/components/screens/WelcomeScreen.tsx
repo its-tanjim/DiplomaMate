@@ -67,7 +67,7 @@ const LegalLinks: React.FC = () => {
     </p>
   );
 };
-const CONSENT_VERSION = '2026-11-26';
+const CONSENT_VERSION = '2026-12-20';
 
 const ConsentCheckbox: React.FC<{ checked: boolean; onChange: (v: boolean) => void }> = ({ checked, onChange }) => {
   const { setActiveScreen } = useApp();

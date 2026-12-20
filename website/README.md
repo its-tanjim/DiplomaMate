@@ -86,24 +86,25 @@ backend the app uses:
 
 ## Deploy
 
-The Worker script serves `index.html` only — the data files are fetched from
-GitHub at runtime, so **commit + push first** (so the raw data URLs exist),
-then deploy:
+Since 2026-12-20 www is a Workers **Static Assets** site (Worker
+`diplomamate-website`, `not_found_handling: 404-page`), built by
+`website/build_website.py` into `website-dist/` (gitignored):
 
-1. Edit `index.html` / `website/data/*`, commit, push.
-2. `python3 website/deploy-worker.py`
-3. Verify:
-   - `curl -s -o /dev/null -w "%{http_code}" https://www.diplomamate.online/` → 200
-     and the page contains Syllabus / Polytechnics / CGPA / Results / Notices
-   - `curl -s -o /dev/null -w "%{http_code}" https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/website/data/syllabusData.js` → 200
-   - same for `polytechnics.js` → 200
-   - `https://diplomamate.online/` still serves the app
-   - `https://api.diplomamate.online/api/health` still answers 200
-   - the hero still shows the latest version from `releases/latest.json`
-   - `curl -s https://www.diplomamate.online/robots.txt` returns the
-     robots file (Disallow: /api/), not the homepage HTML; same for
-     `/sitemap.xml` (and for `https://diplomamate.online/robots.txt` +
-     `/sitemap.xml` after the next app Worker deploy)
+1. Edit `website/index.html` / `website/data/*` (legal text lives in the
+   app screens `src/components/screens/PrivacyPolicyScreen.tsx` and
+   `TermsScreen.tsx` — the build extracts it, never edit generated pages).
+2. `python3 website/build_website.py` — generates index + /privacy,
+   /terms, /delete-account, /faq, 404.html, manifest, sitemap, robots,
+   _headers, icons/og-image/favicon, and content-hashed /data/*.js
+   (lazy-loaded by the page; no jsDelivr, no hotlinked images).
+3. Deploy (sandbox helper, token-based):
+   `python3 ~/workspace/custom-connectors/custom.cloudflare/bin/deploy_assets_worker.py deploy --dist website-dist --worker diplomamate-website --not-found-handling 404-page`
+4. Verify: `/` 200, `/privacy` `/terms` `/delete-account` `/faq` 200 with
+   their own content, a random path returns **404**, `/sitemap.xml`
+   lists 5 URLs, `/og-image.png` 200. Apex/admin deploys use the same
+   helper with `--not-found-handling single-page-application` so app
+   deep links (e.g. /privacy) serve the SPA shell.
 
-If the deploy script fails, check the live state first — do not blindly retry a
-deploy that already succeeded.
+The old single-file deploy (`website/deploy-worker.py` and the sandbox
+`deploy_website.py`) is retired — do not use it; it returned the
+homepage for every path.

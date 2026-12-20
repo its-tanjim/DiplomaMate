@@ -38,4 +38,5 @@ name = "diplomamate"
 compatibility_date = "2026-11-23"
 
 [assets]
+not_found_handling = "single-page-application"
 directory = "./dist"

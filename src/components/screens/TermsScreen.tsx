@@ -3,15 +3,16 @@ import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { ArrowLeft, FileText } from 'lucide-react';
 
-// Terms of Service — version 2026-11-26.
-// Grounded ONLY in real app behaviour verified in the 2026-11-26 compliance
-// audit. Facts the audit could not verify are marked [PLACEHOLDER].
+// Terms of Service — version 2026-12-20.
+// Grounded ONLY in real app behaviour. Updated 2026-12-20 for the public
+// website legal pages: email+password accounts (PIN migration-only),
+// either guide teacher OR admin approves captains, Google sign-in live.
 
 type Section = { h: string; b: string[] };
 
 const EN: { title: string; updated: string; intro: string[]; sections: Section[] } = {
   title: 'Terms of Service',
-  updated: 'Last updated: 26 November 2026 · Version 2026-11-26',
+  updated: 'Last updated: 20 December 2026 · Version 2026-12-20',
   intro: [
     'These Terms of Service govern your use of DiplomaMate, an app for BTEB Diploma in Engineering students, teachers, class captains and administrators. By creating an account or using the app, you agree to these terms and to the Privacy Policy.',
     'Operator: Tanjim Khan. Support / contact: its.tanjim.06@gmail.com.'
@@ -26,10 +27,11 @@ const EN: { title: string; updated: string; intro: string[]; sections: Section[]
       ]
     },
     {
-      h: '2. Accounts and PIN',
+      h: '2. Accounts and password',
       b: [
-        'You sign in with your board roll and a 4–6 digit PIN (teachers: phone number or email and PIN). You choose your PIN when you register, and you must keep your roll and PIN secret.',
-        'You are responsible for everything done on your account. If you think someone else knows your PIN, change it as soon as you can and tell the admin.',
+        'You sign up with your name, Gmail address and a password, verify your Gmail, then add your Board Roll, section and shift (registration number is optional). You can also sign in with Google when your Google email matches your account email.',
+        'Keep your password secret. You are responsible for everything done on your account. If you think someone else knows your password, reset it from the sign-in screen as soon as you can.',
+        'Accounts created before passwords existed may still sign in with their old PIN until a password is set; setting a password deletes the old PIN.',
         'Admin sign-in is protected by lockouts: 5 failed admin password attempts lock the account for 15 minutes, and 3 wrong admin PINs lock the admin panel for 5 hours.',
         'We may refuse, suspend or delete accounts that break these terms (see section 9).'
       ]
@@ -57,7 +59,7 @@ const EN: { title: string; updated: string; intro: string[]; sections: Section[]
       h: '5. Class captain verification',
       b: [
         'A student applies to be a class captain by sending a direct approval request to their semester’s guide teacher and the admin — there is no paper form.',
-        'A guide teacher endorses the request with their PIN, and the admin approves, rejects or revokes it.',
+        'Either your semester’s guide teacher or the admin can approve the request — one approval is enough. Either of them can also reject it, and the admin can revoke a captain later.',
         'At most 2 verified captains are allowed per section.',
         'Being a captain is a role inside the app, not an official accreditation from BTEB or your institute.'
       ]
@@ -65,11 +67,11 @@ const EN: { title: string; updated: string; intro: string[]; sections: Section[]
     {
       h: '6. Third-party services',
       b: [
-        'BTEB results come only from BTEB’s own published gazettes (bteb.gov.bd), shown on DiplomaMate’s own result page. Gazettes publish GPA and referred subjects only — no subject marks and no CGPA.',
+        'BTEB results come only from BTEB’s own published gazettes (bteb.gov.bd), shown on DiplomaMate’s own result page. Gazettes publish GPA and referred subjects; a CGPA is shown only when BTEB itself publishes one.',
         'Job listings may link to outside sites (such as Careerjet, Bdjobs or BPSC). Those sites have their own terms and DiplomaMate is not responsible for them.',
-        'Google / Facebook sign-in appears only if it is enabled in the app build. In the current live build neither button appears.',
+        'Google sign-in is available with the same email as your account. Facebook sign-in is not offered.',
         'Cloudflare Turnstile may check that you are not an automated bot when you sign in or sign up.',
-        'Document scanning uses Google’s Gemini API (see Privacy Policy).'
+        'Document scanning and AI study features use Google Gemini / Vertex AI (see Privacy Policy).'
       ]
     },
     {
@@ -82,8 +84,8 @@ const EN: { title: string; updated: string; intro: string[]; sections: Section[]
     {
       h: '8. Availability and data loss',
       b: [
-        'DiplomaMate is provided as a free service with no uptime guarantee. The server runs on Render’s free tier, which sleeps after a period with no visitors — the first load after sleeping can take 30–60 seconds while the server wakes up.',
-        'Sessions are stored in the server’s memory, so a server restart or deploy signs everyone out and you will need to sign in again.',
+        'DiplomaMate is provided as a free service with no uptime guarantee. It runs on free hosting tiers, so the service can occasionally be slow or briefly unavailable.',
+        'A server restart or update can sign everyone out; you may need to sign in again.',
         'Your account data is kept while your account exists. If you delete your account, your personal data is hard-erased and only anonymised academic records are kept (see Privacy Policy, section 5).'
       ]
     },
@@ -92,7 +94,7 @@ const EN: { title: string; updated: string; intro: string[]; sections: Section[]
       b: [
         'An admin may approve, reject, revoke or deactivate accounts, including accounts that break these terms or that were created with false information.',
         'Deactivation stops you signing in, but it is not the same as deletion — the account record is kept. Full erasure happens only through a deletion request (Settings → “Delete my account”, or the public /delete-account page).',
-        'If your account is suspended and you think it is a mistake, contact the support contact above. [PLACEHOLDER — appeal process to be confirmed by the operator.]',
+        'If your account is suspended and you think it is a mistake, contact the support contact above and we will review it.',
         'You can end your use of DiplomaMate at any time by signing out, and you can delete your account as described in the Privacy Policy.'
       ]
     },
@@ -129,7 +131,7 @@ const EN: { title: string; updated: string; intro: string[]; sections: Section[]
 
 const BN: typeof EN = {
   title: 'সেবার শর্তাবলি',
-  updated: 'সর্বশেষ হালনাগাদ: ২৬ নভেম্বর ২০২৬ · সংস্করণ 2026-11-26',
+  updated: 'সর্বশেষ হালনাগাদ: ২০ ডিসেম্বর ২০২৬ · সংস্করণ 2026-12-20',
   intro: [
     'এই সেবার শর্তাবলি DiplomaMate ব্যবহারের নিয়ম নির্ধারণ করে। DiplomaMate BTEB ডিপ্লোমা ইন ইঞ্জিনিয়ারিং শিক্ষার্থী, শিক্ষক, ক্লাস ক্যাপ্টেন এবং অ্যাডমিনদের জন্য একটি অ্যাপ। অ্যাকাউন্ট খুলে বা অ্যাপ ব্যবহার করে আপনি এই শর্তাবলি এবং গোপনীয়তা নীতিতে রাজি হচ্ছেন।',
     'পরিচালক: Tanjim Khan। সহায়তা / যোগাযোগ: its.tanjim.06@gmail.com।'
@@ -144,10 +146,11 @@ const BN: typeof EN = {
       ]
     },
     {
-      h: '২. অ্যাকাউন্ট ও PIN',
+      h: '২. অ্যাকাউন্ট ও পাসওয়ার্ড',
       b: [
-        'আপনি বোর্ড রোল ও ৪–৬ সংখ্যার PIN দিয়ে সাইন ইন করেন (শিক্ষক: ফোন নম্বর বা ইমেইল ও PIN)। নিবন্ধনের সময় আপনি PIN বেছে নেন, এবং আপনার রোল ও PIN গোপন রাখা আপনার দায়িত্ব।',
-        'আপনার অ্যাকাউন্ট দিয়ে যা করা হয় তার দায় আপনার। অন্য কেউ আপনার PIN জেনে গেছে মনে হলে যত তাড়াতাড়ি সম্ভব PIN বদলে ফেলুন এবং অ্যাডমিনকে জানান।',
+        'আপনি নাম, Gmail ঠিকানা ও পাসওয়ার্ড দিয়ে সাইন আপ করেন, Gmail যাচাই করেন, তারপর বোর্ড রোল, সেকশন ও শিফট যোগ করেন (রেজিস্ট্রেশন নম্বর ঐচ্ছিক)। আপনার Google ইমেইল অ্যাকাউন্টের ইমেইলের সঙ্গে মিললে Google দিয়েও সাইন ইন করতে পারেন।',
+        'আপনার পাসওয়ার্ড গোপন রাখুন। আপনার অ্যাকাউন্ট দিয়ে যা করা হয় তার দায় আপনার। অন্য কেউ আপনার পাসওয়ার্ড জেনে গেছে মনে হলে যত তাড়াতাড়ি সম্ভব সাইন-ইন পর্দা থেকে পাসওয়ার্ড রিসেট করুন।',
+        'পাসওয়ার্ড চালু হওয়ার আগে তৈরি অ্যাকাউন্ট পাসওয়ার্ড সেট না করা পর্যন্ত পুরনো PIN দিয়ে সাইন ইন করতে পারে; পাসওয়ার্ড সেট করলেই পুরনো PIN মুছে যায়।',
         'অ্যাডমিন সাইন-ইনে লকআউট সুরক্ষা আছে: ৫ বার ভুল অ্যাডমিন পাসওয়ার্ড দিলে অ্যাকাউন্ট ১৫ মিনিটের জন্য লক হয়, আর ৩ বার ভুল অ্যাডমিন PIN দিলে অ্যাডমিন প্যানেল ৫ ঘণ্টার জন্য লক হয়।',
         'এই শর্ত ভঙ্গকারী অ্যাকাউন্ট আমরা প্রত্যাখ্যান, স্থগিত বা মুছে ফেলতে পারি (৯ নম্বর ধারা দেখুন)।'
       ]
@@ -175,7 +178,7 @@ const BN: typeof EN = {
       h: '৫. ক্লাস ক্যাপ্টেন যাচাইকরণ',
       b: [
         'শিক্ষার্থী ক্লাস ক্যাপ্টেন হতে তার সেমিস্টারের গাইড শিক্ষক ও অ্যাডমিনের কাছে সরাসরি অনুমোদনের অনুরোধ পাঠায় — কোনো কাগজের ফরম নেই।',
-        'গাইড শিক্ষক তার PIN দিয়ে অনুরোধে অনুমোদন দেন, এবং অ্যাডমিন তা অনুমোদন, প্রত্যাখ্যান বা বাতিল করেন।',
+        'আপনার সেমিস্টারের গাইড শিক্ষক অথবা অ্যাডমিন — যেকোনো একজন অনুমোদন দিলেই অনুরোধ অনুমোদিত হয়। যেকোনো একজন তা প্রত্যাখ্যানও করতে পারেন, এবং অ্যাডমিন পরে ক্যাপ্টেনের ভূমিকা বাতিল করতে পারেন।',
         'প্রতি সেকশনে সর্বোচ্চ ২ জন যাচাইকৃত ক্যাপ্টেন থাকতে পারে।',
         'ক্যাপ্টেন হওয়া অ্যাপের ভেতরের একটি ভূমিকা, BTEB বা আপনার ইনস্টিটিউটের কোনো অফিসিয়াল স্বীকৃতি নয়।'
       ]
@@ -183,11 +186,11 @@ const BN: typeof EN = {
     {
       h: '৬. তৃতীয় পক্ষের সেবা',
       b: [
-        'BTEB-এর ফলাফল শুধু BTEB-এর নিজস্ব প্রকাশিত গেজেট (bteb.gov.bd) থেকে আসে এবং DiplomaMate-এর নিজের ফলাফল পেজে দেখানো হয়। গেজেটে শুধু GPA ও রেফার্ড বিষয় প্রকাশিত হয় — বিষয়ভিত্তিক নম্বর ও CGPA থাকে না।',
+        'BTEB-এর ফলাফল শুধু BTEB-এর নিজস্ব প্রকাশিত গেজেট (bteb.gov.bd) থেকে আসে এবং DiplomaMate-এর নিজের ফলাফল পেজে দেখানো হয়। গেজেটে GPA ও রেফার্ড বিষয় প্রকাশিত হয়; CGPA তখনই দেখানো হয় যখন BTEB নিজে তা প্রকাশ করে।',
         'চাকরির তালিকা বাইরের সাইটের (যেমন Careerjet, Bdjobs বা BPSC) লিংক দিতে পারে। ওই সাইটগুলোর নিজস্ব শর্ত আছে এবং DiplomaMate সেগুলোর জন্য দায়ী নয়।',
-        'Google / Facebook সাইন-ইন তখনই দেখা যায় যখন অ্যাপের বিল্ডে তা চালু থাকে। বর্তমান লাইভ সংস্করণে কোনো বোতামই দেখা যায় না।',
+        'আপনার অ্যাকাউন্টের ইমেইলের সঙ্গে মিল থাকলে Google সাইন-ইন ব্যবহার করা যায়। Facebook সাইন-ইন দেওয়া হয় না।',
         'সাইন-ইন বা সাইন-আপের সময় আপনি স্বয়ংক্রিয় বট নন তা যাচাই করতে Cloudflare Turnstile ব্যবহার হতে পারে।',
-        'ডকুমেন্ট স্ক্যানে Google-এর Gemini API ব্যবহার হয় (গোপনীয়তা নীতি দেখুন)।'
+        'ডকুমেন্ট স্ক্যান ও AI স্টাডি ফিচারে Google Gemini / Vertex AI ব্যবহার হয় (গোপনীয়তা নীতি দেখুন)।'
       ]
     },
     {
@@ -200,8 +203,8 @@ const BN: typeof EN = {
     {
       h: '৮. প্রাপ্যতা ও ডেটা হারানো',
       b: [
-        'DiplomaMate একটি বিনামূল্যের সেবা, আপটাইমের কোনো নিশ্চয়তা নেই। সার্ভার Render-এর বিনামূল্যের স্তরে চলে, যা কিছুক্ষণ দর্শক না থাকলে ঘুমিয়ে যায় — ঘুম থেকে ওঠার পর প্রথম লোডে ৩০–৬০ সেকেন্ড লাগতে পারে।',
-        'সেশন সার্ভারের মেমোরিতে থাকে, তাই সার্ভার রিস্টার্ট বা ডিপ্লয় হলে সবাই সাইন আউট হয়ে যান এবং আবার সাইন ইন করতে হয়।',
+        'DiplomaMate একটি বিনামূল্যের সেবা, আপটাইমের কোনো নিশ্চয়তা নেই। এটি বিনামূল্যের হোস্টিং স্তরে চলে, তাই সেবা মাঝে মাঝে ধীর বা স্বল্প সময়ের জন্য অনুপলব্ধ হতে পারে।',
+        'সার্ভার রিস্টার্ট বা হালনাগাদ হলে সবাই সাইন আউট হয়ে যেতে পারেন; আবার সাইন ইন করতে হতে পারে।',
         'আপনার অ্যাকাউন্ট থাকা পর্যন্ত আপনার অ্যাকাউন্টের ডেটা রাখা হয়। অ্যাকাউন্ট মুছে ফেললে আপনার ব্যক্তিগত ডেটা পুরোপুরি মুছে ফেলা হয় এবং শুধু নামবিহীন একাডেমিক রেকর্ড রাখা হয় (গোপনীয়তা নীতির ৫ নম্বর ধারা দেখুন)।'
       ]
     },
@@ -210,7 +213,7 @@ const BN: typeof EN = {
       b: [
         'অ্যাডমিন অ্যাকাউন্ট অনুমোদন, প্রত্যাখ্যান, বাতিল বা নিষ্ক্রিয় করতে পারেন — যেমন এই শর্ত ভঙ্গকারী বা ভুয়া তথ্য দিয়ে তৈরি অ্যাকাউন্ট।',
         'নিষ্ক্রিয় করলে আপনি আর সাইন ইন করতে পারবেন না, তবে এটি মুছে ফেলার সমান নয় — অ্যাকাউন্টের রেকর্ড থেকে যায়। পুরো মুছে ফেলা শুধু মুছে ফেলার অনুরোধের মাধ্যমে হয় (Settings → “Delete my account”, অথবা পাবলিক /delete-account পাতা)।',
-        'আপনার অ্যাকাউন্ট স্থগিত হলে এবং তা ভুল মনে হলে উপরের সহায়তা যোগাযোগে জানান। [PLACEHOLDER — আপিল প্রক্রিয়া পরিচালকের নিশ্চিত করার বিষয়।]',
+        'আপনার অ্যাকাউন্ট স্থগিত হলে এবং তা ভুল মনে হলে উপরের সহায়তা যোগাযোগে জানান; আমরা তা পর্যালোচনা করব।',
         'আপনি যেকোনো সময় সাইন আউট করে DiplomaMate ব্যবহার বন্ধ করতে পারেন, এবং গোপনীয়তা নীতিতে বর্ণিতভাবে অ্যাকাউন্ট মুছে ফেলতে পারেন।'
       ]
     },
