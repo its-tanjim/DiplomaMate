@@ -19,6 +19,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from datetime import date
 from pathlib import Path
 
@@ -127,7 +128,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;margin-top:8px}
 NAV = """<header><div class="wrap header-in">
 <a class="brand" href="/"><img src="/icons/logo-192.png" alt="DiplomaMate logo" width="36" height="36">DiplomaMate</a>
 <nav aria-label="Main">
-<a href="/">Home</a><a href="/#booklists">Booklists</a><a href="/#cgpa">CGPA</a><a href="/#results">Results</a><a href="/#polytechnics">Polytechnics</a><a href="/faq">FAQ</a>
+<a href="/">Home</a><a href="/booklists/">Booklists</a><a href="/cgpa/">CGPA</a><a href="/results/">Results</a><a href="/polytechnics/">Polytechnics</a><a href="/faq">FAQ</a>
 <a class="btn" href="https://diplomamate.online/">Open App</a>
 </nav></div></header>"""
 
@@ -136,6 +137,7 @@ FOOTER = """<footer><div class="wrap">
 <div><h3>DiplomaMate</h3><p style="color:var(--muted);font-size:14.5px;max-width:320px">The all-in-one app for BTEB Diploma in Engineering students in Bangladesh.</p>
 <p style="color:var(--muted);font-size:14.5px;margin-top:8px">Operated by Tanjim Khan<br>Contact: <a href="mailto:its.tanjim.06@gmail.com" style="display:inline;padding:0">its.tanjim.06@gmail.com</a></p></div>
 <div><h3>App</h3><a href="https://diplomamate.online/">Open Web App</a><a href="/#download">Download APK</a><a href="/faq">FAQ</a></div>
+<div><h3>Tools</h3><a href="/booklists/">Booklists</a><a href="/cgpa/">CGPA Calculator</a><a href="/results/">Check Results</a><a href="/polytechnics/">Government Polytechnics</a></div>
 <div><h3>Legal</h3><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/delete-account">Delete My Account</a></div>
 </div>
 <div class="foot-bottom"><span>&copy; 2026 DiplomaMate. All rights reserved.</span><span>Results: BTEB Official Gazette &middot; BTEB Result Zone &middot; Official BTEB</span></div>
@@ -172,7 +174,7 @@ def esc(s):
     return htmlmod.escape(str(s), quote=True)
 
 
-def page(title, description, path, body, jsonld=None, extra_head=""):
+def page(title, description, path, body, jsonld=None, extra_head="", extra_css=""):
     ld = ""
     if jsonld:
         ld = ('<script type="application/ld+json">'
@@ -202,7 +204,7 @@ def page(title, description, path, body, jsonld=None, extra_head=""):
 <link rel="icon" type="image/png" href="/icons/logo-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/icons/logo-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
-{ld}{extra_head}<style>{CSS}</style>
+{ld}{extra_head}<style>{CSS}{extra_css}</style>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -514,6 +516,703 @@ def build_images():
     img.save(DIST / "og-image.png")
 
 
+# ------------------------------------------------------------------- phase 1
+# Generated SEO pages (2026-12-20, Phase 1): one static page per
+# technology/semester/regulation booklist, one per government polytechnic,
+# plus standalone /cgpa/ and /results/. Subjects come from the live catalog
+# API at build time (the app's source of truth) with the static website/data
+# files as fallback; only combos that have subjects get a page.
+
+import re as _re
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+API_BASE = "https://api.diplomamate.online"
+
+P1_CSS = """
+.lead{color:#222;font-size:17px}
+.bn-line{color:var(--muted);font-size:15px;margin-bottom:14px}
+.meta-chips{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.chip{background:var(--tint);border:1px solid #c7def7;color:var(--primary-dark);border-radius:999px;padding:5px 12px;font-size:13.5px;font-weight:700}
+.switcher{margin:18px 0}
+.switcher h2{font-size:14px;margin:0 0 8px;color:var(--muted);letter-spacing:.03em;text-transform:uppercase}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;font-weight:700;font-size:14.5px;color:var(--ink)}
+.pill:hover{border-color:var(--primary);text-decoration:none}
+.pill.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.pill small{font-weight:600;color:var(--muted);margin-left:6px}
+.pill.on small{color:#dbeafe}
+.table-wrap{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:14px}
+table.data{width:100%;border-collapse:collapse;font-size:15px;background:#fff}
+table.data th{background:var(--tint);color:var(--primary-dark);text-align:left;padding:10px 12px;font-size:13px;letter-spacing:.03em;white-space:nowrap}
+table.data td{padding:9px 12px;border-top:1px solid var(--line)}
+table.data tr.total td{font-weight:800;background:#f8fafc}
+table.data td.num,table.data th.num{text-align:center}
+.src-note{color:var(--muted);font-size:13.5px;margin-top:14px}
+.cta-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0}
+@media(max-width:720px){.cta-grid{grid-template-columns:1fr}}
+.cta-card{border:1px solid var(--line);border-radius:16px;padding:16px;background:#fff}
+.cta-card h3{font-size:16px;margin-bottom:6px}
+.cta-card p{color:var(--muted);font-size:14px;margin-bottom:10px}
+.tech-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:18px 0}
+.tech-card{display:block;border:1px solid var(--line);border-radius:16px;padding:16px;background:#fff;color:var(--ink)}
+.tech-card:hover{border-color:var(--primary);text-decoration:none}
+.tech-card h3{font-size:16.5px;margin-bottom:4px}
+.tech-card .bn{color:var(--muted);font-size:14px}
+.tech-card .meta{color:var(--muted);font-size:13.5px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+.fact{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:#fff}
+.fact .k{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.05em;text-transform:uppercase}
+.fact .v{font-size:16.5px;font-weight:700;margin-top:2px}
+.dept-chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.search-row{margin:16px 0}
+.search-row input{width:100%;font:inherit;font-size:16px;border:1px solid #d1d1d6;border-radius:12px;padding:12px 14px;min-height:48px;background:#fff}
+.div-head{font-size:20px;margin:26px 0 10px}
+"""
+
+ORDINAL = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th", 6: "6th", 7: "7th", 8: "8th"}
+BN_ORDINAL = {1: "১ম", 2: "২য়", 3: "৩য়", 4: "৪র্থ", 5: "৫ম", 6: "৬ষ্ঠ", 7: "৭ম", 8: "৮ম"}
+BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+
+TECH_SLUGS = {
+    "tech_civil": "civil", "tech_electrical": "electrical", "tech_mechanical": "mechanical",
+    "tech_cst": "cst", "tech_electronics": "electronics", "tech_architecture": "architecture",
+    "tech_automobile": "automobile", "tech_power": "power", "tech_rac": "rac",
+    "tech_telecom": "telecommunication", "tech_chemical": "chemical", "tech_food": "food",
+    "tech_environmental": "environmental", "tech_electromedical": "electro-medical",
+    "tech_mechatronics": "mechatronics", "tech_dtnt": "dtnt",
+    "tech_instrumentation": "instrumentation", "tech_mining": "mining",
+    "tech_construction": "construction",
+}
+DEPT_CODE_TO_API_TECH = {
+    "61": "tech_architecture", "62": "tech_civil", "63": "tech_construction",
+    "64": "tech_civil", "66": "tech_telecom", "67": "tech_electrical",
+    "68": "tech_electronics", "69": "tech_power", "70": "tech_mechanical",
+    "71": "tech_automobile", "72": "tech_rac", "73": "tech_chemical",
+    "74": "tech_food", "75": "tech_environmental", "79": "tech_mechatronics",
+    "80": "tech_instrumentation", "81": "tech_mining", "85": "tech_cst",
+    "86": "tech_dtnt", "87": "tech_electromedical",
+}
+DEPT_NAME_TO_SLUG = {
+    "Architecture": "architecture", "Automobile Technology": "automobile",
+    "Chemical Technology": "chemical", "Civil Technology": "civil",
+    "Computer Science & Technology": "cst", "Construction Technology": "construction",
+    "Data Telecommunication & Network": "dtnt", "Electrical Technology": "electrical",
+    "Electro-Medical Technology": "electro-medical", "Electromedical Technology": "electro-medical",
+    "Electronics Technology": "electronics", "Environmental Technology": "environmental",
+    "Food Technology": "food", "Mechanical Technology": "mechanical",
+    "Mining and Mine Survey": "mining", "Power Technology": "power",
+    "Refrigeration & Air Conditioning": "rac", "Telecommunication": "telecommunication",
+}
+
+
+_API_CACHE_FILE = SITE / ".api-cache.json"
+_API_CACHE = {}
+if _API_CACHE_FILE.exists():
+    try:
+        _API_CACHE = json.loads(_API_CACHE_FILE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        _API_CACHE = {}
+_CACHE_MAX_AGE = 6 * 3600
+
+
+def _save_api_cache():
+    try:
+        _API_CACHE_FILE.write_text(json.dumps(_API_CACHE), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def fetch_json(url, retries=4):
+    # curl (not urllib): the sandbox egress proxy closes urllib connections.
+    # Responses are cached on disk for 6h so rebuilds stay far below the
+    # API rate limit; DM_FRESH=1 bypasses the cache.
+    import os
+    if os.environ.get("DM_FRESH") != "1":
+        hit = _API_CACHE.get(url)
+        if hit and time.time() - hit.get("ts", 0) < _CACHE_MAX_AGE:
+            return hit["data"]
+    err = ""
+    for i in range(retries):
+        try:
+            out = subprocess.run(
+                ["curl", "-s", "--max-time", "30", "-w", "\n%{http_code}",
+                 "-H", "User-Agent: DiplomaMate-website-build", url],
+                capture_output=True, text=True, timeout=40)
+            body, _, code = out.stdout.rpartition("\n")
+            if code.strip() == "429":
+                err = "429 rate limited"
+                time.sleep(20)
+                continue
+            if out.returncode == 0 and body.strip():
+                data = json.loads(body)
+                _API_CACHE[url] = {"ts": time.time(), "data": data}
+                return data
+            err = out.stderr.strip()[:120]
+        except Exception as e:  # noqa: BLE001 - caller decides how to handle None
+            err = str(e)
+        if i < retries - 1:
+            time.sleep(2)
+    print(f"  fetch failed {url}: {err}")
+    return None
+
+
+def load_static_data():
+    node = shutil.which("node")
+    script = (
+        "const fs=require('fs'),vm=require('vm');const ctx={};vm.createContext(ctx);"
+        "const run=(f,capture)=>{vm.runInContext(fs.readFileSync(f,'utf8')+capture,ctx);};"
+        "run(process.argv[1],';globalThis.__T=TECHNOLOGIES_DATA;globalThis.__S=SYLLABUS_DATA;');"
+        "run(process.argv[2],';globalThis.__P=POLYTECHNIC_DATA;');"
+        "process.stdout.write(JSON.stringify({T:ctx.__T,S:ctx.__S,P:ctx.__P}));"
+    )
+    out = subprocess.run(
+        [node, "-e", script, str(SITE / "data" / "syllabusData.js"), str(SITE / "data" / "polytechnics.js")],
+        capture_output=True, text=True, check=True)
+    d = json.loads(out.stdout)
+    return d["T"], d["S"], d["P"]
+
+
+def fmt_num(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    return str(int(f)) if f == int(f) else ("%g" % f)
+
+
+def slugify(name):
+    s = _re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return s or "institute"
+
+
+def crumb_html(items):
+    parts = []
+    for i, (label, href) in enumerate(items):
+        if href and i < len(items) - 1:
+            parts.append(f'<a href="{href}">{esc(label)}</a>')
+        else:
+            parts.append(esc(label))
+    return '<nav class="crumb" aria-label="Breadcrumb">' + " &rsaquo; ".join(parts) + "</nav>"
+
+
+def crumb_ld(items):
+    return {"@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": i + 1, "name": label, "item": BASE + href}
+        for i, (label, href) in enumerate(items)]}
+
+
+def cta_grid():
+    return """<div class="cta-grid">
+<div class="cta-card"><h3>CGPA Calculator</h3><p>Work out your CGPA with the official BTEB semester weights for your regulation.</p><a class="btn" href="/cgpa/">Calculate CGPA</a></div>
+<div class="cta-card"><h3>Check Your Result</h3><p>See your Diploma in Engineering gazette result by Board Roll.</p><a class="btn" href="/results/">Check Result</a></div>
+<div class="cta-card"><h3>DiplomaMate App</h3><p>Routines, attendance, notices, notes and results — free for BTEB diploma students.</p><a class="btn" href="https://diplomamate.online/">Open App</a></div>
+</div>"""
+
+
+def norm_subject(r):
+    return {
+        "code": str(r.get("subject_code") or r.get("code") or ""),
+        "name": str(r.get("subject_name") or r.get("name") or r.get("title") or ""),
+        "t": r.get("theory_per_week", r.get("t", 0)),
+        "p": r.get("practical_per_week", r.get("p", 0)),
+        "c": r.get("credits", r.get("credit", r.get("c", 0))),
+        "marks": r.get("marks", 0),
+    }
+
+
+def build_phase1_pages():
+    files = {}
+    urls = []
+    techs_static, syllabus_static, poly_static = load_static_data()
+    static_by_api = {}
+    for t in techs_static:
+        api_key = DEPT_CODE_TO_API_TECH.get(str(t.get("code", "")))
+        if api_key:
+            static_by_api[api_key] = t
+
+    coverage = fetch_json(API_BASE + "/api/catalog/coverage", retries=6)
+    techs = []
+    if not (coverage and coverage.get("technologies")):
+        raise SystemExit("catalog coverage API unavailable — build aborted rather than deploy a degraded site")
+    if coverage and coverage.get("technologies"):
+        for t in coverage["technologies"]:
+            key = t["technology_key"]
+            meta = static_by_api.get(key, {})
+            techs.append({
+                "key": key, "slug": TECH_SLUGS.get(key, slugify(t["technology"])),
+                "name": t["technology"], "short": t.get("shortCode") or meta.get("short") or "",
+                "bn_name": meta.get("bn_name", ""), "description": meta.get("description", ""),
+                "total2022": meta.get("totalCredits2022"), "total2016": meta.get("totalCredits2016"),
+                "regs": {reg: sorted(v.get("availableSemesters") or [])
+                         for reg, v in (t.get("regulations") or {}).items()},
+                "static_id": meta.get("id"),
+            })
+    else:
+        print("  coverage API unavailable — deriving combos from static data")
+        for t in techs_static:
+            api_key = DEPT_CODE_TO_API_TECH.get(str(t.get("code", "")))
+            if not api_key:
+                continue
+            regs = {}
+            for reg, by_tech in syllabus_static.items():
+                sems = sorted(int(s) for s, items in (by_tech.get(t["id"]) or {}).items() if items)
+                if sems:
+                    regs[reg] = sems
+            techs.append({
+                "key": api_key, "slug": TECH_SLUGS.get(api_key, t["id"]),
+                "name": t["name"], "short": t.get("short", ""), "bn_name": t.get("bn_name", ""),
+                "description": t.get("description", ""), "total2022": t.get("totalCredits2022"),
+                "total2016": t.get("totalCredits2016"), "regs": regs, "static_id": t["id"],
+            })
+
+    combos = [(t, reg, sem) for t in techs for reg, sems in t["regs"].items() for sem in sems]
+
+    def load_combo(combo):
+        t, reg, sem = combo
+        subs = []
+        d = fetch_json(f"{API_BASE}/api/catalog/subjects?technology={t['key']}&regulation={reg}&semester={sem}")
+        fetch_failed = d is None
+        if d and d.get("records"):
+            subs = [norm_subject(r) for r in d["records"]]
+        if not subs and t.get("static_id"):
+            raw = (syllabus_static.get(reg, {}).get(t["static_id"], {}) or {}).get(str(sem)) or []
+            subs = [norm_subject(r) for r in raw]
+        subs = [s for s in subs if s["code"] and s["name"]]
+        subs.sort(key=lambda s: s["code"])
+        return combo, subs, fetch_failed
+
+    booklists = {}
+    retry_combos = []
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for combo, subs, fetch_failed in ex.map(load_combo, combos):
+            if subs:
+                booklists[(combo[0]["key"], combo[1], combo[2])] = subs
+            elif fetch_failed:
+                retry_combos.append(combo)
+    still_failed = []
+    for combo in retry_combos:
+        _, subs, fetch_failed = load_combo(combo)
+        if subs:
+            booklists[(combo[0]["key"], combo[1], combo[2])] = subs
+        elif fetch_failed:
+            still_failed.append((combo[0]["key"], combo[1], combo[2]))
+    _save_api_cache()
+    if still_failed:
+        raise SystemExit(f"subjects fetch failed for {still_failed} — build aborted rather than deploy missing pages")
+    print(f"  booklist combos with subjects: {len(booklists)} of {len(combos)}")
+    missing = [(t["key"], reg, sem) for t, reg, sem in combos if (t["key"], reg, sem) not in booklists]
+    if missing:
+        print(f"  combos with no subjects in API or static data (no page generated): {missing}")
+
+    def bl_url(t, reg, sem):
+        return f"/booklists/{t['slug']}/{ORDINAL[sem]}-semester/{reg}/"
+
+    def has(t, reg, sem):
+        return (t["key"], reg, sem) in booklists
+
+    # --- individual booklist pages
+    for (key, reg, sem), subs in sorted(booklists.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
+        t = next(x for x in techs if x["key"] == key)
+        url = bl_url(t, reg, sem)
+        total_c = sum(float(s["c"] or 0) for s in subs)
+        total_m = sum(float(s["marks"] or 0) for s in subs)
+        rows = "".join(
+            f'<tr><td>{esc(s["code"])}</td><td>{esc(s["name"])}</td>'
+            f'<td class="num">{fmt_num(s["t"])}</td><td class="num">{fmt_num(s["p"])}</td>'
+            f'<td class="num">{fmt_num(s["c"])}</td><td class="num">{fmt_num(s["marks"])}</td></tr>'
+            for s in subs)
+        sem_pills = "".join(
+            f'<span class="pill on" aria-current="page">{ORDINAL[s]}</span>' if s == sem else
+            f'<a class="pill" href="{bl_url(t, reg, s)}">{ORDINAL[s]}</a>'
+            for s in t["regs"].get(reg, []) if has(t, reg, s))
+        other_reg = "2016" if reg == "2022" else "2022"
+        reg_pills = f'<span class="pill on" aria-current="page">{reg}</span>'
+        if has(t, other_reg, sem):
+            reg_pills += f'<a class="pill" href="{bl_url(t, other_reg, sem)}">{other_reg}</a>'
+        tech_pills = "".join(
+            f'<a class="pill" href="{bl_url(o, reg, sem) if has(o, reg, sem) else "/booklists/" + o["slug"] + "/"}">{esc(o["short"] or o["name"])}</a>'
+            for o in techs if o["key"] != t["key"])
+        bn_line = ""
+        if t["bn_name"]:
+            bn_line = (f'<p class="bn-line" lang="bn">{esc(t["bn_name"])} — {BN_ORDINAL[sem]} সেমিস্টার '
+                       f'বইয়ের তালিকা ({reg.translate(BN_DIGITS)} রেগুলেশন)</p>')
+        title = f"{t['short']} {ORDINAL[sem]} Semester Booklist {reg} — {t['name']} | DiplomaMate"
+        desc = (f"{t['name']} {ORDINAL[sem]} semester subject list for BTEB Regulation {reg}: "
+                f"{len(subs)} subjects with codes, credits and marks ({fmt_num(total_c)} credits, "
+                f"{fmt_num(total_m)} marks).")
+        ld = {"@context": "https://schema.org", "@graph": [
+            crumb_ld([("Home", "/"), ("Booklists", "/booklists/"), (t["name"], f"/booklists/{t['slug']}/"),
+                      (f"{ORDINAL[sem]} Semester {reg}", url)]),
+            {"@type": "ItemList", "name": f"{t['name']} {ORDINAL[sem]} Semester Subjects ({reg})",
+             "numberOfItems": len(subs),
+             "itemListElement": [{"@type": "ListItem", "position": i + 1,
+                                  "name": f"{s['code']} {s['name']}"} for i, s in enumerate(subs)]},
+        ]}
+        body = f"""{crumb_html([("Home", "/"), ("Booklists", "/booklists/"), (t["name"], f"/booklists/{t['slug']}/"), (f"{ORDINAL[sem]} Semester {reg}", url)])}
+<div class="card">
+<h1>{esc(t['name'])} — {ORDINAL[sem]} Semester Booklist ({reg} Regulation)</h1>
+{bn_line}
+<p class="lead">All {len(subs)} subjects of {esc(t['name'])} {ORDINAL[sem]} semester under the BTEB {reg} regulation, with subject codes, weekly theory/practical periods, credits and marks.</p>
+<div class="meta-chips"><span class="chip">{len(subs)} subjects</span><span class="chip">{fmt_num(total_c)} credits</span><span class="chip">{fmt_num(total_m)} total marks</span><span class="chip">Regulation {reg}</span></div>
+<div class="table-wrap"><table class="data">
+<thead><tr><th>Code</th><th>Subject</th><th class="num">T</th><th class="num">P</th><th class="num">C</th><th class="num">Marks</th></tr></thead>
+<tbody>{rows}<tr class="total"><td colspan="4">Total — {len(subs)} subjects</td><td class="num">{fmt_num(total_c)}</td><td class="num">{fmt_num(total_m)}</td></tr></tbody>
+</table></div>
+<p class="src-note">T = theory periods/week, P = practical periods/week, C = credits. Source: BTEB curriculum (bteb.gov.bd), as shown in the DiplomaMate app. Always confirm with your institute's notice board for session-specific changes.</p>
+<div class="switcher"><h2>Semester</h2><div class="pills">{sem_pills}</div></div>
+<div class="switcher"><h2>Regulation</h2><div class="pills">{reg_pills}</div></div>
+<div class="switcher"><h2>Other technologies</h2><div class="pills">{tech_pills}</div></div>
+</div>
+{cta_grid()}"""
+        files[url.lstrip("/") + "index.html"] = page(title, desc, url, body, jsonld=ld, extra_css=P1_CSS)
+        urls.append(url)
+
+    # --- technology index pages
+    for t in techs:
+        url = f"/booklists/{t['slug']}/"
+        rows = ""
+        for sem in range(1, 9):
+            cells = ""
+            for reg in ("2022", "2016"):
+                subs = booklists.get((t["key"], reg, sem))
+                if subs:
+                    cells += f'<td><a href="{bl_url(t, reg, sem)}">{ORDINAL[sem]} semester — {len(subs)} subjects</a></td>'
+                else:
+                    cells += '<td class="num">—</td>'
+            rows += f"<tr><td>{ORDINAL[sem]}</td>{cells}</tr>"
+        total_subs = sum(len(v) for (kk, _, _), v in booklists.items() if kk == t["key"])
+        bn_line = f'<p class="bn-line" lang="bn">{esc(t["bn_name"])} — সব সেমিস্টারের বইয়ের তালিকা</p>' if t["bn_name"] else ""
+        desc_text = f'<p class="lead">{esc(t["description"])}</p>' if t["description"] else ""
+        credit_note = ""
+        if t.get("total2022"):
+            credit_note = f'<span class="chip">2022: {fmt_num(t["total2022"])} total credits</span>'
+        if t.get("total2016"):
+            credit_note += f'<span class="chip">2016: {fmt_num(t["total2016"])} total credits</span>'
+        other = "".join(f'<a class="pill" href="/booklists/{o["slug"]}/">{esc(o["short"] or o["name"])}</a>'
+                        for o in techs if o["key"] != t["key"])
+        title = f"{t['name']} Booklists — All Semesters (2022 & 2016) | DiplomaMate"
+        desc = (f"{t['name']} subject lists for every semester under BTEB Regulation 2022 and 2016 — "
+                f"{total_subs} subjects with codes, credits and marks.")
+        ld = {"@context": "https://schema.org", "@graph": [
+            crumb_ld([("Home", "/"), ("Booklists", "/booklists/"), (t["name"], url)])]}
+        body = f"""{crumb_html([("Home", "/"), ("Booklists", "/booklists/"), (t["name"], url)])}
+<div class="card">
+<h1>{esc(t['name'])} Booklists</h1>
+{bn_line}{desc_text}
+<div class="meta-chips"><span class="chip">{total_subs} subjects listed</span>{credit_note}</div>
+<div class="table-wrap"><table class="data">
+<thead><tr><th>Semester</th><th>Regulation 2022</th><th>Regulation 2016</th></tr></thead>
+<tbody>{rows}</tbody></table></div>
+<p class="src-note">Subject lists follow the BTEB curriculum for Diploma in Engineering. Regulation 2022 covers semesters 1–8; Regulation 2016 lists are shown where the board publishes them.</p>
+<div class="switcher"><h2>Other technologies</h2><div class="pills">{other}</div></div>
+</div>
+{cta_grid()}"""
+        files[url.lstrip("/") + "index.html"] = page(title, desc, url, body, jsonld=ld, extra_css=P1_CSS)
+        urls.append(url)
+
+    # --- booklists index
+    cards = ""
+    for t in sorted(techs, key=lambda x: x["name"]):
+        n_pages = sum(1 for (kk, _, _) in booklists if kk == t["key"])
+        n_subs = sum(len(v) for (kk, _, _), v in booklists.items() if kk == t["key"])
+        bn = f'<div class="bn" lang="bn">{esc(t["bn_name"])}</div>' if t["bn_name"] else ""
+        cards += (f'<a class="tech-card" href="/booklists/{t["slug"]}/"><h3>{esc(t["name"])}</h3>{bn}'
+                  f'<div class="meta">{n_pages} semester lists &middot; {n_subs} subjects</div></a>')
+    title = "BTEB Diploma Booklists — All Technologies & Semesters | DiplomaMate"
+    desc = ("Subject lists (booklists) for every BTEB Diploma in Engineering technology and semester — "
+            "Regulation 2022 and 2016, with subject codes, credits and marks.")
+    ld = {"@context": "https://schema.org", "@graph": [crumb_ld([("Home", "/"), ("Booklists", "/booklists/")])]}
+    body = f"""{crumb_html([("Home", "/"), ("Booklists", "/booklists/")])}
+<div class="card">
+<h1>BTEB Diploma Booklists</h1>
+<p class="bn-line" lang="bn">সব টেকনোলজি ও সেমিস্টারের বইয়ের তালিকা — বিষয়ের কোড, ক্রেডিট ও নম্বরসহ।</p>
+<p class="lead">Pick your technology to see the subject list of every semester under BTEB Regulation 2022 and 2016 — subject codes, weekly periods, credits and marks, exactly as the DiplomaMate app shows them.</p>
+<div class="tech-grid">{cards}</div>
+<p class="src-note">Source: BTEB curriculum (bteb.gov.bd). Lists are generated from the same catalog the app uses.</p>
+</div>
+{cta_grid()}"""
+    files["booklists/index.html"] = page(title, desc, "/booklists/", body, jsonld=ld, extra_css=P1_CSS)
+    urls.append("/booklists/")
+
+    # --- polytechnics
+    poly = fetch_json(API_BASE + "/api/polytechnics")
+    institutes = (poly or {}).get("institutes") or poly_static
+    slugs = {}
+    seen = set()
+    for inst in institutes:
+        s = slugify(inst.get("name", ""))
+        if s in seen:
+            s = slugify(inst.get("id") or s + "-2")
+        seen.add(s)
+        slugs[inst.get("id") or s] = s
+
+    def inst_url(inst):
+        return f"/polytechnics/{slugs[inst.get('id') or slugify(inst.get('name',''))]}/"
+
+    for inst in institutes:
+        url = inst_url(inst)
+        name = inst.get("name", "")
+        bn_name = inst.get("bn_name", "")
+        contact = inst.get("contact") or {}
+        facts = ""
+        for k, v in (("Division", inst.get("division")), ("District", inst.get("district")),
+                     ("Established", inst.get("established")), ("EIIN", inst.get("eiin")),
+                     ("Institute code", inst.get("code")), ("Total seats", inst.get("totalSeats"))):
+            if v not in (None, "", 0):
+                facts += f'<div class="fact"><div class="k">{k}</div><div class="v">{esc(v)}</div></div>'
+        hist = ""
+        if inst.get("history_en"):
+            hist += f"<h2>About</h2><p>{esc(inst['history_en'])}</p>"
+        if inst.get("history"):
+            hist += f'<p lang="bn">{esc(inst["history"])}</p>'
+        dept_rows = ""
+        for dep in inst.get("departments") or []:
+            if isinstance(dep, dict):
+                dname = dep.get("name", "")
+                seats = dep.get("seats") or {}
+                s1, s2 = seats.get("shift1"), seats.get("shift2")
+            else:
+                dname, s1, s2 = str(dep), None, None
+            slug = DEPT_NAME_TO_SLUG.get(dname)
+            label = f'<a href="/booklists/{slug}/">{esc(dname)}</a>' if slug else esc(dname)
+            dept_rows += (f'<tr><td>{label}</td><td class="num">{fmt_num(s1) if s1 else "—"}</td>'
+                          f'<td class="num">{fmt_num(s2) if s2 else "—"}</td></tr>')
+        dept_html = ""
+        if dept_rows:
+            dept_html = ("<h2>Technologies &amp; seats</h2>"
+                         '<div class="table-wrap"><table class="data"><thead><tr><th>Technology</th>'
+                         '<th class="num">1st shift seats</th><th class="num">2nd shift seats</th></tr></thead>'
+                         f"<tbody>{dept_rows}</tbody></table></div>"
+                         '<p class="src-note">Technology names link to their BTEB booklists. Seat numbers are the published admission seats per shift.</p>')
+        fac = inst.get("facilities")
+        fac_html = ""
+        if isinstance(fac, list) and fac:
+            fac_html = "<h2>Facilities</h2><p>" + esc(", ".join(str(x) for x in fac)) + "</p>"
+        elif isinstance(fac, str) and fac:
+            fac_html = f"<h2>Facilities</h2><p>{esc(fac)}</p>"
+        contact_html = ""
+        cparts = []
+        if contact.get("address"):
+            cparts.append(f"<p><strong>Address:</strong> {esc(contact['address'])}</p>")
+        if contact.get("phone"):
+            cparts.append(f'<p><strong>Phone:</strong> <a href="tel:{esc(contact["phone"])}">{esc(contact["phone"])}</a></p>')
+        if contact.get("email"):
+            cparts.append(f'<p><strong>Email:</strong> <a href="mailto:{esc(contact["email"])}">{esc(contact["email"])}</a></p>')
+        if contact.get("website"):
+            cparts.append(f'<p><strong>Website:</strong> <a href="{esc(contact["website"])}" target="_blank" rel="noopener">{esc(contact["website"])}</a></p>')
+        if cparts:
+            contact_html = "<h2>Contact</h2>" + "".join(cparts)
+        same_div = [o for o in institutes if o is not inst and o.get("division") == inst.get("division")]
+        same_html = ""
+        if same_div:
+            links = "".join(f'<a class="pill" href="{inst_url(o)}">{esc(o.get("name",""))}</a>' for o in same_div)
+            same_html = f'<div class="switcher"><h2>More in {esc(inst.get("division",""))} Division</h2><div class="pills">{links}</div></div>'
+        bn_line = f'<p class="bn-line" lang="bn">{esc(bn_name)}</p>' if bn_name else ""
+        title = f"{name} — {inst.get('district','')} | DiplomaMate"
+        desc = (f"{name} ({inst.get('district','')}, {inst.get('division','')} Division): technologies, seats, "
+                f"EIIN {inst.get('eiin','')}, contact and admission info for BTEB diploma students.")
+        org = {"@type": "CollegeOrUniversity", "name": name, "url": BASE + url}
+        if bn_name:
+            org["alternateName"] = bn_name
+        if inst.get("established"):
+            org["foundingDate"] = str(inst["established"])
+        addr = {"@type": "PostalAddress", "addressCountry": "BD"}
+        if inst.get("district"):
+            addr["addressLocality"] = inst["district"]
+        if inst.get("division"):
+            addr["addressRegion"] = inst["division"]
+        if contact.get("address"):
+            addr["streetAddress"] = contact["address"]
+        org["address"] = addr
+        coords = inst.get("coordinates")
+        if isinstance(coords, (list, tuple)) and len(coords) == 2:
+            org["geo"] = {"@type": "GeoCoordinates", "latitude": coords[0], "longitude": coords[1]}
+        if contact.get("phone"):
+            org["telephone"] = contact["phone"]
+        if contact.get("email"):
+            org["email"] = contact["email"]
+        ld = {"@context": "https://schema.org", "@graph": [
+            crumb_ld([("Home", "/"), ("Polytechnics", "/polytechnics/"), (name, url)]), org]}
+        body = f"""{crumb_html([("Home", "/"), ("Polytechnics", "/polytechnics/"), (name, url)])}
+<div class="card">
+<h1>{esc(name)}</h1>
+{bn_line}
+<div class="facts">{facts}</div>
+{hist}{dept_html}{fac_html}{contact_html}
+{same_html}
+</div>
+{cta_grid()}"""
+        files[url.lstrip("/") + "index.html"] = page(title, desc, url, body, jsonld=ld, extra_css=P1_CSS)
+        urls.append(url)
+
+    divisions = []
+    for inst in institutes:
+        if inst.get("division") and inst["division"] not in divisions:
+            divisions.append(inst["division"])
+    sections = ""
+    for div in divisions:
+        cards = ""
+        for inst in [i for i in institutes if i.get("division") == div]:
+            search = esc((inst.get("name", "") + " " + inst.get("bn_name", "") + " " +
+                          inst.get("district", "") + " " + div).lower())
+            n_dept = len(inst.get("departments") or [])
+            bn = f'<div class="bn" lang="bn">{esc(inst.get("bn_name",""))}</div>' if inst.get("bn_name") else ""
+            cards += (f'<a class="tech-card poly-card" data-search="{search}" href="{inst_url(inst)}">'
+                      f'<h3>{esc(inst.get("name",""))}</h3>{bn}'
+                      f'<div class="meta">{esc(inst.get("district",""))} &middot; Est. {esc(inst.get("established",""))} &middot; {n_dept} technologies</div></a>')
+        sections += f'<div class="div-block"><h2 class="div-head">{esc(div)} Division</h2><div class="tech-grid">{cards}</div></div>'
+    title = "54 Government Polytechnic Institutes in Bangladesh | DiplomaMate"
+    desc = ("All 54 government polytechnic institutes of Bangladesh by division — technologies, seats, "
+            "EIIN, established year and contact details for BTEB diploma admission.")
+    ld = {"@context": "https://schema.org", "@graph": [crumb_ld([("Home", "/"), ("Polytechnics", "/polytechnics/")])]}
+    filter_js = """<script>
+(function(){
+  var input = document.getElementById('polySearch');
+  if (!input) return;
+  input.addEventListener('input', function(){
+    var q = input.value.trim().toLowerCase();
+    document.querySelectorAll('.poly-card').forEach(function(c){
+      c.style.display = (!q || c.getAttribute('data-search').indexOf(q) !== -1) ? '' : 'none';
+    });
+    document.querySelectorAll('.div-block').forEach(function(b){
+      var any = false;
+      b.querySelectorAll('.poly-card').forEach(function(c){ if (c.style.display !== 'none') any = true; });
+      b.style.display = any ? '' : 'none';
+    });
+  });
+})();
+</script>"""
+    body = f"""{crumb_html([("Home", "/"), ("Polytechnics", "/polytechnics/")])}
+<div class="card">
+<h1>Government Polytechnic Institutes</h1>
+<p class="bn-line" lang="bn">বাংলাদেশের ৫৪টি সরকারি পলিটেকনিক ইনস্টিটিউট — বিভাগ অনুযায়ী।</p>
+<p class="lead">All {len(institutes)} government polytechnic institutes across Bangladesh. Open an institute for its technologies, shift-wise seats, EIIN and contact details.</p>
+<div class="search-row"><input type="search" id="polySearch" placeholder="Search by institute name or district…" aria-label="Search polytechnic institutes"></div>
+{sections}
+</div>
+{cta_grid()}
+{filter_js}"""
+    files["polytechnics/index.html"] = page(title, desc, "/polytechnics/", body, jsonld=ld, extra_css=P1_CSS)
+    urls.append("/polytechnics/")
+
+    # --- standalone /cgpa/ and /results/ (extracted from the home page)
+    index_src = (SITE / "index.html").read_text(encoding="utf-8")
+    style = index_src.split("<style>", 1)[1].split("</style>", 1)[0]
+    sprite = index_src[index_src.index('<svg width="0"'):index_src.index("</defs></svg>") + len("</defs></svg>")]
+    header = index_src[index_src.index("<header>"):index_src.index("</header>") + len("</header>")]
+    footer = index_src[index_src.index("<footer"):index_src.index("</footer>") + len("</footer>")]
+    tabbar = index_src[index_src.index('<nav id="tabbar"'):index_src.index("</nav>", index_src.index('<nav id="tabbar"')) + len("</nav>")]
+    helpers = """var API = 'https://api.diplomamate.online';
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function show(el, msg, isErr){ if (!el) return; el.textContent = msg; el.hidden = false; el.style.color = isErr ? '#a33' : ''; }
+"""
+
+    def standalone(view, section_html, js_block, title, desc, path, ld, extra_body=""):
+        # Section anchors (#home, #notices, #features...) belong to the home
+        # page; point them there from these standalone pages.
+        section_html = section_html.replace('href="#home"', 'href="/"')
+        hdr = header.replace('href="#', 'href="/#')
+        ftr = footer.replace('href="#', 'href="/#')
+        tab = tabbar.replace('href="#', 'href="/#').replace(' aria-current="page"', "")
+        tab = tab.replace(f'data-tab="{view}"', f'class="on" data-tab="{view}" aria-current="page"')
+        ld_html = ('<script type="application/ld+json">' + json.dumps(ld, ensure_ascii=False) + "</script>\n") if ld else ""
+        return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>{esc(title)}</title>
+<meta name="description" content="{esc(desc)}">
+<link rel="canonical" href="{BASE}{path}">
+<meta property="og:title" content="{esc(title)}">
+<meta property="og:description" content="{esc(desc)}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{BASE}{path}">
+<meta property="og:site_name" content="DiplomaMate">
+<meta property="og:image" content="{BASE}/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{esc(title)}">
+<meta name="twitter:description" content="{esc(desc)}">
+<meta name="twitter:image" content="{BASE}/og-image.png">
+<meta name="theme-color" content="#0066cc">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="/icons/logo-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/logo-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+{ld_html}<style>{style}
+footer{{display:block}}
+</style>
+</head>
+<body data-view="{view}">
+<a class="skip-link" href="#main">Skip to content</a>
+{sprite}
+{hdr}
+<main id="main">
+{section_html}
+{extra_body}
+</main>
+{ftr}
+{tab}
+<script>
+document.addEventListener('DOMContentLoaded', function(){{
+{helpers}{js_block}
+}});
+</script>
+</body>
+</html>
+"""
+
+    cgpa_section = index_src[index_src.index('<section id="cgpa"'):index_src.index('<section id="results"')]
+    cgpa_section = cgpa_section.replace('<h2 class="view-title">CGPA Calculator</h2>',
+                                        '<h1 class="view-title">BTEB CGPA Calculator</h1>')
+    cgpa_js = index_src[index_src.index("/* ---------- CGPA calculator"):index_src.index("/* ---------- Results: gazette lookup")]
+    cgpa_ld = {"@context": "https://schema.org", "@graph": [
+        crumb_ld([("Home", "/"), ("CGPA Calculator", "/cgpa/")]),
+        {"@type": "WebApplication", "name": "DiplomaMate BTEB CGPA Calculator",
+         "url": BASE + "/cgpa/", "applicationCategory": "EducationApplication",
+         "operatingSystem": "Web", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "BDT"}}]}
+    files["cgpa/index.html"] = standalone(
+        "cgpa", cgpa_section, cgpa_js,
+        "BTEB CGPA Calculator — Diploma in Engineering | DiplomaMate",
+        "Calculate your BTEB Diploma in Engineering CGPA with the official semester weights for Regulation 2022, 2016 and 2010. Enter semester GPAs and get your CGPA instantly — free.",
+        "/cgpa/", cgpa_ld)
+    urls.append("/cgpa/")
+
+    results_section = index_src[index_src.index('<section id="results"'):index_src.index('<section id="notices"')]
+    results_section = results_section.replace('<h2 class="view-title">Check Your Results</h2>',
+                                              '<h1 class="view-title">BTEB Result Check</h1>')
+    results_js = index_src[index_src.index("/* ---------- Results: gazette lookup"):index_src.index("/* ---------- Live BTEB notices")]
+    results_extra = """<section style="padding:28px 0 8px"><div class="wrap">
+<div class="panel cgpa-info">
+<h3>How your result is found</h3>
+<p>Enter your 6-digit Board Roll above and DiplomaMate looks it up in the <strong>BTEB Official Gazette</strong> (bteb.gov.bd) — the board's own published result files. You will see each semester's GPA and status (Passed, Referred, or Dropped out) exactly as the gazette records it. DiplomaMate publishes no results of its own and never guesses a result.</p>
+<p>Two other official places publish the same results, each credited where it appears: <a href="https://btebresultszone.com" target="_blank" rel="noopener">BTEB Result Zone</a> and the <a href="https://result.bteb.gov.bd/result-search" target="_blank" rel="noopener">Official BTEB</a> portal. If a roll is not in the gazette yet, the checker says so instead of showing anything wrong.</p>
+</div>
+<div class="panel cgpa-info">
+<h3>Result questions</h3>
+<p><strong>What does Referred mean?</strong> You did not pass one or more subjects of that semester and must sit them again in the next examination of that semester. The checker lists the referred subject codes from the gazette.</p>
+<p><strong>When does a new result appear?</strong> After BTEB publishes the gazette. DiplomaMate indexes new gazette publications, including re-scrutiny (board challenge) results, so a corrected result replaces the old one.</p>
+<p><strong>How is CGPA calculated from semester GPAs?</strong> With the regulation's semester weights — <a href="/cgpa/">use the CGPA calculator</a> to work yours out.</p>
+</div>
+</div></section>"""
+    results_ld = {"@context": "https://schema.org", "@graph": [
+        crumb_ld([("Home", "/"), ("Check Results", "/results/")]),
+        {"@type": "WebPage", "name": "BTEB Result Check — Diploma in Engineering",
+         "url": BASE + "/results/"}]}
+    files["results/index.html"] = standalone(
+        "results", results_section, results_js,
+        "BTEB Result Check — Diploma in Engineering Gazette Result | DiplomaMate",
+        "Check your BTEB Diploma in Engineering result by Board Roll — semester GPAs and Passed/Referred status from the BTEB Official Gazette, with BTEB Result Zone and Official BTEB cross-checks.",
+        "/results/", results_ld, extra_body=results_extra)
+    urls.append("/results/")
+
+    print(f"  phase 1 pages: {len(files)}")
+    return files, urls
+
+
 # ---------------------------------------------------------------------- main
 
 def main():
@@ -555,7 +1254,13 @@ def main():
     }
     (DIST / "manifest.webmanifest").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-    urls = ["/", "/privacy", "/terms", "/delete-account", "/faq"]
+    phase1_files, phase1_urls = build_phase1_pages()
+    for rel, content in phase1_files.items():
+        dest = DIST / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+
+    urls = ["/", "/privacy", "/terms", "/delete-account", "/faq"] + phase1_urls
     sitemap = ('<?xml version="1.0" encoding="UTF-8"?>\n'
                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                + "".join(f"  <url><loc>{BASE}{u}</loc><lastmod>{TODAY}</lastmod></url>\n" for u in urls)
@@ -602,6 +1307,26 @@ def main():
         assert 'rel="canonical"' in t, f"canonical missing in {f}"
     priv = (DIST / "privacy.html").read_text(encoding="utf-8")
     assert "2026-12-20" in priv and "Tanjim Khan" in priv
+    # Phase 1 self-checks
+    titles = set()
+    for rel in phase1_files:
+        t = (DIST / rel).read_text(encoding="utf-8")
+        assert "PLACEHOLDER" not in t, rel
+        visible = _re.sub(r"<script.*?</script>", "", t, flags=_re.S)
+        assert "undefined" not in visible and "NaN" not in visible, rel
+        assert 'rel="canonical"' in t, rel
+        m = _re.search(r"<title>(.*?)</title>", t)
+        assert m and m.group(1) not in titles, f"duplicate/missing title: {rel}"
+        titles.add(m.group(1))
+        for ld in _re.findall(r'application/ld\+json">(.*?)</script>', t, _re.S):
+            json.loads(ld)
+    assert len(phase1_files) >= 290, len(phase1_files)
+    cst4 = (DIST / "booklists/cst/4th-semester/2022/index.html").read_text(encoding="utf-8")
+    assert "25831" in cst4 and "Business Communication" in cst4
+    assert (DIST / "polytechnics/barishal-polytechnic-institute/index.html").exists()
+    assert (DIST / "cgpa/index.html").exists() and (DIST / "results/index.html").exists()
+    sm = (DIST / "sitemap.xml").read_text(encoding="utf-8")
+    assert sm.count("<url>") == len(urls), (sm.count("<url>"), len(urls))
     print("build self-checks passed")
 
 

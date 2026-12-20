@@ -21,3 +21,4 @@ data/gazette-index.json
 data/system-admins.json
 data/academic-store.json
 website-dist/
+website/.api-cache.json
