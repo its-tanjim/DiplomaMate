@@ -83,7 +83,9 @@ header{position:sticky;top:0;z-index:50;background:rgba(242,242,247,.88);-webkit
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;color:var(--ink)}
 .brand img{width:36px;height:36px;border-radius:9px;object-fit:cover}
 nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-nav a{color:var(--muted);font-weight:600;font-size:14.5px;padding:8px 2px}
+nav a{color:var(--muted);font-weight:600;font-size:14.5px;padding:12px 2px}
+nav a[aria-current="page"]{color:var(--ink);font-weight:800}
+p a,.crumb a{text-decoration:underline;text-underline-offset:2px}
 nav a:hover{color:var(--ink);text-decoration:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--primary);color:#fff;font-weight:700;padding:11px 20px;min-height:44px;border-radius:14px;border:0;cursor:pointer;font-size:15.5px;text-align:center}
 .btn:hover{background:var(--primary-dark);text-decoration:none}
@@ -98,7 +100,7 @@ h1{font-size:28px;font-weight:800;line-height:1.2;margin-bottom:6px}
 h2{font-size:18px;font-weight:750;margin:24px 0 8px}
 p{margin-bottom:10px}
 .lang-toggle{display:inline-flex;background:var(--line);border-radius:10px;padding:2px;margin-bottom:18px}
-.lang-toggle button{font:inherit;font-size:14px;font-weight:700;padding:7px 16px;border:0;background:transparent;color:var(--ink);cursor:pointer;border-radius:8px;min-height:36px}
+.lang-toggle button{font:inherit;font-size:14px;font-weight:700;padding:7px 16px;border:0;background:transparent;color:var(--ink);cursor:pointer;border-radius:8px;min-height:44px}
 .lang-toggle button.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .storage-box{background:var(--tint);border:1px solid #c7def7;border-radius:14px;padding:16px 18px;margin:18px 0}
 .storage-box h2{margin-top:0;font-size:16px;color:var(--primary-dark)}
@@ -119,14 +121,15 @@ form input:focus,form textarea:focus{outline:2px solid var(--primary);outline-of
 .faq details p{margin-top:8px;color:#222}
 footer{border-top:1px solid var(--line);padding:28px 0 40px;margin-top:8px}
 .foot-cols{display:flex;gap:32px;flex-wrap:wrap}
-.foot-cols h3{font-size:15px;margin-bottom:10px}
-.foot-cols a{display:block;color:var(--muted);font-weight:600;font-size:14.5px;padding:4px 0}
+.foot-cols h2{font-size:15px;margin-bottom:10px}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{transition:none !important;animation:none !important}}
+.foot-cols a{display:block;color:var(--muted);font-weight:600;font-size:14.5px;padding:11px 0}
 .foot-bottom{margin-top:22px;color:var(--muted);font-size:13.5px;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 .big404{font-size:72px;font-weight:800;color:var(--primary);line-height:1}
 """
 
 NAV = """<header><div class="wrap header-in">
-<a class="brand" href="/"><img src="/icons/logo-192.png" alt="DiplomaMate logo" width="36" height="36">DiplomaMate</a>
+<a class="brand" href="/"><img src="/icons/logo-72.png" alt="DiplomaMate logo" width="36" height="36">DiplomaMate</a>
 <nav aria-label="Main">
 <a href="/">Home</a><a href="/booklists/">Booklists</a><a href="/cgpa/">CGPA</a><a href="/results/">Results</a><a href="/polytechnics/">Polytechnics</a><a href="/faq">FAQ</a>
 <a class="btn" href="https://diplomamate.online/">Open App</a>
@@ -134,11 +137,11 @@ NAV = """<header><div class="wrap header-in">
 
 FOOTER = """<footer><div class="wrap">
 <div class="foot-cols">
-<div><h3>DiplomaMate</h3><p style="color:var(--muted);font-size:14.5px;max-width:320px">The all-in-one app for BTEB Diploma in Engineering students in Bangladesh.</p>
+<div><h2>DiplomaMate</h2><p style="color:var(--muted);font-size:14.5px;max-width:320px">The all-in-one app for BTEB Diploma in Engineering students in Bangladesh.</p>
 <p style="color:var(--muted);font-size:14.5px;margin-top:8px">Operated by Tanjim Khan<br>Contact: <a href="mailto:its.tanjim.06@gmail.com" style="display:inline;padding:0">its.tanjim.06@gmail.com</a></p></div>
-<div><h3>App</h3><a href="https://diplomamate.online/">Open Web App</a><a href="/#download">Download APK</a><a href="/faq">FAQ</a></div>
-<div><h3>Tools</h3><a href="/booklists/">Booklists</a><a href="/cgpa/">CGPA Calculator</a><a href="/results/">Check Results</a><a href="/polytechnics/">Government Polytechnics</a></div>
-<div><h3>Legal</h3><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/delete-account">Delete My Account</a></div>
+<div><h2>App</h2><a href="https://diplomamate.online/">Open Web App</a><a href="/#download">Download APK</a><a href="/faq">FAQ</a></div>
+<div><h2>Tools</h2><a href="/booklists/">Booklists</a><a href="/cgpa/">CGPA Calculator</a><a href="/results/">Check Results</a><a href="/polytechnics/">Government Polytechnics</a></div>
+<div><h2>Legal</h2><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/delete-account">Delete My Account</a></div>
 </div>
 <div class="foot-bottom"><span>&copy; 2026 DiplomaMate. All rights reserved.</span><span>Results: BTEB Official Gazette &middot; BTEB Result Zone &middot; Official BTEB</span></div>
 </div></footer>"""
@@ -175,6 +178,11 @@ def esc(s):
 
 
 def page(title, description, path, body, jsonld=None, extra_head="", extra_css=""):
+    nav = NAV
+    for href in ("/booklists/", "/cgpa/", "/results/", "/polytechnics/", "/faq"):
+        if path.startswith(href):
+            nav = nav.replace(f'<a href="{href}">', f'<a href="{href}" aria-current="page">', 1)
+            break
     ld = ""
     if jsonld:
         ld = ('<script type="application/ld+json">'
@@ -208,7 +216,7 @@ def page(title, description, path, body, jsonld=None, extra_head="", extra_css="
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
-{NAV}
+{nav}
 <main id="main"><div class="wrap">
 {body}
 </div></main>
@@ -480,7 +488,7 @@ def build_images():
     logo_src = Image.open(ROOT / "public/diploma-mate-logo.png").convert("RGBA")
     icons = DIST / "icons"
     icons.mkdir(parents=True, exist_ok=True)
-    for size in (192, 512):
+    for size in (72, 192, 512):
         logo_src.resize((size, size), Image.LANCZOS).save(icons / f"logo-{size}.png")
     fav = logo_src.resize((48, 48), Image.LANCZOS)
     fav.save(DIST / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
@@ -537,7 +545,7 @@ P1_CSS = """
 .switcher{margin:18px 0}
 .switcher h2{font-size:14px;margin:0 0 8px;color:var(--muted);letter-spacing:.03em;text-transform:uppercase}
 .pills{display:flex;gap:8px;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;font-weight:700;font-size:14.5px;color:var(--ink)}
+.pill{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;font-weight:700;font-size:14.5px;color:var(--ink)}
 .pill:hover{border-color:var(--primary);text-decoration:none}
 .pill.on{background:var(--primary);border-color:var(--primary);color:#fff}
 .pill small{font-weight:600;color:var(--muted);margin-left:6px}
@@ -557,7 +565,7 @@ table.data td.num,table.data th.num{text-align:center}
 .tech-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:18px 0}
 .tech-card{display:block;border:1px solid var(--line);border-radius:16px;padding:16px;background:#fff;color:var(--ink)}
 .tech-card:hover{border-color:var(--primary);text-decoration:none}
-.tech-card h3{font-size:16.5px;margin-bottom:4px}
+.tech-card h2{font-size:16.5px;margin-bottom:4px}
 .tech-card .bn{color:var(--muted);font-size:14px}
 .tech-card .meta{color:var(--muted);font-size:13.5px;margin-top:8px}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
@@ -855,7 +863,7 @@ def build_phase1_pages():
 {bn_line}
 <p class="lead">All {len(subs)} subjects of {esc(t['name'])} {ORDINAL[sem]} semester under the BTEB {reg} regulation, with subject codes, weekly theory/practical periods, credits and marks.</p>
 <div class="meta-chips"><span class="chip">{len(subs)} subjects</span><span class="chip">{fmt_num(total_c)} credits</span><span class="chip">{fmt_num(total_m)} total marks</span><span class="chip">Regulation {reg}</span></div>
-<div class="table-wrap"><table class="data">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Subject list table"><table class="data">
 <thead><tr><th>Code</th><th>Subject</th><th class="num">T</th><th class="num">P</th><th class="num">C</th><th class="num">Marks</th></tr></thead>
 <tbody>{rows}<tr class="total"><td colspan="4">Total — {len(subs)} subjects</td><td class="num">{fmt_num(total_c)}</td><td class="num">{fmt_num(total_m)}</td></tr></tbody>
 </table></div>
@@ -901,7 +909,7 @@ def build_phase1_pages():
 <h1>{esc(t['name'])} Booklists</h1>
 {bn_line}{desc_text}
 <div class="meta-chips"><span class="chip">{total_subs} subjects listed</span>{credit_note}</div>
-<div class="table-wrap"><table class="data">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Semester booklists table"><table class="data">
 <thead><tr><th>Semester</th><th>Regulation 2022</th><th>Regulation 2016</th></tr></thead>
 <tbody>{rows}</tbody></table></div>
 <p class="src-note">Subject lists follow the BTEB curriculum for Diploma in Engineering. Regulation 2022 covers semesters 1–8; Regulation 2016 lists are shown where the board publishes them.</p>
@@ -917,7 +925,7 @@ def build_phase1_pages():
         n_pages = sum(1 for (kk, _, _) in booklists if kk == t["key"])
         n_subs = sum(len(v) for (kk, _, _), v in booklists.items() if kk == t["key"])
         bn = f'<div class="bn" lang="bn">{esc(t["bn_name"])}</div>' if t["bn_name"] else ""
-        cards += (f'<a class="tech-card" href="/booklists/{t["slug"]}/"><h3>{esc(t["name"])}</h3>{bn}'
+        cards += (f'<a class="tech-card" href="/booklists/{t["slug"]}/"><h2>{esc(t["name"])}</h2>{bn}'
                   f'<div class="meta">{n_pages} semester lists &middot; {n_subs} subjects</div></a>')
     title = "BTEB Diploma Booklists — All Technologies & Semesters | DiplomaMate"
     desc = ("Subject lists (booklists) for every BTEB Diploma in Engineering technology and semester — "
@@ -981,7 +989,7 @@ def build_phase1_pages():
         dept_html = ""
         if dept_rows:
             dept_html = ("<h2>Technologies &amp; seats</h2>"
-                         '<div class="table-wrap"><table class="data"><thead><tr><th>Technology</th>'
+                         '<div class="table-wrap" tabindex="0" role="region" aria-label="Technologies and seats table"><table class="data"><thead><tr><th>Technology</th>'
                          '<th class="num">1st shift seats</th><th class="num">2nd shift seats</th></tr></thead>'
                          f"<tbody>{dept_rows}</tbody></table></div>"
                          '<p class="src-note">Technology names link to their BTEB booklists. Seat numbers are the published admission seats per shift.</p>')
@@ -1059,7 +1067,7 @@ def build_phase1_pages():
             n_dept = len(inst.get("departments") or [])
             bn = f'<div class="bn" lang="bn">{esc(inst.get("bn_name",""))}</div>' if inst.get("bn_name") else ""
             cards += (f'<a class="tech-card poly-card" data-search="{search}" href="{inst_url(inst)}">'
-                      f'<h3>{esc(inst.get("name",""))}</h3>{bn}'
+                      f'<h2>{esc(inst.get("name",""))}</h2>{bn}'
                       f'<div class="meta">{esc(inst.get("district",""))} &middot; Est. {esc(inst.get("established",""))} &middot; {n_dept} technologies</div></a>')
         sections += f'<div class="div-block"><h2 class="div-head">{esc(div)} Division</h2><div class="tech-grid">{cards}</div></div>'
     title = "54 Government Polytechnic Institutes in Bangladesh | DiplomaMate"
@@ -1113,6 +1121,7 @@ function show(el, msg, isErr){ if (!el) return; el.textContent = msg; el.hidden 
         # page; point them there from these standalone pages.
         section_html = section_html.replace('href="#home"', 'href="/"')
         hdr = header.replace('href="#', 'href="/#')
+        hdr = hdr.replace(f'<a href="/{view}/">', f'<a href="/{view}/" aria-current="page">', 1)
         ftr = footer.replace('href="#', 'href="/#')
         tab = tabbar.replace('href="#', 'href="/#').replace(' aria-current="page"', "")
         tab = tab.replace(f'data-tab="{view}"', f'class="on" data-tab="{view}" aria-current="page"')
@@ -1144,6 +1153,10 @@ function show(el, msg, isErr){ if (!el) return; el.textContent = msg; el.hidden 
 <link rel="manifest" href="/manifest.webmanifest">
 {ld_html}<style>{style}
 footer{{display:block}}
+.cgpa-info h2.panel-h2{{font-size:19px;font-weight:800;margin-bottom:4px}}
+.dl-card h2.dl-h2{{font-size:20px;margin-bottom:8px}}
+.dl-card h2.dl-h2 svg{{width:22px;height:22px;vertical-align:-4px;margin-right:6px;color:var(--primary)}}
+p a{{text-decoration:underline;text-underline-offset:2px}}
 </style>
 </head>
 <body data-view="{view}">
@@ -1168,6 +1181,11 @@ document.addEventListener('DOMContentLoaded', function(){{
     cgpa_section = index_src[index_src.index('<section id="cgpa"'):index_src.index('<section id="results"')]
     cgpa_section = cgpa_section.replace('<h2 class="view-title">CGPA Calculator</h2>',
                                         '<h1 class="view-title">BTEB CGPA Calculator</h1>')
+    cgpa_section = cgpa_section.replace("<h3>", '<h2 class="panel-h2">').replace("</h3>", "</h2>")
+    for label in ("Worked GPA example table", "BTEB grade scale table", "Semester weights table"):
+        cgpa_section = cgpa_section.replace(
+            '<div class="table-wrap">',
+            f'<div class="table-wrap" tabindex="0" role="region" aria-label="{label}">', 1)
     cgpa_js = index_src[index_src.index("/* ---------- CGPA calculator"):index_src.index("/* ---------- Results: gazette lookup")]
     cgpa_ld = {"@context": "https://schema.org", "@graph": [
         crumb_ld([("Home", "/"), ("CGPA Calculator", "/cgpa/")]),
@@ -1184,15 +1202,19 @@ document.addEventListener('DOMContentLoaded', function(){{
     results_section = index_src[index_src.index('<section id="results"'):index_src.index('<section id="notices"')]
     results_section = results_section.replace('<h2 class="view-title">Check Your Results</h2>',
                                               '<h1 class="view-title">BTEB Result Check</h1>')
+    results_section = results_section.replace("<h3>", '<h2 class="dl-h2">').replace("</h3>", "</h2>")
     results_js = index_src[index_src.index("/* ---------- Results: gazette lookup"):index_src.index("/* ---------- Live BTEB notices")]
+    results_js = (results_js.replace("<h3 style=", "@@H2@@").replace("</h3>", "@@/H2@@")
+                  .replace("<h4 style=", "<h3 style=").replace("</h4>", "</h3>")
+                  .replace("@@H2@@", "<h2 style=").replace("@@/H2@@", "</h2>"))
     results_extra = """<section style="padding:28px 0 8px"><div class="wrap">
 <div class="panel cgpa-info">
-<h3>How your result is found</h3>
+<h2 class="panel-h2">How your result is found</h2>
 <p>Enter your 6-digit Board Roll above and DiplomaMate looks it up in the <strong>BTEB Official Gazette</strong> (bteb.gov.bd) — the board's own published result files. You will see each semester's GPA and status (Passed, Referred, or Dropped out) exactly as the gazette records it. DiplomaMate publishes no results of its own and never guesses a result.</p>
 <p>Two other official places publish the same results, each credited where it appears: <a href="https://btebresultszone.com" target="_blank" rel="noopener">BTEB Result Zone</a> and the <a href="https://result.bteb.gov.bd/result-search" target="_blank" rel="noopener">Official BTEB</a> portal. If a roll is not in the gazette yet, the checker says so instead of showing anything wrong.</p>
 </div>
 <div class="panel cgpa-info">
-<h3>Result questions</h3>
+<h2 class="panel-h2">Result questions</h2>
 <p><strong>What does Referred mean?</strong> You did not pass one or more subjects of that semester and must sit them again in the next examination of that semester. The checker lists the referred subject codes from the gazette.</p>
 <p><strong>When does a new result appear?</strong> After BTEB publishes the gazette. DiplomaMate indexes new gazette publications, including re-scrutiny (board challenge) results, so a corrected result replaces the old one.</p>
 <p><strong>How is CGPA calculated from semester GPAs?</strong> With the regulation's semester weights — <a href="/cgpa/">use the CGPA calculator</a> to work yours out.</p>
@@ -1269,19 +1291,44 @@ def main():
     (DIST / "robots.txt").write_text(
         f"User-agent: *\nDisallow: /api/\nSitemap: {BASE}/sitemap.xml\n", encoding="utf-8")
 
-    (DIST / "_headers").write_text("""/*
-  Strict-Transport-Security: max-age=31536000; includeSubDomains
+    # CSP without 'unsafe-inline' for scripts: allow exactly the inline
+    # scripts this build produced, by SHA-256 hash (recomputed every build).
+    import base64 as _b64
+    script_hashes = set()
+    for html_file in DIST.rglob("*.html"):
+        text = html_file.read_text(encoding="utf-8")
+        assert "onclick=" not in text and "onload=" not in text, f"inline handler in {html_file}"
+        for m in _re.findall(r"<script>(.*?)</script>", text, _re.S):
+            digest = _b64.b64encode(hashlib.sha256(m.encode("utf-8")).digest()).decode()
+            script_hashes.add(f"'sha256-{digest}'")
+    script_src = "'self' " + " ".join(sorted(script_hashes))
+    print(f"  CSP script hashes: {len(script_hashes)}")
+    (DIST / "_headers").write_text(f"""/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
+  Cross-Origin-Opener-Policy: same-origin
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self' https://api.diplomamate.online https://raw.githubusercontent.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src {script_src}; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' https://api.diplomamate.online https://raw.githubusercontent.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
 
 /data/*
   Cache-Control: public, max-age=31536000, immutable
 
 /icons/*
   Cache-Control: public, max-age=31536000, immutable
+
+/booklists/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/polytechnics/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/cgpa/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
+
+/results/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
 
 /og-image.png
   Cache-Control: public, max-age=86400
@@ -1323,6 +1370,14 @@ def main():
     assert len(phase1_files) >= 290, len(phase1_files)
     cst4 = (DIST / "booklists/cst/4th-semester/2022/index.html").read_text(encoding="utf-8")
     assert "25831" in cst4 and "Business Communication" in cst4
+    assert 'tabindex="0"' in cst4 and 'aria-current="page"' in cst4
+    cgpa_html = (DIST / "cgpa/index.html").read_text(encoding="utf-8")
+    assert '<h2 class="panel-h2">' in cgpa_html and "<h3>" not in cgpa_html
+    headers = (DIST / "_headers").read_text(encoding="utf-8")
+    csp_line = next(l for l in headers.splitlines() if "Content-Security-Policy" in l)
+    assert "script-src 'self' 'sha256-" in csp_line and "'unsafe-inline'" not in csp_line.split("style-src")[0]
+    assert "Cross-Origin-Opener-Policy: same-origin" in headers
+    assert (DIST / "icons/logo-72.png").exists()
     assert (DIST / "polytechnics/barishal-polytechnic-institute/index.html").exists()
     assert (DIST / "cgpa/index.html").exists() and (DIST / "results/index.html").exists()
     sm = (DIST / "sitemap.xml").read_text(encoding="utf-8")

@@ -25,6 +25,7 @@
 <link rel="icon" type="image/png" href="/icons/logo-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/icons/logo-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://api.diplomamate.online">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"DiplomaMate","url":"https://www.diplomamate.online/","inLanguage":["en","bn"],"publisher":{"@type":"Person","name":"Tanjim Khan"}},{"@type":"SoftwareApplication","name":"DiplomaMate","operatingSystem":"Android 9+","applicationCategory":"EducationApplication","url":"https://www.diplomamate.online/","image":"https://www.diplomamate.online/og-image.png","description":"DiplomaMate is the all-in-one app for BTEB Diploma in Engineering students in Bangladesh — results, routine, community, attendance, notes and more.","offers":{"@type":"Offer","price":"0","priceCurrency":"BDT"},"author":{"@type":"Person","name":"Tanjim Khan"}}]}
 </script>
@@ -43,6 +44,7 @@ a{color:var(--primary);text-decoration:none}
 img{max-width:100%}
 .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
+p a{text-decoration:underline;text-underline-offset:2px}
 button{font:inherit}
 .skip-link{position:absolute;left:-9999px;top:0;background:var(--primary);color:#fff;padding:10px 16px;z-index:100;border-radius:0 0 10px 0;font-weight:700}
 .skip-link:focus{left:0}
@@ -56,7 +58,7 @@ header{position:sticky;top:0;z-index:50;background:rgba(242,242,247,.82);-webkit
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;color:var(--ink)}
 .brand img{width:36px;height:36px;border-radius:9px;object-fit:cover}
 nav{display:flex;gap:15px;align-items:center}
-nav a{color:var(--muted);font-weight:600;font-size:15px;white-space:nowrap;padding:10px 2px}
+nav a{color:var(--muted);font-weight:600;font-size:15px;white-space:nowrap;padding:12px 2px}
 nav a:hover{color:var(--ink)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--primary);color:#fff;font-weight:700;padding:12px 22px;min-height:44px;border-radius:14px;border:0;cursor:pointer;font-size:16px;text-align:center;text-decoration:none}
 .btn:hover{background:var(--primary-dark)}
@@ -115,8 +117,8 @@ ol.howto li{margin-bottom:6px}
 /* footer */
 footer{background:var(--card);color:var(--muted);padding:44px 0 28px;margin-top:20px;border-top:1px solid var(--separator)}
 footer .cols{display:grid;grid-template-columns:2fr 1fr 1fr;gap:28px;margin-bottom:28px}
-footer h4{color:var(--ink);font-size:15px;margin-bottom:10px}
-footer a{color:var(--muted);font-size:14px;display:block;margin-bottom:7px;padding:10px 0;min-height:24px}
+footer h2.foot-h{color:var(--ink);font-size:15px;margin-bottom:10px}
+footer a{color:var(--muted);font-size:14px;display:block;margin-bottom:7px;padding:12px 0;min-height:44px}
 footer a:hover{color:var(--primary)}
 footer p{font-size:14px}
 footer .bottom{border-top:1px solid var(--separator);padding-top:18px;font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
@@ -164,7 +166,7 @@ table.data tr.total td{font-weight:800;background:var(--bg);border-bottom:0}
 .cgpa-final .lbl{font-size:12px;font-weight:800;letter-spacing:.08em}
 .cgpa-final .big{font-size:34px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
 .cgpa-final .big .of{font-size:17px;font-weight:700;opacity:.85}
-.cgpa-inputs{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:18px}
+.cgpa-inputs{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:18px;min-height:340px}
 .cgpa-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .cgpa-card .t{font-weight:700;font-size:15px;line-height:1.3}
 .cgpa-card .w{display:block;font-weight:400;font-size:13px;color:var(--muted)}
@@ -306,7 +308,7 @@ body[data-view="more"] footer{display:block}
 }
 /* --- CGPA: 1-column cards on mobile --- */
 @media (max-width: 767px){
-  .cgpa-inputs{grid-template-columns:1fr;gap:10px}
+  .cgpa-inputs{grid-template-columns:1fr;gap:10px;min-height:678px}
   .cgpa-head{flex-direction:column}
   .cgpa-final{width:100%}
 }
@@ -352,7 +354,7 @@ body[data-view="more"] footer{display:block}
 </defs></svg>
 <header>
   <div class="wrap header-in">
-    <a class="brand" href="#top"><img src="/icons/logo-192.png" alt="DiplomaMate logo" width="36" height="36">DiplomaMate</a>
+    <a class="brand" href="#top"><img src="/icons/logo-72.png" alt="DiplomaMate logo" width="36" height="36">DiplomaMate</a>
     <nav id="mainNav">
       <a href="#home">Home</a>
       <a href="/booklists/">Booklists</a>
@@ -440,7 +442,7 @@ body[data-view="more"] footer{display:block}
         </div>
         <p class="muted" id="sylMeta"></p>
         <div id="sylStatus" class="note-line" hidden></div>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Subject list table">
           <table class="data" id="sylTable">
             <thead><tr><th>Code</th><th>Subject</th><th>T</th><th>P</th><th>C</th><th>Marks</th></tr></thead>
             <tbody id="sylBody"></tbody>
@@ -515,7 +517,7 @@ body[data-view="more"] footer{display:block}
         <div class="formula">GPA = &Sigma;(C &times; GP) / &Sigma;C</div>
         <p>Where <strong>C</strong> is the credit of each subject and <strong>GP</strong> is the grade point obtained in that subject.</p>
         <p class="muted" style="margin-top:14px;font-weight:700;letter-spacing:.04em">WORKED EXAMPLE &mdash; 1ST SEMESTER</p>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Worked GPA example table">
           <table class="data">
             <thead><tr><th>Subject</th><th>C</th><th>Marks %</th><th>Grade</th><th>GP</th><th>C&times;GP</th></tr></thead>
             <tbody>
@@ -532,7 +534,7 @@ body[data-view="more"] footer{display:block}
       <div class="panel cgpa-info">
         <h3>BTEB Grade Scale</h3>
         <p class="sub">Grade and grade point are determined by the percentage of total marks obtained (theory + practical combined).</p>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="BTEB grade scale table">
           <table class="data">
             <thead><tr><th>Marks (%)</th><th>Grade</th><th>Point (GP)</th><th>Status</th></tr></thead>
             <tbody>
@@ -554,7 +556,7 @@ body[data-view="more"] footer{display:block}
 
       <div class="panel cgpa-info">
         <h3>Semester Wise GPA Priorities for Regulations</h3>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Semester weights table">
           <table class="data">
             <thead><tr><th>Semester</th><th>2010</th><th>2016</th><th>2022</th></tr></thead>
             <tbody>
@@ -711,12 +713,12 @@ body[data-view="more"] footer{display:block}
   <div class="wrap">
     <div class="cols">
       <div>
-        <h4>DiplomaMate</h4>
+        <h2 class="foot-h">DiplomaMate</h2>
         <p>The all-in-one app for BTEB Diploma in Engineering students in Bangladesh.</p>
         <p style="margin-top:10px">Operated by Tanjim Khan<br>Contact: <a href="mailto:its.tanjim.06@gmail.com" style="display:inline">its.tanjim.06@gmail.com</a></p>
       </div>
       <div>
-        <h4>App</h4>
+        <h2 class="foot-h">App</h2>
         <a href="https://diplomamate.online/">Open Web App</a>
         <a id="apkFoot" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.86-debug.apk">Download APK</a>
         <a href="/booklists/">Booklists</a>
@@ -725,7 +727,7 @@ body[data-view="more"] footer{display:block}
         <a href="/polytechnics/">Government Polytechnics</a>
       </div>
       <div>
-        <h4>Legal</h4>
+        <h2 class="foot-h">Legal</h2>
         <a href="/privacy">Privacy Policy</a>
         <a href="/terms">Terms of Service</a>
         <a href="/delete-account">Delete My Account</a>
@@ -743,7 +745,7 @@ body[data-view="more"] footer{display:block}
   <a href="/booklists/" data-tab="syllabus"><svg aria-hidden="true"><use href="#i-book"/></svg><span>Booklists</span></a>
   <a href="/cgpa/" data-tab="cgpa"><svg aria-hidden="true"><use href="#i-calc"/></svg><span>CGPA</span></a>
   <a href="/results/" data-tab="results"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>Results</span></a>
-  <a href="#more" data-tab="more"><svg aria-hidden="true"><use href="#i-more"/></svg><span>More</span></a>
+  <a href="#more" data-tab="more" aria-label="More DiplomaMate sections"><svg aria-hidden="true"><use href="#i-more"/></svg><span>More</span></a>
 </nav>
 
 <script>
