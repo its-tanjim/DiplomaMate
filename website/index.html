@@ -254,9 +254,9 @@ body[data-view="more"] footer{display:block}
   body{padding-bottom:calc(68px + env(safe-area-inset-bottom, 0px))}
   #mainNav{display:none}
   body[data-view="home"] main > .hero{order:1}
-  body[data-view="home"] main > .stats-wrap{order:2}
-  body[data-view="home"] main > #features{order:3}
-  body[data-view="home"] main > #toolsNav{order:4}
+  body[data-view="home"] main > .stats-wrap{order:3}
+  body[data-view="home"] main > #toolsNav{order:2}
+  body[data-view="home"] main > #features{order:4}
   body[data-view="home"] main > #notices{order:5}
   body[data-view="home"] main > #how{order:6}
   body[data-view="home"] main > #download{order:7}
@@ -329,6 +329,38 @@ body[data-view="more"] footer{display:block}
   #moreMenu{display:none}
   #noticesMore{display:none}
 }
+
+/* UX-1/UX-2 (2026-12-21): nav More menu, language toggle, tool cards, skeletons */
+.header-actions{display:flex;align-items:center;gap:8px}
+.lang-btn{min-height:44px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--primary);font-weight:700;font-size:14px;cursor:pointer}
+.lang-btn:hover{background:var(--tint)}
+.nav-more{position:relative;display:inline-flex}
+.nav-more-btn{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:12px 10px;background:none;border:0;font:inherit;font-weight:600;color:var(--text,#222);cursor:pointer;border-radius:10px}
+.nav-menu{position:absolute;top:calc(100% + 6px);right:0;min-width:180px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.14);padding:6px;z-index:70}
+.nav-menu a{display:flex;align-items:center;min-height:44px;padding:10px 12px;border-radius:10px}
+.nav-menu a:hover{background:var(--tint)}
+.tool-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.tool-card{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px 18px;text-decoration:none;color:inherit}
+.tool-card:hover{border-color:var(--primary)}
+.tool-card .ic{margin-bottom:2px}
+.tool-card h3{font-size:16.5px;margin:0}
+.tool-card p{color:var(--muted);font-size:14px;margin:0;flex:1}
+.tool-card .go{color:var(--primary);font-weight:700;font-size:14px}
+.skel{display:flex;flex-direction:column;gap:12px;padding:6px 0}
+.skel i{display:block;height:52px;border-radius:12px;background:linear-gradient(100deg,#eceef2 40%,#f6f7fa 50%,#eceef2 60%);background-size:200% 100%;animation:skel 1.2s infinite}
+@keyframes skel{to{background-position:-200% 0}}
+.notice-more-row{text-align:center;margin-top:14px}
+body[data-lang="bn"] .bn-line{display:none}
+@media (max-width:900px){.tool-cards{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:767px){
+  .header-actions .btn.small{padding:8px 12px}
+  .tool-cards{grid-template-columns:1fr 1fr;gap:10px}
+  .tool-card{padding:16px 14px}
+}
+@media (max-width:767px){.tool-card p{font-size:13px}.tool-card h3{font-size:15px}
+  .stats{gap:10px;margin:22px 0 4px}.stat{padding:12px 8px}
+  .cols{grid-template-columns:1fr 1fr;gap:18px}
+  footer{padding:30px 0 22px}}
 </style>
 </head>
 <body data-view="home">
@@ -357,32 +389,41 @@ body[data-view="more"] footer{display:block}
   <div class="wrap header-in">
     <a class="brand" href="#top"><img src="/icons/logo-72.png" alt="DiplomaMate logo" width="36" height="36">DiplomaMate</a>
     <nav id="mainNav">
-      <a href="#home">Home</a>
-      <a href="/booklists/">Booklists</a>
-      <a href="/cgpa/">CGPA</a>
-      <a href="/results/">Results</a>
-      <a href="/polytechnics/">Polytechnics</a>
-      <a href="#notices">Notices</a>
-      <a href="/faq">FAQ</a>
-      <a class="btn small" href="https://app.diplomamate.online/">Open App</a>
+      <a href="#home" data-bn="হোম">Home</a>
+      <a href="/booklists/" data-bn="বইয়ের তালিকা">Booklists</a>
+      <a href="/cgpa/" data-bn="সিজিপিএ">CGPA</a>
+      <a href="/results/" data-bn="রেজাল্ট">Results</a>
+      <a href="/polytechnics/" data-bn="পলিটেকনিক">Polytechnics</a>
+      <span class="nav-more">
+        <button type="button" class="nav-more-btn" id="navMoreBtn" aria-haspopup="true" aria-expanded="false"><span data-bn="আরও">More</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+        <span class="nav-menu" id="navMenu" hidden>
+          <a href="#notices" data-bn="নোটিশ">Notices</a>
+          <a href="#download" data-bn="ডাউনলোড">Download</a>
+          <a href="/faq" data-bn="জিজ্ঞাসা">FAQ</a>
+        </span>
+      </span>
     </nav>
+    <div class="header-actions">
+      <button type="button" class="lang-btn" data-lang-toggle aria-label="Switch language / ভাষা বদলান">বাংলা</button>
+      <a class="btn small" href="https://app.diplomamate.online/" data-bn="অ্যাপ খুলুন">Open App</a>
+    </div>
   </div>
 </header>
 
 <main id="top">
   <div class="hero view-home" id="home">
     <div class="wrap">
-      <span class="badge">Made for BTEB Diploma in Engineering students</span>
-      <h1>Everything a diploma student needs.<br><span>In one app.</span></h1>
-      <p class="bn" lang="bn">ডিপ্লোমা শিক্ষার্থীদের সবকিছু — এক অ্যাপে।</p>
-      <p class="sub">Results, class routine, community, attendance, notes, jobs and notices — DiplomaMate keeps your whole polytechnic life in one place. Free on Android and the web.</p>
+      <span class="badge" data-bn="BTEB ডিপ্লোমা ইন ইঞ্জিনিয়ারিং শিক্ষার্থীদের জন্য তৈরি">Made for BTEB Diploma in Engineering students</span>
+      <h1 data-bn-html="ডিপ্লোমা শিক্ষার্থীদের সবকিছু।<br><span>এক অ্যাপে।</span>">Everything a diploma student needs.<br><span>In one app.</span></h1>
+      <p class="bn bn-line" lang="bn">ডিপ্লোমা শিক্ষার্থীদের সবকিছু — এক অ্যাপে।</p>
+      <p class="sub" data-bn="রেজাল্ট, ক্লাস রুটিন, কমিউনিটি, হাজিরা, নোট, চাকরি আর নোটিশ — DiplomaMate আপনার পুরো পলিটেকনিক জীবনকে এক জায়গায় রাখে। Android ও ওয়েবে সম্পূর্ণ ফ্রি।">Results, class routine, community, attendance, notes, jobs and notices — DiplomaMate keeps your whole polytechnic life in one place. Free on Android and the web.</p>
       <div class="cta-row">
-        <a class="btn" id="apkBtn" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.86-debug.apk">Download APK</a>
-        <a class="btn" href="https://app.diplomamate.online/">Open Web App</a>
+        <a class="btn" href="https://app.diplomamate.online/" data-bn="অ্যাপ খুলুন">Open App</a>
+        <a class="btn ghost" href="/results/" data-bn="রেজাল্ট দেখুন">Check Your Results</a>
       </div>
       <div class="live-line">
-        <span><span class="dot grey" id="statusDot"></span><span id="statusText">Checking server…</span></span>
-        <span>Latest version: <b id="verLabel">v1.0.86</b></span>
+        <span id="statusWrap" hidden><span class="dot grey" id="statusDot"></span><span id="statusText"></span></span>
+        <span><span data-bn="সর্বশেষ সংস্করণ">Latest version</span>: <b id="verLabel">v1.0.86</b></span>
         <span>Android 9+ &middot; Web &middot; PWA</span>
       </div>
     </div>
@@ -390,54 +431,56 @@ body[data-view="more"] footer{display:block}
 
   <div class="wrap stats-wrap view-home">
     <div class="stats">
-      <div class="stat"><b>100% Free</b><span>No fees, no ads</span></div>
-      <div class="stat"><b>All Technologies</b><span>CST, EEE, ME &amp; more</span></div>
-      <div class="stat"><b>Bangla + English</b><span>Use it your way</span></div>
-      <div class="stat"><b>Android &amp; Web</b><span>Phone or computer</span></div>
+      <div class="stat"><b data-bn="১০০% ফ্রি">100% Free</b><span data-bn="কোনো ফি নেই, বিজ্ঞাপন নেই">No fees, no ads</span></div>
+      <div class="stat"><b data-bn="সব টেকনোলজি">All Technologies</b><span data-bn="CST, EEE, ME সহ সব">CST, EEE, ME &amp; more</span></div>
+      <div class="stat"><b data-bn="বাংলা + English">Bangla + English</b><span data-bn="নিজের মতো ব্যবহার করুন">Use it your way</span></div>
+      <div class="stat"><b data-bn="Android ও ওয়েব">Android &amp; Web</b><span data-bn="ফোন বা কম্পিউটারে">Phone or computer</span></div>
     </div>
   </div>
 
-  <section id="features" class="view-home">
+  <section class="view-home" id="toolsNav" aria-label="Student tools">
     <div class="wrap">
-      <h2>What you can do</h2>
-      <p class="sec-sub">One account, one app — your study life, organised.</p>
-      <div class="grid">
-        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-cap"/></svg></div><h3>BTEB Results</h3><p>Check your Diploma in Engineering results — individual roll or full gazette, fast and clearly.</p></div>
-        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-cal"/></svg></div><h3>Class Routine</h3><p>Your semester routine, period by period — always up to date with your shift and section.</p></div>
-        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-users"/></svg></div><h3>Community</h3><p>Join your class community, chat with classmates and stay close to your batch.</p></div>
-        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-check"/></svg></div><h3>Attendance</h3><p>Teachers take attendance in the app; students can see their own record anytime.</p></div>
-        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-book"/></svg></div><h3>Notes &amp; Assignments</h3><p>Study notes, PDFs and assignments — uploaded by teachers, always with you.</p></div>
-        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-calc"/></svg></div><h3>CGPA Calculator</h3><p>Calculate your semester GPA and CGPA from your real subject grades.</p></div>
-        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-brief"/></svg></div><h3>Jobs</h3><p>Diploma-level job posts from trusted sources, with real apply links.</p></div>
-        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-bell"/></svg></div><h3>Notices</h3><p>College notices and announcements reach you in the app — no more missing news.</p></div>
+      <h2 data-bn="শিক্ষার্থীদের টুলস">Student tools</h2>
+      <p class="sec-sub" data-bn="সবকিছু ব্রাউজারেই কাজ করে — অ্যাকাউন্ট লাগবে না।">Everything works right here in your browser — no account needed.</p>
+      <div class="tool-cards">
+        <a class="tool-card" href="/booklists/"><span class="ic"><svg aria-hidden="true"><use href="#i-book"/></svg></span><h3 data-bn="বইয়ের তালিকা">Booklists</h3><p data-bn="টেকনোলজি ও সেমিস্টার অনুযায়ী সব বিষয় — কোড, ক্রেডিট ও নম্বরসহ।">Every subject with code, credits and marks — by technology and semester.</p><span class="go"><span data-bn="খুলুন">Open</span> &rarr;</span></a>
+        <a class="tool-card" href="/cgpa/"><span class="ic"><svg aria-hidden="true"><use href="#i-calc"/></svg></span><h3 data-bn="সিজিপিএ ক্যালকুলেটর">CGPA Calculator</h3><p data-bn="BTEB-এর অফিসিয়াল ওয়েট দিয়ে সেমিস্টার GPA থেকে CGPA হিসাব করুন।">Work out your CGPA from semester GPAs with official BTEB weights.</p><span class="go"><span data-bn="খুলুন">Open</span> &rarr;</span></a>
+        <a class="tool-card" href="/results/"><span class="ic"><svg aria-hidden="true"><use href="#i-chart"/></svg></span><h3 data-bn="রেজাল্ট দেখুন">Check Your Results</h3><p data-bn="বোর্ড রোল দিয়ে গেজেট রেজাল্ট — পাস, রেফার্ড, GPA।">Your gazette result by Board Roll — Passed, Referred, GPA.</p><span class="go"><span data-bn="খুলুন">Open</span> &rarr;</span></a>
+        <a class="tool-card" href="/polytechnics/"><span class="ic"><svg aria-hidden="true"><use href="#i-pin"/></svg></span><h3 data-bn="সরকারি পলিটেকনিক">Government Polytechnics</h3><p data-bn="৫৪টি ইনস্টিটিউট — আসন, বিভাগ ও যোগাযোগ।">All 54 institutes — seats, departments and contacts.</p><span class="go"><span data-bn="খুলুন">Open</span> &rarr;</span></a>
       </div>
     </div>
   </section>
-
-  <nav class="tools-nav view-home" id="toolsNav" aria-label="Student tools">
-    <a href="/booklists/" class="tool-tile"><svg aria-hidden="true"><use href="#i-book"/></svg><span>Booklists</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></a>
-    <a href="/cgpa/" class="tool-tile"><svg aria-hidden="true"><use href="#i-calc"/></svg><span>CGPA Calculator</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></a>
-    <a href="/results/" class="tool-tile"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>Check Your Results</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></a>
-    <a href="/polytechnics/" class="tool-tile" id="toolPoly"><svg aria-hidden="true"><use href="#i-pin"/></svg><span>Government Polytechnics</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></a>
-  </nav>
+  <section id="features" class="view-home">
+    <div class="wrap">
+      <h2 data-bn="অ্যাপের ভিতরে">Inside the app</h2>
+      <p class="sec-sub" data-bn="একটি অ্যাকাউন্ট, একটি অ্যাপ — আপনার পড়াশোনার জীবন গোছানো।">One account, one app — your study life, organised.</p>
+      <div class="grid">
+        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-cal"/></svg></div><h3 data-bn="ক্লাস রুটিন">Class Routine</h3><p data-bn="আপনার সেমিস্টারের রুটিন, পিরিয়ড অনুযায়ী — শিফট ও সেকশন অনুযায়ী সবসময় আপডেট।">Your semester routine, period by period — always up to date with your shift and section.</p></div>
+        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-users"/></svg></div><h3 data-bn="কমিউনিটি">Community</h3><p data-bn="ক্লাস কমিউনিটিতে যোগ দিন, সহপাঠীদের সঙ্গে চ্যাট করুন, ব্যাচের কাছাকাছি থাকুন।">Join your class community, chat with classmates and stay close to your batch.</p></div>
+        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-book"/></svg></div><h3 data-bn="নোট ও অ্যাসাইনমেন্ট">Notes &amp; Assignments</h3><p data-bn="পড়ার নোট, PDF ও অ্যাসাইনমেন্ট — শিক্ষকদের আপলোড করা, সবসময় সঙ্গে।">Study notes, PDFs and assignments — uploaded by teachers, always with you.</p></div>
+        <div class="card"><div class="ic"><svg aria-hidden="true"><use href="#i-brief"/></svg></div><h3 data-bn="চাকরি">Jobs</h3><p data-bn="বিশ্বস্ত সূত্র থেকে ডিপ্লোমা পর্যায়ের চাকরির পোস্ট, আসল আবেদনের লিংকসহ।">Diploma-level job posts from trusted sources, with real apply links.</p></div>
+      </div>
+      <p class="sec-sub" style="margin-top:14px" data-bn="হাজিরা, কলেজ নোটিশসহ আরও অনেক কিছু — অ্যাপের ভিতরে।">Attendance, college notices and more — inside the app.</p>
+    </div>
+  </section>
 
   <section id="syllabus" class="view-syllabus">
     <div class="wrap">
-      <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span>Home</span></a>
-      <h2 class="view-title">Booklists</h2>
-      <p class="sec-sub">Booklists — pick your technology and semester, see every subject with its code, credits and marks. / <span lang="bn">সিলেবাস দেখুন।</span></p>
+      <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span data-bn="হোম">Home</span></a>
+      <h2 class="view-title" data-bn="বইয়ের তালিকা">Booklists</h2>
+      <p class="sec-sub" data-bn="টেকনোলজি ও সেমিস্টার বেছে নিন — প্রতিটি বিষয় কোড, ক্রেডিট ও নম্বরসহ দেখুন।">Booklists — pick your technology and semester, see every subject with its code, credits and marks. / <span lang="bn">সিলেবাস দেখুন।</span></p>
       <div class="panel">
         <div class="controls">
-          <label>Technology
+          <label><span data-bn="টেকনোলজি">Technology</span>
             <select id="sylTech"></select>
           </label>
-          <label>Regulation
+          <label><span data-bn="রেগুলেশন">Regulation</span>
             <span class="seg" id="sylReg">
               <button type="button" data-reg="2022" class="on">2022</button>
               <button type="button" data-reg="2016">2016</button>
             </span>
           </label>
-          <label>Semester
+          <label><span data-bn="সেমিস্টার">Semester</span>
             <span class="sem-pick" id="sylSem"></span>
           </label>
         </div>
@@ -445,30 +488,30 @@ body[data-view="more"] footer{display:block}
         <div id="sylStatus" class="note-line" hidden></div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Subject list table">
           <table class="data" id="sylTable">
-            <thead><tr><th>Code</th><th>Subject</th><th>T</th><th>P</th><th>C</th><th>Marks</th></tr></thead>
+            <thead><tr><th data-bn="কোড">Code</th><th data-bn="বিষয়">Subject</th><th>T</th><th>P</th><th>C</th><th data-bn="নম্বর">Marks</th></tr></thead>
             <tbody id="sylBody"></tbody>
           </table>
         </div>
         <div class="syl-list" id="sylList"></div>
-        <p class="src-note">Source: BTEB curriculum (2022 &amp; 2016 regulations). Subject codes, theory/practical hours (T/P), credits (C) and marks as published by BTEB. T = theory hours/week, P = practical hours/week, C = credits.</p>
+        <p class="src-note" data-bn="সূত্র: BTEB কারিকুলাম (২০২২ ও ২০১৬ রেগুলেশন)। বিষয়ের কোড, থিওরি/প্র্যাকটিক্যাল ঘণ্টা (T/P), ক্রেডিট (C) ও নম্বর BTEB-এর প্রকাশিত তথ্য অনুযায়ী। T = সপ্তাহে থিওরি ঘণ্টা, P = সপ্তাহে প্র্যাকটিক্যাল ঘণ্টা, C = ক্রেডিট।">Source: BTEB curriculum (2022 &amp; 2016 regulations). Subject codes, theory/practical hours (T/P), credits (C) and marks as published by BTEB. T = theory hours/week, P = practical hours/week, C = credits.</p>
       </div>
     </div>
   </section>
 
   <section id="polytechnics" class="view-polytechnics" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)">
     <div class="wrap">
-      <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span>Home</span></a>
-      <h2 class="view-title">Government Polytechnics</h2>
-      <p class="sec-sub">All 54 government polytechnic institutes across Bangladesh — search by name or district, or filter by division. / <span lang="bn">পলিটেকনিক খুঁজুন।</span></p>
+      <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span data-bn="হোম">Home</span></a>
+      <h2 class="view-title" data-bn="সরকারি পলিটেকনিক">Government Polytechnics</h2>
+      <p class="sec-sub" data-bn="বাংলাদেশের সব ৫৪টি সরকারি পলিটেকনিক ইনস্টিটিউট — নাম বা জেলা দিয়ে খুঁজুন, অথবা বিভাগ অনুযায়ী বাছুন।">All 54 government polytechnic institutes across Bangladesh — search by name or district, or filter by division. / <span lang="bn">পলিটেকনিক খুঁজুন।</span></p>
       <div class="controls" style="justify-content:center">
-        <label style="flex:1;min-width:220px;max-width:420px">Search
-          <input type="search" id="polySearch" placeholder="Institute name or district…">
+        <label style="flex:1;min-width:220px;max-width:420px"><span data-bn="খুঁজুন">Search</span>
+          <input type="search" id="polySearch" placeholder="Institute name or district…" data-bn-ph="ইনস্টিটিউটের নাম বা জেলা…">
         </label>
-        <label>Division
+        <label><span data-bn="বিভাগ">Division</span>
           <select id="polyDiv">
-            <option value="">All divisions</option>
-            <option>Barishal</option><option>Chattogram</option><option>Dhaka</option><option>Khulna</option>
-            <option>Mymensingh</option><option>Rajshahi</option><option>Rangpur</option><option>Sylhet</option>
+            <option value="" data-bn="সব বিভাগ">All divisions</option>
+            <option value="Barishal" data-bn="বরিশাল">Barishal</option><option value="Chattogram" data-bn="চট্টগ্রাম">Chattogram</option><option value="Dhaka" data-bn="ঢাকা">Dhaka</option><option value="Khulna" data-bn="খুলনা">Khulna</option>
+            <option value="Mymensingh" data-bn="ময়মনসিংহ">Mymensingh</option><option value="Rajshahi" data-bn="রাজশাহী">Rajshahi</option><option value="Rangpur" data-bn="রংপুর">Rangpur</option><option value="Sylhet" data-bn="সিলেট">Sylhet</option>
           </select>
         </label>
       </div>
@@ -480,13 +523,13 @@ body[data-view="more"] footer{display:block}
 
   <section id="cgpa" class="view-cgpa">
     <div class="wrap">
-      <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span>Home</span></a>
-      <h2 class="view-title">CGPA Calculator</h2>
-      <p class="sec-sub">Estimate your cumulative grade point average</p>
+      <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span data-bn="হোম">Home</span></a>
+      <h2 class="view-title" data-bn="সিজিপিএ ক্যালকুলেটর">CGPA Calculator</h2>
+      <p class="sec-sub" data-bn="আপনার সামগ্রিক গ্রেড পয়েন্ট গড় (CGPA) হিসাব করুন">Estimate your cumulative grade point average</p>
       <div class="panel" style="max-width:860px;margin:0 auto">
         <div class="cgpa-head">
           <div class="cgpa-reg">
-            <label class="reg-lab" for="cgpaRegSelect">REGULATION</label>
+            <label class="reg-lab" for="cgpaRegSelect" data-bn="রেগুলেশন">REGULATION</label>
             <select id="cgpaRegSelect" aria-label="Regulation year">
               <option value="2010">2010</option>
               <option value="2016">2016</option>
@@ -494,38 +537,38 @@ body[data-view="more"] footer{display:block}
             </select>
           </div>
           <div class="cgpa-actions">
-            <button class="btn ghost" type="button" id="cgpaClearBtn">Reset</button>
-            <button class="btn ghost" type="button" id="cgpaShareBtn">Share</button>
-            <button class="btn ghost" type="button" id="cgpaSampleBtn">Load sample GPAs</button>
+            <button class="btn ghost" type="button" id="cgpaClearBtn" data-bn="রিসেট">Reset</button>
+            <button class="btn ghost" type="button" id="cgpaShareBtn" data-bn="শেয়ার">Share</button>
+            <button class="btn ghost" type="button" id="cgpaSampleBtn" data-bn="নমুনা GPA বসান">Load sample GPAs</button>
           </div>
           <div class="cgpa-final" role="status" aria-label="Final CGPA">
-            <div class="lbl">FINAL CGPA</div>
+            <div class="lbl" data-bn="চূড়ান্ত CGPA">FINAL CGPA</div>
             <div class="big"><span id="cgpaValue">0.00</span> <span class="of">/ 4.00</span></div>
           </div>
         </div>
         <div class="cgpa-inputs" id="cgpaInputs"></div>
         <div class="cgpa-meta">
-          <div class="grade" id="cgpaGrade">Awaiting Input</div>
-          <p class="remark" id="cgpaRemark">Enter your semester GPAs to compute your official BTEB CGPA.</p>
+          <div class="grade" id="cgpaGrade" data-bn="ইনপুটের অপেক্ষায়">Awaiting Input</div>
+          <p class="remark" id="cgpaRemark" data-bn="আপনার অফিসিয়াল BTEB CGPA হিসাব করতে সেমিস্টার GPA গুলো বসান।">Enter your semester GPAs to compute your official BTEB CGPA.</p>
           <p class="cnt" id="cgpaCount"></p>
         </div>
         <p class="src-note" id="cgpaSrcNote"></p>
       </div>
 
       <div class="panel cgpa-info">
-        <h3>How GPA is Calculated</h3>
-        <p class="sub">The semester GPA is a credit-weighted average of grade points across all subjects.</p>
+        <h3 data-bn="GPA যেভাবে হিসাব হয়">How GPA is Calculated</h3>
+        <p class="sub" data-bn="সেমিস্টার GPA হলো সব বিষয়ের গ্রেড পয়েন্টের ক্রেডিট-ভারিত গড়।">The semester GPA is a credit-weighted average of grade points across all subjects.</p>
         <div class="formula">GPA = &Sigma;(C &times; GP) / &Sigma;C</div>
-        <p>Where <strong>C</strong> is the credit of each subject and <strong>GP</strong> is the grade point obtained in that subject.</p>
-        <p class="muted" style="margin-top:14px;font-weight:700;letter-spacing:.04em">WORKED EXAMPLE &mdash; 1ST SEMESTER</p>
+        <p data-bn-html="এখানে <strong>C</strong> হলো প্রতিটি বিষয়ের ক্রেডিট এবং <strong>GP</strong> হলো সেই বিষয়ে পাওয়া গ্রেড পয়েন্ট।">Where <strong>C</strong> is the credit of each subject and <strong>GP</strong> is the grade point obtained in that subject.</p>
+        <p class="muted" style="margin-top:14px;font-weight:700;letter-spacing:.04em" data-bn="উদাহরণ — ১ম সেমিস্টার">WORKED EXAMPLE &mdash; 1ST SEMESTER</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Worked GPA example table">
           <table class="data">
-            <thead><tr><th>Subject</th><th>C</th><th>Marks %</th><th>Grade</th><th>GP</th><th>C&times;GP</th></tr></thead>
+            <thead><tr><th data-bn="বিষয়">Subject</th><th>C</th><th data-bn="নম্বর %">Marks %</th><th data-bn="গ্রেড">Grade</th><th>GP</th><th>C&times;GP</th></tr></thead>
             <tbody>
               <tr><td>Engineering Drawing</td><td>2</td><td>75%</td><td><span class="g-pill g-a">A</span></td><td>3.75</td><td>7.50</td></tr>
               <tr><td>Mathematics-I</td><td>4</td><td>82%</td><td><span class="g-pill g-a">A+</span></td><td>4.00</td><td>16.00</td></tr>
               <tr><td>Basic Electricity</td><td>4</td><td>65%</td><td><span class="g-pill g-b">B+</span></td><td>3.25</td><td>13.00</td></tr>
-              <tr class="total"><td>Total</td><td>10</td><td></td><td></td><td></td><td>36.50</td></tr>
+              <tr class="total"><td data-bn="মোট">Total</td><td>10</td><td></td><td></td><td></td><td>36.50</td></tr>
             </tbody>
           </table>
         </div>
@@ -533,33 +576,33 @@ body[data-view="more"] footer{display:block}
       </div>
 
       <div class="panel cgpa-info">
-        <h3>BTEB Grade Scale</h3>
-        <p class="sub">Grade and grade point are determined by the percentage of total marks obtained (theory + practical combined).</p>
+        <h3 data-bn="BTEB গ্রেড স্কেল">BTEB Grade Scale</h3>
+        <p class="sub" data-bn="মোট নম্বরের শতকরা হার (থিওরি + প্র্যাকটিক্যাল মিলিয়ে) অনুযায়ী গ্রেড ও গ্রেড পয়েন্ট নির্ধারিত হয়।">Grade and grade point are determined by the percentage of total marks obtained (theory + practical combined).</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="BTEB grade scale table">
           <table class="data">
-            <thead><tr><th>Marks (%)</th><th>Grade</th><th>Point (GP)</th><th>Status</th></tr></thead>
+            <thead><tr><th data-bn="নম্বর (%)">Marks (%)</th><th data-bn="গ্রেড">Grade</th><th data-bn="পয়েন্ট (GP)">Point (GP)</th><th data-bn="অবস্থা">Status</th></tr></thead>
             <tbody>
-              <tr><td>80% or above</td><td><span class="g-pill g-a">A+</span></td><td>4.00</td><td><span class="pill-pass">Pass</span></td></tr>
-              <tr><td>75% to 79%</td><td><span class="g-pill g-a">A</span></td><td>3.75</td><td><span class="pill-pass">Pass</span></td></tr>
-              <tr><td>70% to 74%</td><td><span class="g-pill g-a">A-</span></td><td>3.50</td><td><span class="pill-pass">Pass</span></td></tr>
-              <tr><td>65% to 69%</td><td><span class="g-pill g-b">B+</span></td><td>3.25</td><td><span class="pill-pass">Pass</span></td></tr>
-              <tr><td>60% to 64%</td><td><span class="g-pill g-b">B</span></td><td>3.00</td><td><span class="pill-pass">Pass</span></td></tr>
-              <tr><td>55% to 59%</td><td><span class="g-pill g-b">B-</span></td><td>2.75</td><td><span class="pill-pass">Pass</span></td></tr>
-              <tr><td>50% to 54%</td><td><span class="g-pill g-c">C+</span></td><td>2.50</td><td><span class="pill-pass">Pass</span></td></tr>
-              <tr><td>45% to 49%</td><td><span class="g-pill g-c">C</span></td><td>2.25</td><td><span class="pill-pass">Pass</span></td></tr>
-              <tr><td>40% to 44%</td><td><span class="g-pill g-d">D</span></td><td>2.00</td><td><span class="pill-pass">Pass</span></td></tr>
-              <tr><td>Below 40%</td><td><span class="g-pill g-f">F</span></td><td>0.00</td><td><span class="pill-fail">Fail</span></td></tr>
+              <tr><td>80% or above</td><td><span class="g-pill g-a">A+</span></td><td>4.00</td><td><span class="pill-pass" data-bn="পাস">Pass</span></td></tr>
+              <tr><td>75% to 79%</td><td><span class="g-pill g-a">A</span></td><td>3.75</td><td><span class="pill-pass" data-bn="পাস">Pass</span></td></tr>
+              <tr><td>70% to 74%</td><td><span class="g-pill g-a">A-</span></td><td>3.50</td><td><span class="pill-pass" data-bn="পাস">Pass</span></td></tr>
+              <tr><td>65% to 69%</td><td><span class="g-pill g-b">B+</span></td><td>3.25</td><td><span class="pill-pass" data-bn="পাস">Pass</span></td></tr>
+              <tr><td>60% to 64%</td><td><span class="g-pill g-b">B</span></td><td>3.00</td><td><span class="pill-pass" data-bn="পাস">Pass</span></td></tr>
+              <tr><td>55% to 59%</td><td><span class="g-pill g-b">B-</span></td><td>2.75</td><td><span class="pill-pass" data-bn="পাস">Pass</span></td></tr>
+              <tr><td>50% to 54%</td><td><span class="g-pill g-c">C+</span></td><td>2.50</td><td><span class="pill-pass" data-bn="পাস">Pass</span></td></tr>
+              <tr><td>45% to 49%</td><td><span class="g-pill g-c">C</span></td><td>2.25</td><td><span class="pill-pass" data-bn="পাস">Pass</span></td></tr>
+              <tr><td>40% to 44%</td><td><span class="g-pill g-d">D</span></td><td>2.00</td><td><span class="pill-pass" data-bn="পাস">Pass</span></td></tr>
+              <tr><td>Below 40%</td><td><span class="g-pill g-f">F</span></td><td>0.00</td><td><span class="pill-fail" data-bn="ফেল">Fail</span></td></tr>
             </tbody>
           </table>
         </div>
-        <div class="note-line" style="margin-top:16px;margin-bottom:0"><strong>&#9432; Minimum Passing Grade</strong><br>A student must obtain at least 40% marks in a subject to pass, earning a D grade with a grade point of 2.00.</div>
+        <div class="note-line" style="margin-top:16px;margin-bottom:0"><strong data-bn="ⓘ ন্যূনতম পাস গ্রেড">&#9432; Minimum Passing Grade</strong><br><span data-bn="পাস করতে একটি বিষয়ে কমপক্ষে ৪০% নম্বর পেতে হয় — তাতে D গ্রেড ও ২.০০ গ্রেড পয়েন্ট মেলে।">A student must obtain at least 40% marks in a subject to pass, earning a D grade with a grade point of 2.00.</span></div>
       </div>
 
       <div class="panel cgpa-info">
-        <h3>Semester Wise GPA Priorities for Regulations</h3>
+        <h3 data-bn="রেগুলেশন অনুযায়ী সেমিস্টারভিত্তিক GPA ওয়েট">Semester Wise GPA Priorities for Regulations</h3>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Semester weights table">
           <table class="data">
-            <thead><tr><th>Semester</th><th>2010</th><th>2016</th><th>2022</th></tr></thead>
+            <thead><tr><th data-bn="সেমিস্টার">Semester</th><th>2010</th><th>2016</th><th>2022</th></tr></thead>
             <tbody>
               <tr><td>1st</td><td>5%</td><td>5%</td><td>5%</td></tr>
               <tr><td>2nd</td><td>5%</td><td>5%</td><td>5%</td></tr>
@@ -569,7 +612,7 @@ body[data-view="more"] footer{display:block}
               <tr><td>6th</td><td>20%</td><td>20%</td><td>20%</td></tr>
               <tr><td>7th</td><td>25%</td><td>25%</td><td>20%</td></tr>
               <tr><td>8th</td><td>10%</td><td>15%</td><td>10%</td></tr>
-              <tr class="total"><td>Total</td><td>100%</td><td>100%</td><td>100%</td></tr>
+              <tr class="total"><td data-bn="মোট">Total</td><td>100%</td><td>100%</td><td>100%</td></tr>
             </tbody>
           </table>
         </div>
@@ -601,25 +644,25 @@ body[data-view="more"] footer{display:block}
 
   <section id="results" class="view-results" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)">
     <div class="wrap">
-      <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span>Home</span></a>
-      <h2 class="view-title">Check Your Results</h2>
-      <p class="sec-sub">Diploma in Engineering results — from the official sources, credited by name. DiplomaMate publishes no results of its own.</p>
+      <a class="back-btn" href="#home"><svg aria-hidden="true"><use href="#i-chev-l"/></svg><span data-bn="হোম">Home</span></a>
+      <h2 class="view-title" data-bn="রেজাল্ট দেখুন">Check Your Results</h2>
+      <p class="sec-sub" data-bn="ডিপ্লোমা ইন ইঞ্জিনিয়ারিং রেজাল্ট — অফিসিয়াল সূত্র থেকে, নামসহ কৃতিত্ব দিয়ে। DiplomaMate নিজে কোনো রেজাল্ট প্রকাশ করে না।">Diploma in Engineering results — from the official sources, credited by name. DiplomaMate publishes no results of its own.</p>
       <div class="dl">
         <div class="dl-card light">
           <h3><svg aria-hidden="true"><use href="#i-cap"/></svg> BTEB Result Zone</h3>
-          <p>Enter your Board Roll to open your result on <b>BTEB Result Zone</b> — Diploma in Engineering only.</p>
+          <p data-bn-html="বোর্ড রোল বসালে <b>BTEB Result Zone</b>-এ আপনার রেজাল্ট খুলবে — শুধু ডিপ্লোমা ইন ইঞ্জিনিয়ারিংয়ের জন্য।">Enter your Board Roll to open your result on <b>BTEB Result Zone</b> — Diploma in Engineering only.</p>
           <div class="roll-row">
-            <input type="text" id="rollInput" inputmode="numeric" autocomplete="off" placeholder="Board Roll, e.g. 843906" maxlength="6" aria-label="Board Roll">
-            <button class="btn" type="button" id="rollGoBtn">See Result</button>
+            <input type="text" id="rollInput" inputmode="numeric" autocomplete="off" placeholder="Board Roll, e.g. 843906" data-bn-ph="বোর্ড রোল, যেমন 843906" maxlength="6" aria-label="Board Roll">
+            <button class="btn" type="button" id="rollGoBtn" data-bn="রেজাল্ট দেখুন">See Result</button>
           </div>
-          <p class="hint muted" id="rollHint">Shows your gazette result right here — from the BTEB Official Gazette.</p>
+          <p class="hint muted" id="rollHint" data-bn="আপনার গেজেট রেজাল্ট এখানেই দেখাবে — BTEB Official Gazette থেকে।">Shows your gazette result right here — from the BTEB Official Gazette.</p>
           <div id="rollResult" style="margin-top:14px" hidden></div>
         </div>
         <div class="dl-card">
-          <h3><svg aria-hidden="true"><use href="#i-bank"/></svg> Official BTEB</h3>
-          <p>Check results on the <b>Official BTEB</b> portal (result.bteb.gov.bd) — the board's own result search.</p>
-          <a class="btn" href="https://result.bteb.gov.bd/result-search" target="_blank" rel="noopener">Open Official BTEB</a>
-          <p class="ver">Result Zone and the Official BTEB portal are different sites — each is credited where its results appear.</p>
+          <h3><svg aria-hidden="true"><use href="#i-bank"/></svg> <span data-bn="অফিসিয়াল BTEB">Official BTEB</span></h3>
+          <p data-bn-html="<b>Official BTEB</b> পোর্টালে (result.bteb.gov.bd) রেজাল্ট দেখুন — বোর্ডের নিজের রেজাল্ট সার্চ।">Check results on the <b>Official BTEB</b> portal (result.bteb.gov.bd) — the board's own result search.</p>
+          <a class="btn" href="https://result.bteb.gov.bd/result-search" target="_blank" rel="noopener" data-bn="অফিসিয়াল BTEB খুলুন">Open Official BTEB</a>
+          <p class="ver" data-bn="Result Zone ও Official BTEB পোর্টাল আলাদা সাইট — যার রেজাল্ট যেখানে দেখা যায়, সেখানেই তার কৃতিত্ব দেওয়া।">Result Zone and the Official BTEB portal are different sites — each is credited where its results appear.</p>
         </div>
       </div>
     </div>
@@ -627,69 +670,70 @@ body[data-view="more"] footer{display:block}
 
   <section id="notices" class="view-home">
     <div class="wrap">
-      <h2>Latest BTEB Notices</h2>
-      <p class="sec-sub">Fresh from the Bangladesh Technical Education Board — the same notices the app shows. / <span lang="bn">সর্বশেষ নোটিশ।</span></p>
-      <div id="noticeStatus" class="note-line" style="max-width:860px;margin:0 auto 16px" hidden></div>
-      <div class="notice-list" id="noticeList"></div>
-      <p class="src-note" style="text-align:center">Source: Official BTEB (bteb.gov.bd) — synced by DiplomaMate. <a href="https://app.diplomamate.online/">See all notices in the app &rarr;</a></p>
+      <h2 data-bn="সর্বশেষ BTEB নোটিশ">Latest BTEB Notices</h2>
+      <p class="sec-sub" data-bn="বাংলাদেশ কারিগরি শিক্ষা বোর্ডের সর্বশেষ নোটিশ — অ্যাপে যা দেখেন, ঠিক তাই।">Fresh from the Bangladesh Technical Education Board — the same notices the app shows.</p>
+      <div id="noticeStatus" class="note-line" hidden></div>
+      <div id="noticeList"><div class="skel" aria-hidden="true"><i></i><i></i><i></i></div></div>
+      <div class="notice-more-row"><button type="button" class="btn ghost small" id="noticeMoreBtn" hidden>See all notices</button></div>
+      <p class="src-note"><span data-bn="সূত্র: অফিসিয়াল BTEB (bteb.gov.bd) — DiplomaMate সিঙ্ক করে।">Source: Official BTEB (bteb.gov.bd) — synced by DiplomaMate.</span> <a href="https://app.diplomamate.online/" data-bn="অ্যাপে সব নোটিশ দেখুন →">See all notices in the app &rarr;</a></p>
     </div>
   </section>
 
   <nav class="more-menu view-more" id="moreMenu" aria-label="More">
     <div class="wrap">
-      <h2 class="view-title" id="more">More</h2>
+      <h2 class="view-title" id="more" data-bn="আরও">More</h2>
       <div class="grouped-list">
-        <a href="/polytechnics/" class="gl-row" id="morePolyBtn"><svg aria-hidden="true"><use href="#i-pin"/></svg><span>Government Polytechnics</span><span class="gl-sub">54 institutes</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></a>
+        <a href="/polytechnics/" class="gl-row" id="morePolyBtn"><svg aria-hidden="true"><use href="#i-pin"/></svg><span data-bn="সরকারি পলিটেকনিক">Government Polytechnics</span><span class="gl-sub" data-bn="৫৪টি ইনস্টিটিউট">54 institutes</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></a>
       </div>
     </div>
   </nav>
 
   <section id="noticesMore" class="view-more">
     <div class="wrap">
-      <h2>All BTEB Notices</h2>
-      <p class="sec-sub">Fresh from the Bangladesh Technical Education Board — the same notices the app shows. / <span lang="bn">সর্বশেষ নোটিশ।</span></p>
-      <div id="noticeStatusMore" class="note-line" style="max-width:860px;margin:0 auto 16px" hidden></div>
-      <div class="notice-list" id="noticeListMore"></div>
-      <p class="src-note" style="text-align:center">Source: Official BTEB (bteb.gov.bd) — synced by DiplomaMate. <a href="https://app.diplomamate.online/">See all notices in the app &rarr;</a></p>
+      <h2 data-bn="সব BTEB নোটিশ">All BTEB Notices</h2>
+      <p class="sec-sub" data-bn="বাংলাদেশ কারিগরি শিক্ষা বোর্ডের সর্বশেষ নোটিশ — অ্যাপে যা দেখেন, ঠিক তাই।">Fresh from the Bangladesh Technical Education Board — the same notices the app shows.</p>
+      <div id="noticeStatusMore" class="note-line" hidden></div>
+      <div id="noticeListMore"><div class="skel" aria-hidden="true"><i></i><i></i><i></i></div></div>
+      <p class="src-note"><span data-bn="সূত্র: অফিসিয়াল BTEB (bteb.gov.bd) — DiplomaMate সিঙ্ক করে।">Source: Official BTEB (bteb.gov.bd) — synced by DiplomaMate.</span> <a href="https://app.diplomamate.online/" data-bn="অ্যাপে সব নোটিশ দেখুন →">See all notices in the app &rarr;</a></p>
     </div>
   </section>
 
   <section id="how" class="view-home view-more" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)">
     <div class="wrap">
-      <h2>How it works</h2>
-      <p class="sec-sub">Three steps — two minutes — and you are in.</p>
+      <h2 data-bn="যেভাবে শুরু করবেন">How it works</h2>
+      <p class="sec-sub" data-bn="তিনটি ধাপ — দুই মিনিট — ব্যস, হয়ে গেল।">Three steps — two minutes — and you are in.</p>
       <div class="steps">
-        <div class="step"><div class="n">1</div><h3>Get the app</h3><p>Download the APK for Android, or just open the web app — no install needed on computer or iPhone.</p></div>
-        <div class="step"><div class="n">2</div><h3>Register</h3><p>Sign up with your name and Gmail, verify your email, then add your Board Roll, section and shift. You can also continue with Google.</p></div>
-        <div class="step"><div class="n">3</div><h3>Explore</h3><p>See your routine, results, community and notices — everything for your semester, in one place.</p></div>
+        <div class="step"><div class="n">1</div><h3 data-bn="অ্যাপটি নিন">Get the app</h3><p data-bn="Android-এর জন্য APK ডাউনলোড করুন, অথবা ওয়েব অ্যাপ খুলুন — কম্পিউটার বা iPhone-এ ইনস্টল লাগবে না।">Download the APK for Android, or just open the web app — no install needed on computer or iPhone.</p></div>
+        <div class="step"><div class="n">2</div><h3 data-bn="রেজিস্টার করুন">Register</h3><p data-bn="নাম ও Gmail দিয়ে সাইন আপ করুন, ইমেইল যাচাই করুন, তারপর বোর্ড রোল, সেকশন ও শিফট যোগ করুন। Google দিয়েও ঢুকতে পারবেন।">Sign up with your name and Gmail, verify your email, then add your Board Roll, section and shift. You can also continue with Google.</p></div>
+        <div class="step"><div class="n">3</div><h3 data-bn="ঘুরে দেখুন">Explore</h3><p data-bn="রুটিন, রেজাল্ট, কমিউনিটি ও নোটিশ দেখুন — আপনার সেমিস্টারের সবকিছু, এক জায়গায়।">See your routine, results, community and notices — everything for your semester, in one place.</p></div>
       </div>
     </div>
   </section>
 
   <section id="download" class="view-home">
     <div class="wrap">
-      <h2>Download DiplomaMate</h2>
-      <p class="sec-sub">Free forever. Your account works on the app and the website — same data, everywhere.</p>
+      <h2 data-bn="DiplomaMate ডাউনলোড করুন">Download DiplomaMate</h2>
+      <p class="sec-sub" data-bn="চিরদিন ফ্রি। আপনার অ্যাকাউন্ট অ্যাপ ও ওয়েবসাইট দুটোতেই চলে — একই তথ্য, সব জায়গায়।">Free forever. Your account works on the app and the website — same data, everywhere.</p>
       <div class="dl">
         <div class="dl-card">
-          <h3><svg aria-hidden="true"><use href="#i-phone"/></svg> Android App</h3>
-          <p>Full DiplomaMate experience on your phone. Install the APK directly — no Play Store needed.</p>
-          <a class="btn" id="apkBtn2" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.86-debug.apk">Download APK</a>
+          <h3><svg aria-hidden="true"><use href="#i-phone"/></svg> <span data-bn="Android অ্যাপ">Android App</span></h3>
+          <p data-bn="ফোনে পুরো DiplomaMate। APK সরাসরি এখান থেকে ইনস্টল করুন — Google Play তালিকা শীঘ্রই আসছে।">Full DiplomaMate experience on your phone. Install the APK directly from here. The Google Play listing is on the way.</p>
+          <a class="btn" id="apkBtn2" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.86-debug.apk" data-bn="APK ডাউনলোড করুন">Download APK</a>
           <p class="ver" id="apkVer">Latest version: v1.0.86 &middot; Android 9 or newer</p>
           <ol class="howto" style="margin-top:14px">
-            <li>Tap Download APK</li>
-            <li>Open the downloaded file</li>
-            <li>Tap Install — done</li>
+            <li data-bn="Download APK-তে ট্যাপ করুন">Tap Download APK</li>
+            <li data-bn="ডাউনলোড করা ফাইলটি খুলুন">Open the downloaded file</li>
+            <li data-bn="Install-এ ট্যাপ করুন — হয়ে গেল">Tap Install — done</li>
           </ol>
         </div>
         <div class="dl-card light">
-          <h3><svg aria-hidden="true"><use href="#i-globe"/></svg> Web App — no install</h3>
-          <p>Use DiplomaMate in your browser on any device. On iPhone, tap Share &gt; Add to Home Screen to install it as an app.</p>
-          <a class="btn" href="https://app.diplomamate.online/">Open diplomamate.online</a>
-          <p class="ver">Same account, same data as the Android app.</p>
+          <h3><svg aria-hidden="true"><use href="#i-globe"/></svg> <span data-bn="ওয়েব অ্যাপ — ইনস্টল ছাড়াই">Web App — no install</span></h3>
+          <p data-bn-html="যেকোনো ডিভাইসে ব্রাউজারেই DiplomaMate ব্যবহার করুন। iPhone-এ <b>Share &gt; Add to Home Screen</b> ট্যাপ করে অ্যাপ হিসেবে যোগ করুন।">Use DiplomaMate in your browser on any device. On iPhone, tap Share &gt; Add to Home Screen to install it as an app.</p>
+          <a class="btn" href="https://app.diplomamate.online/" data-bn="ওয়েব অ্যাপ খুলুন">Open diplomamate.online</a>
+          <p class="ver" data-bn="একই অ্যাকাউন্ট, Android অ্যাপের মতোই তথ্য।">Same account, same data as the Android app.</p>
         </div>
       </div>
-      <div class="note" style="margin-top:16px">
+      <div class="note" style="margin-top:16px" data-bn-html="<b>রেজাল্ট সম্পর্কে:</b> DiplomaMate-এ BTEB রেজাল্ট আসে <b>BTEB Official Gazette</b> (bteb.gov.bd) থেকে। রেজাল্ট পেজে <b>BTEB Result Zone</b> ও <b>Official BTEB</b> পোর্টালের (result.bteb.gov.bd) লিংকও আছে যাতে মিলিয়ে দেখতে পারেন — প্রতিটি সূত্র তার জায়গায় কৃতিত্বসহ দেওয়া।">
         <b>About results:</b> BTEB results in DiplomaMate come from the <b>BTEB Official Gazette</b> (bteb.gov.bd). The results page also links to <b>BTEB Result Zone</b> and the <b>Official BTEB</b> portal (result.bteb.gov.bd) so you can cross-check — each source is credited where it appears.
       </div>
     </div>
@@ -697,16 +741,19 @@ body[data-view="more"] footer{display:block}
 
   <section id="faq" class="view-home view-more" style="padding-top:20px">
     <div class="wrap">
-      <h2>Questions</h2>
-      <p class="sec-sub">The short answers.</p>
+      <h2 data-bn="সাধারণ জিজ্ঞাসা">Questions</h2>
+      <p class="sec-sub" data-bn="সংক্ষেপে উত্তর।">The short answers.</p>
       <div class="faq">
-        <details><summary>Is DiplomaMate really free?</summary><p>Yes — free for students. There are no fees inside the app.</p></details>
-        <details><summary>Which phones does it work on?</summary><p>Android 9 and newer. On iPhone and computer, use the web app at app.diplomamate.online — it works in the browser and can be added to the home screen.</p></details>
-        <details><summary>Do I need an account?</summary><p>Yes — register once with your name and Gmail, verify your email, then add your Board Roll, section and shift (registration number is optional). Your account, routine and community stay saved, on the app and the website.</p></details>
-        <details><summary>Where do the results come from?</summary><p>From the BTEB Official Gazette (bteb.gov.bd) — DiplomaMate indexes BTEB’s own published gazettes and shows your result from them. The results page also links to BTEB Result Zone and the Official BTEB portal for cross-checking. DiplomaMate does not publish its own results.</p></details>
-        <details><summary>Is my data safe?</summary><p>Your data lives in a secure database, and you can delete your account anytime from Settings in the app, or from the delete-account page linked below.</p></details>
+        <details><summary data-bn="DiplomaMate কি সত্যিই ফ্রি?">Is DiplomaMate really free?</summary><p data-bn="হ্যাঁ — শিক্ষার্থীদের জন্য ফ্রি। অ্যাপের ভিতরে কোনো ফি নেই।">Yes — free for students. There are no fees inside the app.</p></details>
+        <details><summary data-bn="কোন ফোনে চলবে?">Which phones does it work on?</summary><p data-bn-html="Android 9 বা তার পরের সংস্করণে। iPhone ও কম্পিউটারে <b>app.diplomamate.online</b>-এ ওয়েব অ্যাপ ব্যবহার করুন — ব্রাউজারেই চলে, হোম স্ক্রিনেও যোগ করা যায়।">Android 9 and newer. On iPhone and computer, use the web app at app.diplomamate.online — it works in the browser and can be added to the home screen.</p></details>
+        <details><summary data-bn="অ্যাকাউন্ট কি লাগবে?">Do I need an account?</summary><p data-bn-html="হ্যাঁ — নাম ও Gmail দিয়ে একবার রেজিস্টার করুন, ইমেইল যাচাই করুন, তারপর বোর্ড রোল, সেকশন ও শিফট যোগ করুন (রেজিস্ট্রেশন নম্বর ঐচ্ছিক)। আপনার অ্যাকাউন্ট, রুটিন ও কমিউনিটি অ্যাপ ও ওয়েবসাইট দুটোতেই সেভ থাকে।">Yes — register once with your name and Gmail, verify your email, then add your Board Roll, section and shift (registration number is optional). Your account, routine and community stay saved, on the app and the website.</p></details>
+        <details><summary data-bn="রেজাল্ট কোথা থেকে আসে?">Where do the results come from?</summary><p data-bn-html="<b>BTEB Official Gazette</b> (bteb.gov.bd) থেকে — DiplomaMate বোর্ডের প্রকাশিত গেজেট ইনডেক্স করে সেখান থেকেই আপনার রেজাল্ট দেখায়।">From the BTEB Official Gazette (bteb.gov.bd) — DiplomaMate indexes BTEB’s own published gazettes and shows your result from them. The results page also links to BTEB Result Zone and the Official BTEB portal for cross-checking. DiplomaMate does not publish its own results.</p></details>
+        <details><summary data-bn="আমার ডেটা কি নিরাপদ?">Is my data safe?</summary><p data-bn-html="আপনার ডেটা নিরাপদ ডেটাবেসে থাকে, এবং অ্যাপের Settings থেকে অথবা নিচে লিংক করা ডিলিট-অ্যাকাউন্ট পেজ থেকে যেকোনো সময় অ্যাকাউন্ট মুছে ফেলতে পারবেন।">Your data lives in a secure database, and you can delete your account anytime from Settings in the app, or from the delete-account page linked below.</p></details>
       </div>
+    
+      <p class="notice-more-row"><a class="btn ghost small" href="/faq" data-bn="সব প্রশ্ন ও উত্তর">All questions</a></p>
     </div>
+  </div>
   </section>
 </main>
 
@@ -715,38 +762,38 @@ body[data-view="more"] footer{display:block}
     <div class="cols">
       <div>
         <h2 class="foot-h">DiplomaMate</h2>
-        <p>The all-in-one app for BTEB Diploma in Engineering students in Bangladesh.</p>
-        <p style="margin-top:10px">Operated by Tanjim Khan<br>Contact: <a href="mailto:its.tanjim.06@gmail.com" style="display:inline">its.tanjim.06@gmail.com</a></p>
+        <p data-bn="বাংলাদেশের BTEB ডিপ্লোমা ইন ইঞ্জিনিয়ারিং শিক্ষার্থীদের জন্য অল-ইন-ওয়ান অ্যাপ।">The all-in-one app for BTEB Diploma in Engineering students in Bangladesh.</p>
+        <p style="margin-top:10px" data-bn-html="পরিচালনায়: Tanjim Khan<br>যোগাযোগ: <a href=&quot;mailto:its.tanjim.06@gmail.com&quot; style=&quot;display:inline&quot;>its.tanjim.06@gmail.com</a>">Operated by Tanjim Khan<br>Contact: <a href="mailto:its.tanjim.06@gmail.com" style="display:inline">its.tanjim.06@gmail.com</a></p>
       </div>
       <div>
-        <h2 class="foot-h">App</h2>
-        <a href="https://app.diplomamate.online/">Open Web App</a>
-        <a id="apkFoot" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.86-debug.apk">Download APK</a>
-        <a href="/booklists/">Booklists</a>
-        <a href="/cgpa/">CGPA Calculator</a>
-        <a href="/results/">Check Results</a>
-        <a href="/polytechnics/">Government Polytechnics</a>
+        <h2 class="foot-h" data-bn="অ্যাপ">App</h2>
+        <a href="https://app.diplomamate.online/" data-bn="ওয়েব অ্যাপ খুলুন">Open Web App</a>
+        <a id="apkFoot" href="https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/DiplomaMate-v1.0.86-debug.apk" data-bn="APK ডাউনলোড করুন">Download APK</a>
+        <a href="/booklists/" data-bn="বইয়ের তালিকা">Booklists</a>
+        <a href="/cgpa/" data-bn="সিজিপিএ ক্যালকুলেটর">CGPA Calculator</a>
+        <a href="/results/" data-bn="রেজাল্ট দেখুন">Check Results</a>
+        <a href="/polytechnics/" data-bn="সরকারি পলিটেকনিক">Government Polytechnics</a>
       </div>
       <div>
-        <h2 class="foot-h">Legal</h2>
-        <a href="/privacy">Privacy Policy</a>
-        <a href="/terms">Terms of Service</a>
-        <a href="/delete-account">Delete My Account</a>
+        <h2 class="foot-h" data-bn="আইনি">Legal</h2>
+        <a href="/privacy" data-bn="গোপনীয়তা নীতি">Privacy Policy</a>
+        <a href="/terms" data-bn="সেবার শর্তাবলি">Terms of Service</a>
+        <a href="/delete-account" data-bn="আমার অ্যাকাউন্ট মুছুন">Delete My Account</a>
       </div>
     </div>
     <div class="bottom">
-      <span>&copy; <span id="year">2026</span> DiplomaMate. All rights reserved.</span>
-      <span>Results: BTEB Official Gazette &middot; BTEB Result Zone &middot; Official BTEB</span>
+      <span data-bn-html="&copy; ২০২৬ DiplomaMate। সর্বস্বত্ব সংরক্ষিত।">&copy; <span id="year">2026</span> DiplomaMate. All rights reserved.</span>
+      <span data-bn="রেজাল্ট: BTEB Official Gazette · BTEB Result Zone · Official BTEB">Results: BTEB Official Gazette &middot; BTEB Result Zone &middot; Official BTEB</span>
     </div>
   </div>
 </footer>
 
 <nav id="tabbar" aria-label="Sections">
-  <a href="#home" data-tab="home" aria-current="page"><svg aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></a>
-  <a href="/booklists/" data-tab="syllabus"><svg aria-hidden="true"><use href="#i-book"/></svg><span>Booklists</span></a>
-  <a href="/cgpa/" data-tab="cgpa"><svg aria-hidden="true"><use href="#i-calc"/></svg><span>CGPA</span></a>
-  <a href="/results/" data-tab="results"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>Results</span></a>
-  <a href="#more" data-tab="more"><svg aria-hidden="true"><use href="#i-more"/></svg><span>More<span class="sr-only"> DiplomaMate sections</span></span></a>
+  <a href="#home" data-tab="home" aria-current="page"><svg aria-hidden="true"><use href="#i-home"/></svg><span data-bn="হোম">Home</span></a>
+  <a href="/booklists/" data-tab="syllabus"><svg aria-hidden="true"><use href="#i-book"/></svg><span data-bn="বই">Booklists</span></a>
+  <a href="/cgpa/" data-tab="cgpa"><svg aria-hidden="true"><use href="#i-calc"/></svg><span data-bn="সিজিপিএ">CGPA</span></a>
+  <a href="/results/" data-tab="results"><svg aria-hidden="true"><use href="#i-chart"/></svg><span data-bn="রেজাল্ট">Results</span></a>
+  <a href="#more" data-tab="more"><svg aria-hidden="true"><use href="#i-more"/></svg><span data-bn-html="আরও<span class=&quot;sr-only&quot;> DiplomaMate sections</span>">More<span class="sr-only"> DiplomaMate sections</span></span></a>
 </nav>
 
 <script>
@@ -787,14 +834,22 @@ window.__loadStaticData = function(name, src, done){
   var FALLBACK_VER = 'v1.0.86';
   document.getElementById('year').textContent = new Date().getFullYear();
   function setApk(url, ver){
-    ['apkBtn','apkBtn2','apkFoot'].forEach(function(id){ var el = document.getElementById(id); if (el) el.href = url; });
+    ['apkBtn2','apkFoot'].forEach(function(id){ var el = document.getElementById(id); if (el) el.href = url; });
     var v = document.getElementById('verLabel'); if (v) v.textContent = ver;
-    var av = document.getElementById('apkVer'); if (av) av.textContent = 'Latest version: ' + ver + ' \u00b7 Android 9 or newer';
+    window.__dmApkVer = ver; var av = document.getElementById('apkVer'); if (av) av.textContent = (window.dmT ? dmT('latestVer') : 'Latest version') + ': ' + ver + ' \u00b7 ' + (window.dmT ? dmT('androidNewer') : 'Android 9 or newer');
   }
   function setStatus(ok, text){
+    var w = document.getElementById('statusWrap'); if (w) w.hidden = ok;
     var d = document.getElementById('statusDot'); if (d) d.className = 'dot' + (ok ? '' : ' grey');
     var t = document.getElementById('statusText'); if (t) t.textContent = text;
   }
+  document.addEventListener('dm-lang', function(){
+    var av = document.getElementById('apkVer');
+    if (av && window.__dmApkVer) av.textContent = dmT('latestVer') + ': ' + window.__dmApkVer + ' \u00b7 ' + dmT('androidNewer');
+    var w = document.getElementById('statusWrap');
+    var t = document.getElementById('statusText');
+    if (w && !w.hidden && t) t.textContent = dmT('serverFail');
+  });
   // Latest version + APK link (same source the in-app updater uses)
   fetch('https://raw.githubusercontent.com/its-tanjim/DiplomaMate/main/releases/latest.json', {cache: 'no-store'})
     .then(function(r){ if(!r.ok) throw new Error('bad'); return r.json(); })
@@ -806,11 +861,114 @@ window.__loadStaticData = function(name, src, done){
   if (ctl) { timer = setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 9000); }
   fetch(API + '/api/health', {signal: ctl ? ctl.signal : undefined, cache: 'no-store'})
     .then(function(r){ if (timer) clearTimeout(timer); if(!r.ok) throw new Error('bad'); return r.json(); })
-    .then(function(){ setStatus(true, 'Server online'); })
-    .catch(function(){ if (timer) clearTimeout(timer); setStatus(false, 'Server status unknown'); });
+    .then(function(){ setStatus(true, ''); })
+    .catch(function(){ if (timer) clearTimeout(timer); setStatus(false, window.dmT ? dmT('serverFail') : 'Server trouble right now — try Open App.'); });
 })();
 </script>
 
+<script>
+/* UX-2 (2026-12-21): site-wide বাংলা/English toggle. Static text swaps via
+   data-bn / data-bn-html / data-bn-ph; dynamic strings via dmT(). The saved
+   choice (dm-site-lang) is shared with the legal pages. */
+(function(){
+  var STR = {
+    noticesFail: {en:'Could not load the latest notices right now — open the DiplomaMate app to see them.', bn:'এই মুহূর্তে নোটিশ লোড করা যাচ্ছে না — DiplomaMate অ্যাপে দেখুন।'},
+    noticesEmpty: {en:'No notices right now — new BTEB notices will appear here.', bn:'এখন কোনো নোটিশ নেই — নতুন BTEB নোটিশ এলে এখানে দেখা যাবে।'},
+    serverFail: {en:'Server trouble right now — try Open App.', bn:'সার্ভারে এখন সমস্যা হচ্ছে — অ্যাপ খুলুন চেষ্টা করুন।'},
+    seeAll: {en:'See all notices', bn:'সব নোটিশ দেখুন'},
+    showLess: {en:'Show less', bn:'কম দেখুন'},
+    latestVer: {en:'Latest version', bn:'সর্বশেষ সংস্করণ'},
+    androidNewer: {en:'Android 9 or newer', bn:'Android 9 বা তার পরের সংস্করণ'},
+    sylLoading: {en:'Loading booklists…', bn:'বইয়ের তালিকা লোড হচ্ছে…'},
+    sylFail: {en:'Booklists data could not be loaded — check your connection and refresh, or explore the subjects in the DiplomaMate app.', bn:'বইয়ের তালিকার তথ্য লোড করা যাচ্ছে না — সংযোগ যাচাই করে রিফ্রেশ করুন, অথবা DiplomaMate অ্যাপে বিষয়গুলো দেখুন।'},
+    sylLive: {en:'live catalogue data from the DiplomaMate app.', bn:'DiplomaMate অ্যাপের লাইভ ক্যাটালগ তথ্য।'},
+    regulationWord: {en:'regulation', bn:'রেগুলেশন'},
+    totalCredits: {en:'total credits', bn:'মোট ক্রেডিট'},
+    polyShowing: {en:'Showing', bn:'দেখানো হচ্ছে'},
+    polyOf: {en:'of', bn:'টির মধ্যে'},
+    polyInstitutes: {en:'institutes', bn:'টি ইনস্টিটিউট'},
+    rollChecking: {en:'Checking the BTEB gazette…', bn:'BTEB গেজেট যাচাই করা হচ্ছে…'},
+    rollInvalid: {en:'Enter your 6-digit Board Roll (numbers only).', bn:'আপনার ৬-সংখ্যার বোর্ড রোল বসান (শুধু সংখ্যা)।'},
+    rollNotFoundA: {en:'No gazette result was found for roll', bn:'এই রোলের কোনো গেজেট রেজাল্ট পাওয়া যায়নি:'},
+    rollNotFoundB: {en:'Check the roll number, or try the official portals below.', bn:'রোল নম্বরটি যাচাই করুন, অথবা নিচের অফিসিয়াল পোর্টালগুলোতে চেষ্টা করুন।'},
+    rollNotFoundHint: {en:'Not found in the gazette — you can also check BTEB Result Zone or the Official BTEB portal below.', bn:'গেজেটে পাওয়া যায়নি — নিচে BTEB Result Zone বা Official BTEB পোর্টালেও দেখতে পারেন।'},
+    stPassed: {en:'Passed', bn:'পাস'},
+    stReferred: {en:'Referred', bn:'রেফার্ড'},
+    stDropped: {en:'Dropped out', bn:'ড্রপআউট'},
+    semesterWord: {en:'Semester', bn:'সেমিস্টার'},
+    percentWord: {en:'percent', bn:'শতাংশ'},
+    boardRoll: {en:'Board Roll', bn:'বোর্ড রোল'},
+    subjectsYet: {en:'subjects yet to pass', bn:'টি বিষয়ে এখনো পাস বাকি'},
+    referredEarlier: {en:'Referred subjects from earlier semesters', bn:'আগের সেমিস্টারের রেফার্ড বিষয়'},
+    gazetteNote: {en:'Gazette result — Diploma in Engineering (incl. Allied rescrutiny records).', bn:'গেজেট রেজাল্ট — ডিপ্লোমা ইন ইঞ্জিনিয়ারিং (অ্যালাইড পুনঃনিরীক্ষণের রেকর্ডসহ)।'},
+    cgpaAwait: {en:'Awaiting Input', bn:'ইনপুটের অপেক্ষায়'},
+    cgpaRemark0: {en:'Enter your semester GPAs to compute your official BTEB CGPA.', bn:'আপনার অফিসিয়াল BTEB CGPA হিসাব করতে সেমিস্টার GPA গুলো বসান।'},
+    gAplus: {en:'A+ (Outstanding)', bn:'A+ (অসাধারণ)'},
+    gA: {en:'A (Excellent)', bn:'A (চমৎকার)'},
+    gAminus: {en:'A- (Very Good)', bn:'A- (খুব ভালো)'},
+    gB: {en:'B (Good)', bn:'B (ভালো)'},
+    gC: {en:'C (Pass)', bn:'C (পাস)'},
+    gD: {en:'D (Pass)', bn:'D (পাস)'},
+    gF: {en:'F (Fail)', bn:'F (ফেল)'},
+    rAplus: {en:'First Class with Distinction! Eligible for top engineering university admissions and prestigious scholarships.', bn:'ডিস্টিংশনসহ প্রথম শ্রেণি! শীর্ষ প্রকৌশল বিশ্ববিদ্যালয়ে ভর্তি ও মর্যাদাপূর্ণ বৃত্তির জন্য যোগ্য।'},
+    rA: {en:'First Class Standing. Strong eligibility for DUET & Government Sub-Assistant Engineer posts.', bn:'প্রথম শ্রেণি। DUET ও সরকারি উপ-সহকারী প্রকৌশলী পদের জন্য শক্তিশালী যোগ্যতা।'},
+    rAminus: {en:'First Class. High competitive edge in government engineering recruitments.', bn:'প্রথম শ্রেণি। সরকারি প্রকৌশল নিয়োগে বড় সুবিধা।'},
+    rB: {en:'Satisfactory First Division score.', bn:'সন্তোষজনক প্রথম বিভাগের ফল।'},
+    rC: {en:'Second Division pass.', bn:'দ্বিতীয় বিভাগে পাস।'},
+    rD: {en:'Minimum passing grade.', bn:'ন্যূনতম পাস গ্রেড।'},
+    rF: {en:'Academic backlog. Retake required.', bn:'একাডেমিক ব্যাকলগ। আবার পরীক্ষা দিতে হবে।'},
+    cgpaBasedOn: {en:'Based on', bn:'ভিত্তি:'},
+    cgpaEntered: {en:'entered.', bn:'বসানো হয়েছে।'},
+    officialBteb: {en:'Official BTEB', bn:'অফিসিয়াল BTEB'}
+  };
+  var BN_ORD = ['১ম','২য়','৩য়','৪র্থ','৫ম','৬ষ্ঠ','৭ম','৮ম'];
+  window.dmLang = function(){ return document.body.getAttribute('data-lang') || 'en'; };
+  window.dmT = function(k){ var l = dmLang(); return (STR[k] && STR[k][l]) || (STR[k] && STR[k].en) || k; };
+  window.dmOrdinal = function(n){
+    if (dmLang() === 'bn') return BN_ORD[n-1] || (n + 'ম');
+    if (n === 1) return '1st'; if (n === 2) return '2nd'; if (n === 3) return '3rd'; return n + 'th';
+  };
+  function apply(lang){
+    document.body.setAttribute('data-lang', lang);
+    document.documentElement.lang = lang === 'bn' ? 'bn' : 'en';
+    document.querySelectorAll('[data-bn]').forEach(function(el){
+      if (!el.hasAttribute('data-en')) el.setAttribute('data-en', el.textContent);
+      el.textContent = lang === 'bn' ? el.getAttribute('data-bn') : el.getAttribute('data-en');
+    });
+    document.querySelectorAll('[data-bn-html]').forEach(function(el){
+      if (!el.hasAttribute('data-en-html')) el.setAttribute('data-en-html', el.innerHTML);
+      el.innerHTML = lang === 'bn' ? el.getAttribute('data-bn-html') : el.getAttribute('data-en-html');
+    });
+    document.querySelectorAll('[data-bn-ph]').forEach(function(el){
+      if (!el.hasAttribute('data-en-ph')) el.setAttribute('data-en-ph', el.getAttribute('placeholder') || '');
+      el.setAttribute('placeholder', lang === 'bn' ? el.getAttribute('data-bn-ph') : el.getAttribute('data-en-ph'));
+    });
+    document.querySelectorAll('[data-lang-toggle]').forEach(function(b){ b.textContent = lang === 'bn' ? 'English' : 'বাংলা'; });
+    try { localStorage.setItem('dm-site-lang', lang); } catch(e){}
+    document.dispatchEvent(new CustomEvent('dm-lang', {detail:{lang:lang}}));
+  }
+  window.dmApplyLang = apply;
+  document.querySelectorAll('[data-lang-toggle]').forEach(function(b){
+    b.addEventListener('click', function(){ apply(dmLang() === 'bn' ? 'en' : 'bn'); });
+  });
+  var saved = 'en';
+  try { saved = localStorage.getItem('dm-site-lang') || 'en'; } catch(e){}
+  if (saved === 'bn') apply('bn'); else document.body.setAttribute('data-lang', 'en');
+  /* Nav "More" dropdown */
+  var moreBtn = document.getElementById('navMoreBtn');
+  var menu = document.getElementById('navMenu');
+  if (moreBtn && menu){
+    function setMenu(open){
+      menu.hidden = !open;
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    moreBtn.addEventListener('click', function(e){ e.stopPropagation(); setMenu(menu.hidden); });
+    menu.addEventListener('click', function(){ setMenu(false); });
+    document.addEventListener('click', function(e){ if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });
+    document.addEventListener('keydown', function(e){ if (e.key === 'Escape') setMenu(false); });
+  }
+})();
+</script>
 <script>
 /* Static data (TECHNOLOGIES_DATA / SYLLABUS_DATA / POLYTECHNIC_DATA) is
    loaded lazily by ensureSyllabus()/ensurePoly() when their view opens;
@@ -929,9 +1087,9 @@ document.addEventListener('DOMContentLoaded', function(){
     if (sylMeta){
       if (st){
         var credits = syl.reg === '2016' ? st.totalCredits2016 : st.totalCredits2022;
-        sylMeta.textContent = st.name + ' (' + st.short + ') — ' + st.bn_name + ' · ' + credits + ' total credits (' + syl.reg + ' regulation) · ' + st.description;
+        sylMeta.textContent = st.name + ' (' + st.short + ') — ' + st.bn_name + ' · ' + credits + ' ' + dmT('totalCredits') + ' (' + syl.reg + ' ' + dmT('regulationWord') + ') · ' + st.description;
       } else {
-        sylMeta.textContent = tech.name + ' (' + tech.short + ') · ' + syl.reg + ' regulation — live catalogue data from the DiplomaMate app.';
+        sylMeta.textContent = tech.name + ' (' + tech.short + ') · ' + syl.reg + ' ' + dmT('regulationWord') + ' — ' + dmT('sylLive');
       }
     }
     if (!list || list.length === 0){
@@ -959,7 +1117,7 @@ document.addEventListener('DOMContentLoaded', function(){
     if (!sylStarted) return;
     if (!sylReady() && !(apiTechs && apiTechs.length)){
       var loading = window.__dataState.syllabus === 'loading' || window.__dataState.syllabus === 'idle' || !sylApiDone;
-      show(sylStatus, loading ? 'Loading booklists…' : 'Booklists data could not be loaded — check your connection and refresh, or explore the subjects in the DiplomaMate app.', !loading);
+      show(sylStatus, loading ? dmT('sylLoading') : dmT('sylFail'), !loading);
       if (sylTable) sylTable.style.display = 'none';
       if (sylList) sylList.innerHTML = '';
       return;
@@ -967,7 +1125,7 @@ document.addEventListener('DOMContentLoaded', function(){
     // Instant render from the built-in list, then upgrade from the live API.
     var instant = sylSubjects();
     if (instant) sylRenderList(instant);
-    else if (window.__dataState.syllabus === 'loading') show(sylStatus, 'Loading booklists…', false);
+    else if (window.__dataState.syllabus === 'loading') show(sylStatus, dmT('sylLoading'), false);
     var myReq = ++sylReq;
     var ctl = ('AbortController' in window) ? new AbortController() : null;
     var timer = null;
@@ -1063,7 +1221,7 @@ document.addEventListener('DOMContentLoaded', function(){
       if (q && (p.name + ' ' + p.bn_name + ' ' + p.district).toLowerCase().indexOf(q) === -1) return false;
       return true;
     });
-    if (polyCount) polyCount.textContent = 'Showing ' + list.length + ' of ' + polyList().length + ' institutes';
+    if (polyCount) polyCount.textContent = dmT('polyShowing') + ' ' + list.length + ' ' + dmT('polyOf') + ' ' + polyList().length + ' ' + dmT('polyInstitutes');
     if (list.length === 0){
       polyGrid.innerHTML = '<p class="muted" style="grid-column:1/-1;text-align:center">No institute matches that search.</p>';
       return;
@@ -1130,7 +1288,7 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   function cgpaRenderWeights(){
     cgpaInputs.querySelectorAll('.cgpa-card .w').forEach(function(sp, i){
-      sp.textContent = Math.round(WEIGHTS[i] * 100) + ' percent';
+      sp.textContent = Math.round(WEIGHTS[i] * 100) + ' ' + dmT('percentWord');
     });
     if (cgpaSrcNote) cgpaSrcNote.textContent = cgpaWeightsText();
   }
@@ -1143,29 +1301,30 @@ document.addEventListener('DOMContentLoaded', function(){
     });
     var cgpa = totalWeight > 0 ? totalW / totalWeight : 0;
     cgpaValue.textContent = count > 0 ? cgpa.toFixed(2) : '0.00';
-    var grade = 'Awaiting Input', remark = 'Enter your semester GPAs to compute your official BTEB CGPA.';
+    var grade = dmT('cgpaAwait'), remark = dmT('cgpaRemark0');
     if (count > 0){
-      if (cgpa === 4.0){ grade = 'A+ (Outstanding)'; remark = 'First Class with Distinction! Eligible for top engineering university admissions and prestigious scholarships.'; }
-      else if (cgpa >= 3.75){ grade = 'A (Excellent)'; remark = 'First Class Standing. Strong eligibility for DUET & Government Sub-Assistant Engineer posts.'; }
-      else if (cgpa >= 3.5){ grade = 'A- (Very Good)'; remark = 'First Class. High competitive edge in government engineering recruitments.'; }
-      else if (cgpa >= 3.0){ grade = 'B (Good)'; remark = 'Satisfactory First Division score.'; }
-      else if (cgpa >= 2.5){ grade = 'C (Pass)'; remark = 'Second Division pass.'; }
-      else if (cgpa >= 2.0){ grade = 'D (Pass)'; remark = 'Minimum passing grade.'; }
-      else { grade = 'F (Fail)'; remark = 'Academic backlog. Retake required.'; }
+      if (cgpa === 4.0){ grade = dmT('gAplus'); remark = dmT('rAplus'); }
+      else if (cgpa >= 3.75){ grade = dmT('gA'); remark = dmT('rA'); }
+      else if (cgpa >= 3.5){ grade = dmT('gAminus'); remark = dmT('rAminus'); }
+      else if (cgpa >= 3.0){ grade = dmT('gB'); remark = dmT('rB'); }
+      else if (cgpa >= 2.5){ grade = dmT('gC'); remark = dmT('rC'); }
+      else if (cgpa >= 2.0){ grade = dmT('gD'); remark = dmT('rD'); }
+      else { grade = dmT('gF'); remark = dmT('rF'); }
     }
     cgpaGrade.textContent = grade;
     cgpaRemark.textContent = remark;
-    cgpaCount.textContent = count > 0 ? ('Based on ' + count + ' semester' + (count > 1 ? 's' : '') + ' entered.') : '';
+    cgpaCount.textContent = count > 0 ? (dmT('cgpaBasedOn') + ' ' + count + ' ' + dmT('semesterWord') + ' ' + dmT('cgpaEntered')) : '';
   }
+  document.addEventListener('dm-lang', function(){ if (typeof cgpaCompute === 'function') cgpaCompute(); document.querySelectorAll('.cgpa-card .t').forEach(function(t, i){ var sp = t.querySelector('.w'); t.childNodes[0].textContent = dmOrdinal(i + 1) + ' ' + dmT('semesterWord') + ' '; if (sp) sp.textContent = Math.round(WEIGHTS[i] * 100) + ' ' + dmT('percentWord'); }); });
   if (cgpaInputs){
     WEIGHTS.forEach(function(w, i){
       var card = document.createElement('div');
       card.className = 'cgpa-card';
       var t = document.createElement('div');
       t.className = 't';
-      t.textContent = CGPA_ORDINALS[i] + ' Semester ';
+      t.textContent = dmOrdinal(i + 1) + ' ' + dmT('semesterWord') + ' ';
       var sp = document.createElement('span');
-      sp.className = 'w'; sp.textContent = Math.round(w * 100) + ' percent';
+      sp.className = 'w'; sp.textContent = Math.round(w * 100) + ' ' + dmT('percentWord');
       t.appendChild(sp);
       card.appendChild(t);
       var stepper = document.createElement('div');
@@ -1242,16 +1401,13 @@ document.addEventListener('DOMContentLoaded', function(){
   var rollResult = document.getElementById('rollResult');
   var rollReq = 0;
   function rollStatusText(s){
-    if (s === 'passed') return 'Passed';
-    if (s === 'referred') return 'Referred';
-    if (s === 'droppedOut') return 'Dropped out';
+    if (s === 'passed') return dmT('stPassed');
+    if (s === 'referred') return dmT('stReferred');
+    if (s === 'droppedOut') return dmT('stDropped');
     return s || '—';
   }
   function formatOrdinal(n){
-    if (n === 1) return '1st';
-    if (n === 2) return '2nd';
-    if (n === 3) return '3rd';
-    return n + 'th';
+    return window.dmOrdinal ? dmOrdinal(n) : (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : n + 'th');
   }
   function formatPubDate(iso){
     var d = new Date(iso);
@@ -1395,7 +1551,7 @@ document.addEventListener('DOMContentLoaded', function(){
     var sems = (d.semesterResults || []).slice().sort(function(a,b){ return b.semester - a.semester; });
     sems.forEach(function(sm){
       var failed = cardFailedSubjects(d, sm);
-      var head = formatOrdinal(sm.semester) + ' Semester — ' + (sm.status === 'passed' ? 'Passed' + (typeof sm.gpa === 'number' ? ' · GPA ' + sm.gpa.toFixed(2) : '') : failed.length + ' subjects yet to pass');
+      var head = formatOrdinal(sm.semester) + ' ' + dmT('semesterWord') + ' — ' + (sm.status === 'passed' ? dmT('stPassed') + (typeof sm.gpa === 'number' ? ' · GPA ' + sm.gpa.toFixed(2) : '') : failed.length + ' ' + dmT('subjectsYet'));
       lines.push(head);
       if (sm.status !== 'passed'){
         failed.forEach(function(x){
@@ -1406,7 +1562,7 @@ document.addEventListener('DOMContentLoaded', function(){
     });
     var orphans = stillReferredOrphans(d);
     if (orphans.length > 0){
-      lines.push('Referred subjects from earlier semesters');
+      lines.push(dmT('referredEarlier'));
       orphans.forEach(function(x){
         lines.push('  ' + x.subCode + ' ' + (subjectNameCache[String(x.subCode)] || '') + ' — ' + formatOrdinal(Number(x.originSemester)) + ' Semester — Yet to pass');
       });
@@ -1573,7 +1729,7 @@ document.addEventListener('DOMContentLoaded', function(){
       sems.forEach(function(sm){ haveCard[sm.semester] = true; });
       var orphans = stillReferredOrphans(d);
       if (orphans.length > 0){
-        html += '<div style="margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:14px"><h4 style="margin:0 0 6px;font-size:16px;font-weight:700">Referred subjects from earlier semesters</h4>';
+        html += '<div style="margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:14px"><h4 style="margin:0 0 6px;font-size:16px;font-weight:700">' + dmT('referredEarlier') + '</h4>';
         orphans.forEach(function(x){
           var nm = names[String(x.subCode)] || '';
           var comp = failedComponentLabelFor(x.type);
@@ -1622,17 +1778,17 @@ document.addEventListener('DOMContentLoaded', function(){
       rollResult.innerHTML = html;
       rollResult.hidden = false;
       wireResultActions(d);
-      setRollHint('Gazette result — Diploma in Engineering (incl. Allied rescrutiny records).');
+      setRollHint(dmT('gazetteNote'));
     });
   }
   function rollGo(){
     var roll = (rollInput.value || '').trim();
     if (!/^\d{6}$/.test(roll)){
-      if (rollHint){ rollHint.textContent = 'Enter your 6-digit Board Roll (numbers only).'; rollHint.style.color = '#a33'; }
+      if (rollHint){ rollHint.textContent = dmT('rollInvalid'); rollHint.style.color = '#a33'; }
       if (rollInput) rollInput.focus();
       return;
     }
-    if (rollHint){ rollHint.textContent = 'Checking the BTEB gazette…'; rollHint.style.color = ''; }
+    if (rollHint){ rollHint.textContent = dmT('rollChecking'); rollHint.style.color = ''; }
     if (rollResult){ rollResult.hidden = true; rollResult.innerHTML = ''; }
     var myReq = ++rollReq;
     var ctl = ('AbortController' in window) ? new AbortController() : null;
@@ -1642,12 +1798,12 @@ document.addEventListener('DOMContentLoaded', function(){
       .then(function(r){ if (timer) clearTimeout(timer); if (!r.ok) throw new Error('bad'); return r.json(); })
       .then(function(j){
         if (myReq !== rollReq) return;
-        if (j && j.available && j.data){ renderRollResult(j.data); if (rollHint) rollHint.textContent = 'Gazette result — Diploma in Engineering (incl. Allied rescrutiny records).'; return; }
+        if (j && j.available && j.data){ renderRollResult(j.data); if (rollHint) rollHint.textContent = dmT('gazetteNote'); return; }
         if (rollResult){
-          rollResult.innerHTML = '<p style="margin:0">No gazette result was found for roll <strong>' + esc(roll) + '</strong>. Check the roll number, or try the official portals below.</p>';
+          rollResult.innerHTML = '<p style="margin:0">' + dmT('rollNotFoundA') + ' <strong>' + esc(roll) + '</strong>. ' + dmT('rollNotFoundB') + '</p>';
           rollResult.hidden = false;
         }
-        if (rollHint){ rollHint.textContent = 'Not found in the gazette — you can also check BTEB Result Zone or the Official BTEB portal below.'; }
+        if (rollHint){ rollHint.textContent = dmT('rollNotFoundHint'); }
       })
       .catch(function(){
         if (timer) clearTimeout(timer);
@@ -1669,21 +1825,44 @@ document.addEventListener('DOMContentLoaded', function(){
   var noticeStatus = document.getElementById('noticeStatus');
   var noticeListMore = document.getElementById('noticeListMore');
   var noticeStatusMore = document.getElementById('noticeStatusMore');
-  function renderNotices(items){
-    var html = items.map(function(n){
-      // v1.0.84 (M1): never render a non-https: link from the feed —
-      // esc() blocks HTML injection but not a javascript: href, which
-      // would run script on this plain-JavaScript page when clicked.
-      var href = n.pdfUrl || n.noticeUrl || 'https://bteb.gov.bd/pages/notices';
-      if (!/^https:\/\//i.test(href)) href = 'https://bteb.gov.bd/pages/notices';
-      return '<div class="notice-item"><a class="t" href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(n.title) + '</a>'
-        + '<div class="meta"><span>' + esc(n.publishedDateDisplay || n.publishedDateIso || '') + '</span>'
-        + (n.category ? '<span class="chip">' + esc(n.category) + '</span>' : '')
-        + '<span>Official BTEB</span></div></div>';
-    }).join('');
-    if (noticeList) noticeList.innerHTML = html;
-    if (noticeListMore) noticeListMore.innerHTML = html;
+  var noticeItems = [], noticesExpanded = false, noticesState = 'loading';
+  function noticeHtml(n){
+    // v1.0.84 (M1): never render a non-https: link from the feed —
+    // esc() blocks HTML injection but not a javascript: href, which
+    // would run script on this plain-JavaScript page when clicked.
+    var href = n.pdfUrl || n.noticeUrl || 'https://bteb.gov.bd/pages/notices';
+    if (!/^https:\/\//i.test(href)) href = 'https://bteb.gov.bd/pages/notices';
+    return '<div class="notice-item"><a class="t" href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(n.title) + '</a>'
+      + '<div class="meta"><span>' + esc(n.publishedDateDisplay || n.publishedDateIso || '') + '</span>'
+      + (n.category ? '<span class="chip">' + esc(n.category) + '</span>' : '')
+      + '<span>' + dmT('officialBteb') + '</span></div></div>';
   }
+  function renderNotices(items){
+    noticeItems = items; noticesState = 'ok';
+    var homeItems = noticesExpanded ? items : items.slice(0, 3);
+    if (noticeList) noticeList.innerHTML = homeItems.map(noticeHtml).join('');
+    if (noticeListMore) noticeListMore.innerHTML = items.map(noticeHtml).join('');
+    var btn = document.getElementById('noticeMoreBtn');
+    if (btn){ btn.hidden = items.length <= 3; btn.textContent = noticesExpanded ? dmT('showLess') : dmT('seeAll'); }
+  }
+  function noticesMessage(key, isErr){
+    noticesState = key;
+    if (noticeList) noticeList.innerHTML = '';
+    if (noticeListMore) noticeListMore.innerHTML = '';
+    var btn = document.getElementById('noticeMoreBtn'); if (btn) btn.hidden = true;
+    show(noticeStatus, dmT(key), isErr);
+    show(noticeStatusMore, dmT(key), isErr);
+  }
+  var noticeMoreBtn = document.getElementById('noticeMoreBtn');
+  if (noticeMoreBtn) noticeMoreBtn.addEventListener('click', function(){
+    noticesExpanded = !noticesExpanded;
+    renderNotices(noticeItems);
+  });
+  document.addEventListener('dm-lang', function(){
+    if (noticesState === 'ok') renderNotices(noticeItems);
+    else if (noticesState === 'noticesFail') noticesMessage('noticesFail', true);
+    else if (noticesState === 'noticesEmpty') noticesMessage('noticesEmpty', false);
+  });
   if (noticeList){
     var nctl = ('AbortController' in window) ? new AbortController() : null;
     var ntimer = null;
@@ -1692,13 +1871,12 @@ document.addEventListener('DOMContentLoaded', function(){
       .then(function(r){ if (ntimer) clearTimeout(ntimer); if (!r.ok) throw new Error('bad'); return r.json(); })
       .then(function(j){
         var items = (j && Array.isArray(j.notices)) ? j.notices : [];
-        if (items.length === 0) throw new Error('empty');
+        if (items.length === 0){ noticesMessage('noticesEmpty', false); return; }
         renderNotices(items);
       })
       .catch(function(){
         if (ntimer) clearTimeout(ntimer);
-        show(noticeStatus, 'Could not load the latest notices right now — open the DiplomaMate app to see them.', true);
-        show(noticeStatusMore, 'Could not load the latest notices right now — open the DiplomaMate app to see them.', true);
+        noticesMessage('noticesFail', true);
       });
   }
 

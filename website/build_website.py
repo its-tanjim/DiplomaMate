@@ -126,25 +126,48 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;margin-top:8px}
 .foot-cols a{display:block;color:var(--muted);font-weight:600;font-size:14.5px;padding:11px 0}
 .foot-bottom{margin-top:22px;color:var(--muted);font-size:13.5px;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 .big404{font-size:72px;font-weight:800;color:var(--primary);line-height:1}
+.header-actions{display:flex;align-items:center;gap:8px}
+.lang-btn{min-height:44px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--primary);font-weight:700;font-size:14px;cursor:pointer;font:inherit}
+.lang-btn:hover{background:var(--tint,#eaf3fd)}
+.nav-more{position:relative;display:inline-flex}
+.nav-more-btn{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:12px 4px;background:none;border:0;font:inherit;font-weight:600;font-size:14.5px;color:var(--muted);cursor:pointer}
+.nav-menu{position:absolute;top:calc(100% + 6px);right:0;min-width:180px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.14);padding:6px;z-index:70}
+.nav-menu a{display:flex;align-items:center;min-height:44px;padding:10px 12px;border-radius:10px}
+.nav-menu a:hover{background:var(--tint,#eaf3fd)}
+body[data-lang="bn"] .bn-line{display:none}
 """
 
 NAV = """<header><div class="wrap header-in">
 <a class="brand" href="/"><img src="/icons/logo-72.png" alt="DiplomaMate logo" width="36" height="36">DiplomaMate</a>
 <nav aria-label="Main">
-<a href="/">Home</a><a href="/booklists/">Booklists</a><a href="/cgpa/">CGPA</a><a href="/results/">Results</a><a href="/polytechnics/">Polytechnics</a><a href="/faq">FAQ</a>
-<a class="btn" href="https://app.diplomamate.online/">Open App</a>
-</nav></div></header>"""
+<a href="/" data-bn="হোম">Home</a><a href="/booklists/" data-bn="বইয়ের তালিকা">Booklists</a><a href="/cgpa/" data-bn="সিজিপিএ">CGPA</a><a href="/results/" data-bn="রেজাল্ট">Results</a><a href="/polytechnics/" data-bn="পলিটেকনিক">Polytechnics</a>
+<span class="nav-more"><button type="button" class="nav-more-btn" id="navMoreBtn" aria-haspopup="true" aria-expanded="false"><span data-bn="আরও">More</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><span class="nav-menu" id="navMenu" hidden><a href="/#notices" data-bn="নোটিশ">Notices</a><a href="/#download" data-bn="ডাউনলোড">Download</a><a href="/faq" data-bn="জিজ্ঞাসা">FAQ</a></span></span>
+</nav>
+<div class="header-actions"><button type="button" class="lang-btn" data-lang-toggle aria-label="Switch language / ভাষা বদলান">বাংলা</button><a class="btn" href="https://app.diplomamate.online/" data-bn="অ্যাপ খুলুন">Open App</a></div>
+</div></header>"""
 
 FOOTER = """<footer><div class="wrap">
 <div class="foot-cols">
-<div><h2>DiplomaMate</h2><p style="color:var(--muted);font-size:14.5px;max-width:320px">The all-in-one app for BTEB Diploma in Engineering students in Bangladesh.</p>
-<p style="color:var(--muted);font-size:14.5px;margin-top:8px">Operated by Tanjim Khan<br>Contact: <a href="mailto:its.tanjim.06@gmail.com" style="display:inline;padding:0">its.tanjim.06@gmail.com</a></p></div>
-<div><h2>App</h2><a href="https://app.diplomamate.online/">Open Web App</a><a href="/#download">Download APK</a><a href="/faq">FAQ</a></div>
-<div><h2>Tools</h2><a href="/booklists/">Booklists</a><a href="/cgpa/">CGPA Calculator</a><a href="/results/">Check Results</a><a href="/polytechnics/">Government Polytechnics</a></div>
-<div><h2>Legal</h2><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/delete-account">Delete My Account</a></div>
+<div><h2>DiplomaMate</h2><p style="color:var(--muted);font-size:14.5px;max-width:320px" data-bn="বাংলাদেশের BTEB ডিপ্লোমা ইন ইঞ্জিনিয়ারিং শিক্ষার্থীদের জন্য অল-ইন-ওয়ান অ্যাপ।">The all-in-one app for BTEB Diploma in Engineering students in Bangladesh.</p>
+<p style="color:var(--muted);font-size:14.5px;margin-top:8px" data-bn-html="পরিচালনায়: Tanjim Khan<br>যোগাযোগ: <a href=&quot;mailto:its.tanjim.06@gmail.com&quot; style=&quot;display:inline;padding:0&quot;>its.tanjim.06@gmail.com</a>">Operated by Tanjim Khan<br>Contact: <a href="mailto:its.tanjim.06@gmail.com" style="display:inline;padding:0">its.tanjim.06@gmail.com</a></p></div>
+<div><h2 data-bn="অ্যাপ">App</h2><a href="https://app.diplomamate.online/" data-bn="ওয়েব অ্যাপ খুলুন">Open Web App</a><a href="/#download" data-bn="APK ডাউনলোড করুন">Download APK</a><a href="/faq" data-bn="জিজ্ঞাসা">FAQ</a></div>
+<div><h2 data-bn="টুলস">Tools</h2><a href="/booklists/" data-bn="বইয়ের তালিকা">Booklists</a><a href="/cgpa/" data-bn="সিজিপিএ ক্যালকুলেটর">CGPA Calculator</a><a href="/results/" data-bn="রেজাল্ট দেখুন">Check Results</a><a href="/polytechnics/" data-bn="সরকারি পলিটেকনিক">Government Polytechnics</a></div>
+<div><h2 data-bn="আইনি">Legal</h2><a href="/privacy" data-bn="গোপনীয়তা নীতি">Privacy Policy</a><a href="/terms" data-bn="সেবার শর্তাবলি">Terms of Service</a><a href="/delete-account" data-bn="আমার অ্যাকাউন্ট মুছুন">Delete My Account</a></div>
 </div>
-<div class="foot-bottom"><span>&copy; 2026 DiplomaMate. All rights reserved.</span><span>Results: BTEB Official Gazette &middot; BTEB Result Zone &middot; Official BTEB</span></div>
+<div class="foot-bottom"><span data-bn="© ২০২৬ DiplomaMate। সর্বস্বত্ব সংরক্ষিত।">&copy; 2026 DiplomaMate. All rights reserved.</span><span data-bn="রেজাল্ট: BTEB Official Gazette · BTEB Result Zone · Official BTEB">Results: BTEB Official Gazette &middot; BTEB Result Zone &middot; Official BTEB</span></div>
 </div></footer>"""
+
+def _load_i18n_js():
+    src = (SITE / "index.html").read_text(encoding="utf-8")
+    start = src.index("<script>\n/* UX-2")
+    end = src.index("<script>\n/* Static data (TECHNOLOGIES_DATA")
+    js = src[start:end]
+    js = js.replace("document.dispatchEvent(new CustomEvent('dm-lang', {detail:{lang:lang}}));",
+                    "document.dispatchEvent(new CustomEvent('dm-lang', {detail:{lang:lang}}));\n    if (!window.__dmSyncing && typeof setLang === 'function'){ window.__dmSyncing = true; setLang(lang); window.__dmSyncing = false; }")
+    return js
+
+
+I18N_JS = _load_i18n_js()
 
 LANG_JS = """<script>
 function setLang(l){
@@ -157,6 +180,7 @@ function setLang(l){
     b.setAttribute('aria-pressed', b.getAttribute('data-lang-btn') === l ? 'true' : 'false');
   });
   try { localStorage.setItem('dm-site-lang', l); } catch(e){}
+  if (!window.__dmSyncing && window.dmApplyLang){ window.__dmSyncing = true; dmApplyLang(l); window.__dmSyncing = false; }
 }
 document.querySelectorAll('.lang-toggle button').forEach(function(b){
   b.addEventListener('click', function(){ setLang(b.getAttribute('data-lang-btn')); });
@@ -181,7 +205,7 @@ def page(title, description, path, body, jsonld=None, extra_head="", extra_css="
     nav = NAV
     for href in ("/booklists/", "/cgpa/", "/results/", "/polytechnics/", "/faq"):
         if path.startswith(href):
-            nav = nav.replace(f'<a href="{href}">', f'<a href="{href}" aria-current="page">', 1)
+            nav = nav.replace(f'<a href="{href}"', f'<a href="{href}" aria-current="page"', 1)
             break
     ld = ""
     if jsonld:
@@ -221,6 +245,7 @@ def page(title, description, path, body, jsonld=None, extra_head="", extra_css="
 {body}
 </div></main>
 {FOOTER}
+{I18N_JS}
 </body>
 </html>
 """
@@ -263,7 +288,7 @@ def build_legal_page(kind):
         desc = ("The terms for using DiplomaMate: accounts, acceptable use, class captain "
                 "verification, results sources, and account deletion. English and Bangla.")
         with_storage = False
-    body = f"""<p class="crumb"><a href="/">Home</a> &rsaquo; {esc(name)}</p>
+    body = f"""<p class="crumb"><a href="/" data-bn="হোম">Home</a> &rsaquo; {esc(name)}</p>
 <div class="card">
 {LANG_TOGGLE}
 <div data-lang-block="en">{legal_block(data['EN'], with_storage)}</div>
@@ -282,7 +307,7 @@ def build_legal_page(kind):
 def build_delete_page():
     STR = extract_tsx_consts(ROOT / "src/components/screens/DeleteAccountScreen.tsx", ["STR"])["STR"]
     en = STR["en"]
-    body = f"""<p class="crumb"><a href="/">Home</a> &rsaquo; Delete My Account</p>
+    body = f"""<p class="crumb"><a href="/" data-bn="হোম">Home</a> &rsaquo; Delete My Account</p>
 <div class="card">
 {LANG_TOGGLE}
 <h1 data-i18n="title">{esc(en['title'])}</h1>
@@ -431,9 +456,9 @@ FAQ = [
      "আমার অ্যাকাউন্ট কীভাবে মুছব?",
      "অ্যাপে: Settings → Delete my account। অথবা সাইন ইন ছাড়াই www.diplomamate.online/delete-account পাতায় ইমেইল ও পাসওয়ার্ড দিয়ে অনুরোধ করুন। আপনার ব্যক্তিগত ডেটা পুরোপুরি মুছে ফেলা হয়; শুধু নামবিহীন একাডেমিক রেকর্ড রাখা হয়।"),
     ("Which devices does DiplomaMate work on?",
-     "Android 9 and newer (direct APK download, no Play Store needed). On iPhone and computer, use the web app at app.diplomamate.online — on iPhone, tap Share → Add to Home Screen to install it like an app.",
+     "Android 9 and newer (direct APK download; Google Play listing on the way). On iPhone and computer, use the web app at app.diplomamate.online — on iPhone, tap Share → Add to Home Screen to install it like an app.",
      "DiplomaMate কোন ডিভাইসে চলে?",
-     "Android ৯ ও তার নতুন সংস্করণে (সরাসরি APK ডাউনলোড, Play Store লাগবে না)। iPhone ও কম্পিউটারে app.diplomamate.online-এর ওয়েব অ্যাপ ব্যবহার করুন — iPhone-এ Share → Add to Home Screen চাপলে অ্যাপের মতো ইনস্টল হয়ে যাবে।"),
+     "Android ৯ ও তার নতুন সংস্করণে (সরাসরি APK ডাউনলোড; Google Play তালিকা শীঘ্রই আসছে)। iPhone ও কম্পিউটারে app.diplomamate.online-এর ওয়েব অ্যাপ ব্যবহার করুন — iPhone-এ Share → Add to Home Screen চাপলে অ্যাপের মতো ইনস্টল হয়ে যাবে।"),
     ("Is my data safe?",
      "Your password is stored only as a strong salted hash, your account data lives in a Supabase database, and DiplomaMate runs no advertising or analytics. Read the full Privacy Policy for exactly what is collected, where it is stored and how to delete it.",
      "আমার ডেটা কি নিরাপদ?",
@@ -446,7 +471,7 @@ def build_faq_page():
         f"<details><summary>{esc(q)}</summary><p>{esc(a)}</p></details>" for q, a, _, _ in FAQ)
     bn_items = "\n".join(
         f"<details><summary>{esc(q)}</summary><p>{esc(a)}</p></details>" for _, _, q, a in FAQ)
-    body = f"""<p class="crumb"><a href="/">Home</a> &rsaquo; FAQ</p>
+    body = f"""<p class="crumb"><a href="/" data-bn="হোম">Home</a> &rsaquo; FAQ</p>
 <div class="card">
 {LANG_TOGGLE}
 <div data-lang-block="en"><h1>Frequently Asked Questions</h1>
@@ -471,10 +496,10 @@ def build_faq_page():
 def build_404_page():
     body = """<div class="card" style="text-align:center;padding:44px 24px">
 <p class="big404">404</p>
-<h1 style="margin-top:10px">This page could not be found</h1>
-<p style="color:var(--muted)">The page you are looking for may have moved, or the link may be wrong.</p>
-<p style="margin-top:20px"><a class="btn" href="/">Go to Home</a></p>
-<p style="margin-top:16px;font-size:14.5px"><a href="/#booklists">Booklists</a> &middot; <a href="/#cgpa">CGPA Calculator</a> &middot; <a href="/#results">Check Results</a> &middot; <a href="/#polytechnics">Polytechnics</a> &middot; <a href="/faq">FAQ</a></p>
+<h1 style="margin-top:10px" data-bn="এই পেজটি খুঁজে পাওয়া যায়নি">This page could not be found</h1>
+<p style="color:var(--muted)" data-bn="আপনি যে পেজটি খুঁজছেন সেটি হয়তো সরিয়ে ফেলা হয়েছে, অথবা লিংকটি ভুল।">The page you are looking for may have moved, or the link may be wrong.</p>
+<p style="margin-top:20px"><a class="btn" href="/" data-bn="হোমে যান">Go to Home</a></p>
+<p style="margin-top:16px;font-size:14.5px"><a href="/booklists/" data-bn="বইয়ের তালিকা">Booklists</a> &middot; <a href="/cgpa/" data-bn="সিজিপিএ ক্যালকুলেটর">CGPA Calculator</a> &middot; <a href="/results/" data-bn="রেজাল্ট দেখুন">Check Results</a> &middot; <a href="/polytechnics/" data-bn="পলিটেকনিক">Polytechnics</a> &middot; <a href="/faq" data-bn="জিজ্ঞাসা">FAQ</a></p>
 </div>"""
     return page("Page Not Found — DiplomaMate",
                 "This page could not be found. Go to the DiplomaMate home page, booklists, CGPA calculator or results.",
@@ -694,13 +719,19 @@ def slugify(name):
     return s or "institute"
 
 
+CRUMB_BN = {"Home": "হোম", "Booklists": "বইয়ের তালিকা", "Polytechnics": "পলিটেকনিক"}
+
+
 def crumb_html(items):
     parts = []
-    for i, (label, href) in enumerate(items):
+    for i, item in enumerate(items):
+        label, href = item[0], item[1]
+        bn = item[2] if len(item) > 2 else CRUMB_BN.get(label)
+        attr = f' data-bn="{bn}"' if bn else ""
         if href and i < len(items) - 1:
-            parts.append(f'<a href="{href}">{esc(label)}</a>')
+            parts.append(f'<a href="{href}"{attr}>{esc(label)}</a>')
         else:
-            parts.append(esc(label))
+            parts.append(f'<span{attr}>{esc(label)}</span>' if bn else esc(label))
     return '<nav class="crumb" aria-label="Breadcrumb">' + " &rsaquo; ".join(parts) + "</nav>"
 
 
@@ -712,9 +743,9 @@ def crumb_ld(items):
 
 def cta_grid():
     return """<div class="cta-grid">
-<div class="cta-card"><h3>CGPA Calculator</h3><p>Work out your CGPA with the official BTEB semester weights for your regulation.</p><a class="btn" href="/cgpa/">Calculate CGPA</a></div>
-<div class="cta-card"><h3>Check Your Result</h3><p>See your Diploma in Engineering gazette result by Board Roll.</p><a class="btn" href="/results/">Check Result</a></div>
-<div class="cta-card"><h3>DiplomaMate App</h3><p>Routines, attendance, notices, notes and results — free for BTEB diploma students.</p><a class="btn" href="https://app.diplomamate.online/">Open App</a></div>
+<div class="cta-card"><h3 data-bn="সিজিপিএ ক্যালকুলেটর">CGPA Calculator</h3><p data-bn="আপনার রেগুলেশনের অফিসিয়াল BTEB সেমিস্টার ওয়েট দিয়ে CGPA হিসাব করুন।">Work out your CGPA with the official BTEB semester weights for your regulation.</p><a class="btn" href="/cgpa/" data-bn="CGPA হিসাব করুন">Calculate CGPA</a></div>
+<div class="cta-card"><h3 data-bn="রেজাল্ট দেখুন">Check Your Result</h3><p data-bn="বোর্ড রোল দিয়ে ডিপ্লোমা ইন ইঞ্জিনিয়ারিং গেজেট রেজাল্ট দেখুন।">See your Diploma in Engineering gazette result by Board Roll.</p><a class="btn" href="/results/" data-bn="রেজাল্ট দেখুন">Check Result</a></div>
+<div class="cta-card"><h3 data-bn="DiplomaMate অ্যাপ">DiplomaMate App</h3><p data-bn="রুটিন, হাজিরা, নোটিশ, নোট ও রেজাল্ট — BTEB ডিপ্লোমা শিক্ষার্থীদের জন্য ফ্রি।">Routines, attendance, notices, notes and results — free for BTEB diploma students.</p><a class="btn" href="https://app.diplomamate.online/" data-bn="অ্যাপ খুলুন">Open App</a></div>
 </div>"""
 
 
@@ -831,8 +862,8 @@ def build_phase1_pages():
             f'<td class="num">{fmt_num(s["c"])}</td><td class="num">{fmt_num(s["marks"])}</td></tr>'
             for s in subs)
         sem_pills = "".join(
-            f'<span class="pill on" aria-current="page">{ORDINAL[s]}</span>' if s == sem else
-            f'<a class="pill" href="{bl_url(t, reg, s)}">{ORDINAL[s]}</a>'
+            f'<span class="pill on" aria-current="page" data-bn="{BN_ORDINAL[s]}">{ORDINAL[s]}</span>' if s == sem else
+            f'<a class="pill" href="{bl_url(t, reg, s)}" data-bn="{BN_ORDINAL[s]}">{ORDINAL[s]}</a>'
             for s in t["regs"].get(reg, []) if has(t, reg, s))
         other_reg = "2016" if reg == "2022" else "2022"
         reg_pills = f'<span class="pill on" aria-current="page">{reg}</span>'
@@ -857,20 +888,20 @@ def build_phase1_pages():
              "itemListElement": [{"@type": "ListItem", "position": i + 1,
                                   "name": f"{s['code']} {s['name']}"} for i, s in enumerate(subs)]},
         ]}
-        body = f"""{crumb_html([("Home", "/"), ("Booklists", "/booklists/"), (t["name"], f"/booklists/{t['slug']}/"), (f"{ORDINAL[sem]} Semester {reg}", url)])}
+        body = f"""{crumb_html([("Home", "/"), ("Booklists", "/booklists/"), (t["name"], f"/booklists/{t['slug']}/", t["bn_name"] or t["name"]), (f"{ORDINAL[sem]} Semester {reg}", url, f"{BN_ORDINAL[sem]} সেমিস্টার {reg.translate(BN_DIGITS)}")])}
 <div class="card">
-<h1>{esc(t['name'])} — {ORDINAL[sem]} Semester Booklist ({reg} Regulation)</h1>
+<h1 data-bn="{esc(t['bn_name'] or t['name'])} — {BN_ORDINAL[sem]} সেমিস্টার বইয়ের তালিকা ({reg.translate(BN_DIGITS)} রেগুলেশন)">{esc(t['name'])} — {ORDINAL[sem]} Semester Booklist ({reg} Regulation)</h1>
 {bn_line}
-<p class="lead">All {len(subs)} subjects of {esc(t['name'])} {ORDINAL[sem]} semester under the BTEB {reg} regulation, with subject codes, weekly theory/practical periods, credits and marks.</p>
-<div class="meta-chips"><span class="chip">{len(subs)} subjects</span><span class="chip">{fmt_num(total_c)} credits</span><span class="chip">{fmt_num(total_m)} total marks</span><span class="chip">Regulation {reg}</span></div>
+<p class="lead" data-bn="BTEB {reg.translate(BN_DIGITS)} রেগুলেশনে {esc(t['bn_name'] or t['name'])} {BN_ORDINAL[sem]} সেমিস্টারের সব {str(len(subs)).translate(BN_DIGITS)}টি বিষয় — বিষয়ের কোড, সাপ্তাহিক থিওরি/প্র্যাকটিক্যাল পিরিয়ড, ক্রেডিট ও নম্বরসহ।">All {len(subs)} subjects of {esc(t['name'])} {ORDINAL[sem]} semester under the BTEB {reg} regulation, with subject codes, weekly theory/practical periods, credits and marks.</p>
+<div class="meta-chips"><span class="chip">{len(subs)} <span data-bn="টি বিষয়">subjects</span></span><span class="chip">{fmt_num(total_c)} <span data-bn="ক্রেডিট">credits</span></span><span class="chip">{fmt_num(total_m)} <span data-bn="মোট নম্বর">total marks</span></span><span class="chip"><span data-bn="রেগুলেশন">Regulation</span> {reg}</span></div>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Subject list table"><table class="data">
-<thead><tr><th>Code</th><th>Subject</th><th class="num">T</th><th class="num">P</th><th class="num">C</th><th class="num">Marks</th></tr></thead>
-<tbody>{rows}<tr class="total"><td colspan="4">Total — {len(subs)} subjects</td><td class="num">{fmt_num(total_c)}</td><td class="num">{fmt_num(total_m)}</td></tr></tbody>
+<thead><tr><th data-bn="কোড">Code</th><th data-bn="বিষয়">Subject</th><th class="num">T</th><th class="num">P</th><th class="num">C</th><th class="num" data-bn="নম্বর">Marks</th></tr></thead>
+<tbody>{rows}<tr class="total"><td colspan="4"><span data-bn="মোট">Total</span> — {len(subs)} <span data-bn="টি বিষয়">subjects</span></td><td class="num">{fmt_num(total_c)}</td><td class="num">{fmt_num(total_m)}</td></tr></tbody>
 </table></div>
-<p class="src-note">T = theory periods/week, P = practical periods/week, C = credits. Source: BTEB curriculum (bteb.gov.bd), as shown in the DiplomaMate app. Always confirm with your institute's notice board for session-specific changes.</p>
-<div class="switcher"><h2>Semester</h2><div class="pills">{sem_pills}</div></div>
-<div class="switcher"><h2>Regulation</h2><div class="pills">{reg_pills}</div></div>
-<div class="switcher"><h2>Other technologies</h2><div class="pills">{tech_pills}</div></div>
+<p class="src-note" data-bn="T = সপ্তাহে থিওরি পিরিয়ড, P = সপ্তাহে প্র্যাকটিক্যাল পিরিয়ড, C = ক্রেডিট। সূত্র: BTEB কারিকুলাম (bteb.gov.bd), DiplomaMate অ্যাপে যেমন দেখানো হয়। সেশনভিত্তিক পরিবর্তনের জন্য সবসময় আপনার ইনস্টিটিউটের নোটিশ বোর্ডে মিলিয়ে নিন।">T = theory periods/week, P = practical periods/week, C = credits. Source: BTEB curriculum (bteb.gov.bd), as shown in the DiplomaMate app. Always confirm with your institute's notice board for session-specific changes.</p>
+<div class="switcher"><h2 data-bn="সেমিস্টার">Semester</h2><div class="pills">{sem_pills}</div></div>
+<div class="switcher"><h2 data-bn="রেগুলেশন">Regulation</h2><div class="pills">{reg_pills}</div></div>
+<div class="switcher"><h2 data-bn="অন্যান্য টেকনোলজি">Other technologies</h2><div class="pills">{tech_pills}</div></div>
 </div>
 {cta_grid()}"""
         files[url.lstrip("/") + "index.html"] = page(title, desc, url, body, jsonld=ld, extra_css=P1_CSS)
@@ -885,18 +916,18 @@ def build_phase1_pages():
             for reg in ("2022", "2016"):
                 subs = booklists.get((t["key"], reg, sem))
                 if subs:
-                    cells += f'<td><a href="{bl_url(t, reg, sem)}">{ORDINAL[sem]} semester — {len(subs)} subjects</a></td>'
+                    cells += f'<td><a href="{bl_url(t, reg, sem)}" data-bn="{BN_ORDINAL[sem]} সেমিস্টার — {str(len(subs)).translate(BN_DIGITS)}টি বিষয়">{ORDINAL[sem]} semester — {len(subs)} subjects</a></td>'
                 else:
                     cells += '<td class="num">—</td>'
-            rows += f"<tr><td>{ORDINAL[sem]}</td>{cells}</tr>"
+            rows += f'<tr><td data-bn="{BN_ORDINAL[sem]}">{ORDINAL[sem]}</td>{cells}</tr>'
         total_subs = sum(len(v) for (kk, _, _), v in booklists.items() if kk == t["key"])
         bn_line = f'<p class="bn-line" lang="bn">{esc(t["bn_name"])} — সব সেমিস্টারের বইয়ের তালিকা</p>' if t["bn_name"] else ""
         desc_text = f'<p class="lead">{esc(t["description"])}</p>' if t["description"] else ""
         credit_note = ""
         if t.get("total2022"):
-            credit_note = f'<span class="chip">2022: {fmt_num(t["total2022"])} total credits</span>'
+            credit_note = f'<span class="chip">2022: {fmt_num(t["total2022"])} <span data-bn="মোট ক্রেডিট">total credits</span></span>'
         if t.get("total2016"):
-            credit_note += f'<span class="chip">2016: {fmt_num(t["total2016"])} total credits</span>'
+            credit_note += f'<span class="chip">2016: {fmt_num(t["total2016"])} <span data-bn="মোট ক্রেডিট">total credits</span></span>'
         other = "".join(f'<a class="pill" href="/booklists/{o["slug"]}/">{esc(o["short"] or o["name"])}</a>'
                         for o in techs if o["key"] != t["key"])
         title = f"{t['name']} Booklists — All Semesters (2022 & 2016) | DiplomaMate"
@@ -904,16 +935,16 @@ def build_phase1_pages():
                 f"{total_subs} subjects with codes, credits and marks.")
         ld = {"@context": "https://schema.org", "@graph": [
             crumb_ld([("Home", "/"), ("Booklists", "/booklists/"), (t["name"], url)])]}
-        body = f"""{crumb_html([("Home", "/"), ("Booklists", "/booklists/"), (t["name"], url)])}
+        body = f"""{crumb_html([("Home", "/"), ("Booklists", "/booklists/"), (t["name"], url, t["bn_name"] or t["name"])])}
 <div class="card">
-<h1>{esc(t['name'])} Booklists</h1>
+<h1 data-bn="{esc(t['bn_name'] or t['name'])} বইয়ের তালিকা">{esc(t['name'])} Booklists</h1>
 {bn_line}{desc_text}
-<div class="meta-chips"><span class="chip">{total_subs} subjects listed</span>{credit_note}</div>
+<div class="meta-chips"><span class="chip">{total_subs} <span data-bn="টি বিষয় তালিকাভুক্ত">subjects listed</span></span>{credit_note}</div>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Semester booklists table"><table class="data">
-<thead><tr><th>Semester</th><th>Regulation 2022</th><th>Regulation 2016</th></tr></thead>
+<thead><tr><th data-bn="সেমিস্টার">Semester</th><th data-bn="রেগুলেশন ২০২২">Regulation 2022</th><th data-bn="রেগুলেশন ২০১৬">Regulation 2016</th></tr></thead>
 <tbody>{rows}</tbody></table></div>
-<p class="src-note">Subject lists follow the BTEB curriculum for Diploma in Engineering. Regulation 2022 covers semesters 1–8; Regulation 2016 lists are shown where the board publishes them.</p>
-<div class="switcher"><h2>Other technologies</h2><div class="pills">{other}</div></div>
+<p class="src-note" data-bn="বিষয়ের তালিকা ডিপ্লোমা ইন ইঞ্জিনিয়ারিংয়ের BTEB কারিকুলাম অনুযায়ী। রেগুলেশন ২০২২-এ সেমিস্টার ১–৮ আছে; রেগুলেশন ২০১৬-এর তালিকা বোর্ড যেখানে প্রকাশ করে সেখানে দেখানো হয়েছে।">Subject lists follow the BTEB curriculum for Diploma in Engineering. Regulation 2022 covers semesters 1–8; Regulation 2016 lists are shown where the board publishes them.</p>
+<div class="switcher"><h2 data-bn="অন্যান্য টেকনোলজি">Other technologies</h2><div class="pills">{other}</div></div>
 </div>
 {cta_grid()}"""
         files[url.lstrip("/") + "index.html"] = page(title, desc, url, body, jsonld=ld, extra_css=P1_CSS)
@@ -926,18 +957,18 @@ def build_phase1_pages():
         n_subs = sum(len(v) for (kk, _, _), v in booklists.items() if kk == t["key"])
         bn = f'<div class="bn" lang="bn">{esc(t["bn_name"])}</div>' if t["bn_name"] else ""
         cards += (f'<a class="tech-card" href="/booklists/{t["slug"]}/"><h2>{esc(t["name"])}</h2>{bn}'
-                  f'<div class="meta">{n_pages} semester lists &middot; {n_subs} subjects</div></a>')
+                  f'<div class="meta">{n_pages} <span data-bn="টি সেমিস্টার তালিকা">semester lists</span> &middot; {n_subs} <span data-bn="টি বিষয়">subjects</span></div></a>')
     title = "BTEB Diploma Booklists — All Technologies & Semesters | DiplomaMate"
     desc = ("Subject lists (booklists) for every BTEB Diploma in Engineering technology and semester — "
             "Regulation 2022 and 2016, with subject codes, credits and marks.")
     ld = {"@context": "https://schema.org", "@graph": [crumb_ld([("Home", "/"), ("Booklists", "/booklists/")])]}
     body = f"""{crumb_html([("Home", "/"), ("Booklists", "/booklists/")])}
 <div class="card">
-<h1>BTEB Diploma Booklists</h1>
+<h1 data-bn="BTEB ডিপ্লোমা বইয়ের তালিকা">BTEB Diploma Booklists</h1>
 <p class="bn-line" lang="bn">সব টেকনোলজি ও সেমিস্টারের বইয়ের তালিকা — বিষয়ের কোড, ক্রেডিট ও নম্বরসহ।</p>
-<p class="lead">Pick your technology to see the subject list of every semester under BTEB Regulation 2022 and 2016 — subject codes, weekly periods, credits and marks, exactly as the DiplomaMate app shows them.</p>
+<p class="lead" data-bn="আপনার টেকনোলজি বেছে নিন — BTEB রেগুলেশন ২০২২ ও ২০১৬-এর প্রতিটি সেমিস্টারের বিষয়ের তালিকা দেখুন: বিষয়ের কোড, সাপ্তাহিক পিরিয়ড, ক্রেডিট ও নম্বর, ঠিক যেমন DiplomaMate অ্যাপে দেখানো হয়।">Pick your technology to see the subject list of every semester under BTEB Regulation 2022 and 2016 — subject codes, weekly periods, credits and marks, exactly as the DiplomaMate app shows them.</p>
 <div class="tech-grid">{cards}</div>
-<p class="src-note">Source: BTEB curriculum (bteb.gov.bd). Lists are generated from the same catalog the app uses.</p>
+<p class="src-note" data-bn="সূত্র: BTEB কারিকুলাম (bteb.gov.bd)। তালিকাগুলো অ্যাপের একই ক্যাটালগ থেকে তৈরি।">Source: BTEB curriculum (bteb.gov.bd). Lists are generated from the same catalog the app uses.</p>
 </div>
 {cta_grid()}"""
     files["booklists/index.html"] = page(title, desc, "/booklists/", body, jsonld=ld, extra_css=P1_CSS)
@@ -964,14 +995,16 @@ def build_phase1_pages():
         bn_name = inst.get("bn_name", "")
         contact = inst.get("contact") or {}
         facts = ""
+        FACT_BN = {"Division": "বিভাগ", "District": "জেলা", "Established": "প্রতিষ্ঠিত", "EIIN": "EIIN",
+                   "Institute code": "ইনস্টিটিউট কোড", "Total seats": "মোট আসন"}
         for k, v in (("Division", inst.get("division")), ("District", inst.get("district")),
                      ("Established", inst.get("established")), ("EIIN", inst.get("eiin")),
                      ("Institute code", inst.get("code")), ("Total seats", inst.get("totalSeats"))):
             if v not in (None, "", 0):
-                facts += f'<div class="fact"><div class="k">{k}</div><div class="v">{esc(v)}</div></div>'
+                facts += f'<div class="fact"><div class="k" data-bn="{FACT_BN[k]}">{k}</div><div class="v">{esc(v)}</div></div>'
         hist = ""
         if inst.get("history_en"):
-            hist += f"<h2>About</h2><p>{esc(inst['history_en'])}</p>"
+            hist += f'<h2 data-bn="পরিচিতি">About</h2><p>{esc(inst["history_en"])}</p>'
         if inst.get("history"):
             hist += f'<p lang="bn">{esc(inst["history"])}</p>'
         dept_rows = ""
@@ -988,34 +1021,35 @@ def build_phase1_pages():
                           f'<td class="num">{fmt_num(s2) if s2 else "—"}</td></tr>')
         dept_html = ""
         if dept_rows:
-            dept_html = ("<h2>Technologies &amp; seats</h2>"
-                         '<div class="table-wrap" tabindex="0" role="region" aria-label="Technologies and seats table"><table class="data"><thead><tr><th>Technology</th>'
-                         '<th class="num">1st shift seats</th><th class="num">2nd shift seats</th></tr></thead>'
+            dept_html = ('<h2 data-bn="টেকনোলজি ও আসন">Technologies &amp; seats</h2>'
+                         '<div class="table-wrap" tabindex="0" role="region" aria-label="Technologies and seats table"><table class="data"><thead><tr><th data-bn="টেকনোলজি">Technology</th>'
+                         '<th class="num" data-bn="১ম শিফটের আসন">1st shift seats</th><th class="num" data-bn="২য় শিফটের আসন">2nd shift seats</th></tr></thead>'
                          f"<tbody>{dept_rows}</tbody></table></div>"
-                         '<p class="src-note">Technology names link to their BTEB booklists. Seat numbers are the published admission seats per shift.</p>')
+                         '<p class="src-note" data-bn="টেকনোলজির নামে ক্লিক করলে তার BTEB বইয়ের তালিকা খুলবে। আসন সংখ্যা শিফট অনুযায়ী প্রকাশিত ভর্তির আসন।">Technology names link to their BTEB booklists. Seat numbers are the published admission seats per shift.</p>')
         fac = inst.get("facilities")
         fac_html = ""
         if isinstance(fac, list) and fac:
-            fac_html = "<h2>Facilities</h2><p>" + esc(", ".join(str(x) for x in fac)) + "</p>"
+            fac_html = '<h2 data-bn="সুযোগ-সুবিধা">Facilities</h2><p>' + esc(", ".join(str(x) for x in fac)) + "</p>"
         elif isinstance(fac, str) and fac:
-            fac_html = f"<h2>Facilities</h2><p>{esc(fac)}</p>"
+            fac_html = f'<h2 data-bn="সুযোগ-সুবিধা">Facilities</h2><p>{esc(fac)}</p>'
         contact_html = ""
         cparts = []
         if contact.get("address"):
-            cparts.append(f"<p><strong>Address:</strong> {esc(contact['address'])}</p>")
+            cparts.append(f'<p><strong data-bn="ঠিকানা:">Address:</strong> {esc(contact["address"])}</p>')
         if contact.get("phone"):
-            cparts.append(f'<p><strong>Phone:</strong> <a href="tel:{esc(contact["phone"])}">{esc(contact["phone"])}</a></p>')
+            cparts.append(f'<p><strong data-bn="ফোন:">Phone:</strong> <a href="tel:{esc(contact["phone"])}">{esc(contact["phone"])}</a></p>')
         if contact.get("email"):
-            cparts.append(f'<p><strong>Email:</strong> <a href="mailto:{esc(contact["email"])}">{esc(contact["email"])}</a></p>')
+            cparts.append(f'<p><strong data-bn="ইমেইল:">Email:</strong> <a href="mailto:{esc(contact["email"])}">{esc(contact["email"])}</a></p>')
         if contact.get("website"):
-            cparts.append(f'<p><strong>Website:</strong> <a href="{esc(contact["website"])}" target="_blank" rel="noopener">{esc(contact["website"])}</a></p>')
+            cparts.append(f'<p><strong data-bn="ওয়েবসাইট:">Website:</strong> <a href="{esc(contact["website"])}" target="_blank" rel="noopener">{esc(contact["website"])}</a></p>')
         if cparts:
-            contact_html = "<h2>Contact</h2>" + "".join(cparts)
+            contact_html = '<h2 data-bn="যোগাযোগ">Contact</h2>' + "".join(cparts)
         same_div = [o for o in institutes if o is not inst and o.get("division") == inst.get("division")]
         same_html = ""
         if same_div:
             links = "".join(f'<a class="pill" href="{inst_url(o)}">{esc(o.get("name",""))}</a>' for o in same_div)
-            same_html = f'<div class="switcher"><h2>More in {esc(inst.get("division",""))} Division</h2><div class="pills">{links}</div></div>'
+            DIV_BN = {"Barishal": "বরিশাল", "Chattogram": "চট্টগ্রাম", "Dhaka": "ঢাকা", "Khulna": "খুলনা", "Mymensingh": "ময়মনসিংহ", "Rajshahi": "রাজশাহী", "Rangpur": "রংপুর", "Sylhet": "সিলেট"}
+            same_html = f'<div class="switcher"><h2 data-bn="{DIV_BN.get(inst.get("division",""), esc(inst.get("division","")))} বিভাগে আরও">More in {esc(inst.get("division",""))} Division</h2><div class="pills">{links}</div></div>'
         bn_line = f'<p class="bn-line" lang="bn">{esc(bn_name)}</p>' if bn_name else ""
         title = f"{name} — {inst.get('district','')} | DiplomaMate"
         desc = (f"{name} ({inst.get('district','')}, {inst.get('division','')} Division): technologies, seats, "
@@ -1042,7 +1076,7 @@ def build_phase1_pages():
             org["email"] = contact["email"]
         ld = {"@context": "https://schema.org", "@graph": [
             crumb_ld([("Home", "/"), ("Polytechnics", "/polytechnics/"), (name, url)]), org]}
-        body = f"""{crumb_html([("Home", "/"), ("Polytechnics", "/polytechnics/"), (name, url)])}
+        body = f"""{crumb_html([("Home", "/"), ("Polytechnics", "/polytechnics/"), (name, url, bn_name or name)])}
 <div class="card">
 <h1>{esc(name)}</h1>
 {bn_line}
@@ -1068,8 +1102,9 @@ def build_phase1_pages():
             bn = f'<div class="bn" lang="bn">{esc(inst.get("bn_name",""))}</div>' if inst.get("bn_name") else ""
             cards += (f'<a class="tech-card poly-card" data-search="{search}" href="{inst_url(inst)}">'
                       f'<h2>{esc(inst.get("name",""))}</h2>{bn}'
-                      f'<div class="meta">{esc(inst.get("district",""))} &middot; Est. {esc(inst.get("established",""))} &middot; {n_dept} technologies</div></a>')
-        sections += f'<div class="div-block"><h2 class="div-head">{esc(div)} Division</h2><div class="tech-grid">{cards}</div></div>'
+                      f'<div class="meta">{esc(inst.get("district",""))} &middot; <span data-bn="প্রতিষ্ঠিত">Est.</span> {esc(inst.get("established",""))} &middot; {n_dept} <span data-bn="টি টেকনোলজি">technologies</span></div></a>')
+        DIV_BN = {"Barishal": "বরিশাল", "Chattogram": "চট্টগ্রাম", "Dhaka": "ঢাকা", "Khulna": "খুলনা", "Mymensingh": "ময়মনসিংহ", "Rajshahi": "রাজশাহী", "Rangpur": "রংপুর", "Sylhet": "সিলেট"}
+        sections += f'<div class="div-block"><h2 class="div-head" data-bn="{DIV_BN.get(div, esc(div))} বিভাগ">{esc(div)} Division</h2><div class="tech-grid">{cards}</div></div>'
     title = "54 Government Polytechnic Institutes in Bangladesh | DiplomaMate"
     desc = ("All 54 government polytechnic institutes of Bangladesh by division — technologies, seats, "
             "EIIN, established year and contact details for BTEB diploma admission.")
@@ -1093,10 +1128,10 @@ def build_phase1_pages():
 </script>"""
     body = f"""{crumb_html([("Home", "/"), ("Polytechnics", "/polytechnics/")])}
 <div class="card">
-<h1>Government Polytechnic Institutes</h1>
+<h1 data-bn="সরকারি পলিটেকনিক ইনস্টিটিউট">Government Polytechnic Institutes</h1>
 <p class="bn-line" lang="bn">বাংলাদেশের ৫৪টি সরকারি পলিটেকনিক ইনস্টিটিউট — বিভাগ অনুযায়ী।</p>
-<p class="lead">All {len(institutes)} government polytechnic institutes across Bangladesh. Open an institute for its technologies, shift-wise seats, EIIN and contact details.</p>
-<div class="search-row"><input type="search" id="polySearch" placeholder="Search by institute name or district…" aria-label="Search polytechnic institutes"></div>
+<p class="lead" data-bn="বাংলাদেশের সব {str(len(institutes)).translate(BN_DIGITS)}টি সরকারি পলিটেকনিক ইনস্টিটিউট। একটি ইনস্টিটিউট খুললে তার টেকনোলজি, শিফট অনুযায়ী আসন, EIIN ও যোগাযোগের তথ্য পাবেন।">All {len(institutes)} government polytechnic institutes across Bangladesh. Open an institute for its technologies, shift-wise seats, EIIN and contact details.</p>
+<div class="search-row"><input type="search" id="polySearch" placeholder="Search by institute name or district…" data-bn-ph="ইনস্টিটিউটের নাম বা জেলা দিয়ে খুঁজুন…" aria-label="Search polytechnic institutes"></div>
 {sections}
 </div>
 {cta_grid()}
@@ -1169,6 +1204,7 @@ p a{{text-decoration:underline;text-underline-offset:2px}}
 </main>
 {ftr}
 {tab}
+{I18N_JS}
 <script>
 document.addEventListener('DOMContentLoaded', function(){{
 {helpers}{js_block}
@@ -1179,8 +1215,8 @@ document.addEventListener('DOMContentLoaded', function(){{
 """
 
     cgpa_section = index_src[index_src.index('<section id="cgpa"'):index_src.index('<section id="results"')]
-    cgpa_section = cgpa_section.replace('<h2 class="view-title">CGPA Calculator</h2>',
-                                        '<h1 class="view-title">BTEB CGPA Calculator</h1>')
+    cgpa_section = cgpa_section.replace('<h2 class="view-title" data-bn="সিজিপিএ ক্যালকুলেটর">CGPA Calculator</h2>',
+                                        '<h1 class="view-title" data-bn="BTEB সিজিপিএ ক্যালকুলেটর">BTEB CGPA Calculator</h1>')
     cgpa_section = cgpa_section.replace("<h3>", '<h2 class="panel-h2">').replace("</h3>", "</h2>")
     for label in ("Worked GPA example table", "BTEB grade scale table", "Semester weights table"):
         cgpa_section = cgpa_section.replace(
@@ -1200,8 +1236,8 @@ document.addEventListener('DOMContentLoaded', function(){{
     urls.append("/cgpa/")
 
     results_section = index_src[index_src.index('<section id="results"'):index_src.index('<section id="notices"')]
-    results_section = results_section.replace('<h2 class="view-title">Check Your Results</h2>',
-                                              '<h1 class="view-title">BTEB Result Check</h1>')
+    results_section = results_section.replace('<h2 class="view-title" data-bn="রেজাল্ট দেখুন">Check Your Results</h2>',
+                                              '<h1 class="view-title" data-bn="BTEB রেজাল্ট যাচাই">BTEB Result Check</h1>')
     results_section = results_section.replace("<h3>", '<h2 class="dl-h2">').replace("</h3>", "</h2>")
     results_js = index_src[index_src.index("/* ---------- Results: gazette lookup"):index_src.index("/* ---------- Live BTEB notices")]
     results_js = (results_js.replace("<h3 style=", "@@H2@@").replace("</h3>", "@@/H2@@")
@@ -1209,15 +1245,15 @@ document.addEventListener('DOMContentLoaded', function(){{
                   .replace("@@H2@@", "<h2 style=").replace("@@/H2@@", "</h2>"))
     results_extra = """<section style="padding:28px 0 8px"><div class="wrap">
 <div class="panel cgpa-info">
-<h2 class="panel-h2">How your result is found</h2>
-<p>Enter your 6-digit Board Roll above and DiplomaMate looks it up in the <strong>BTEB Official Gazette</strong> (bteb.gov.bd) — the board's own published result files. You will see each semester's GPA and status (Passed, Referred, or Dropped out) exactly as the gazette records it. DiplomaMate publishes no results of its own and never guesses a result.</p>
-<p>Two other official places publish the same results, each credited where it appears: <a href="https://btebresultszone.com" target="_blank" rel="noopener">BTEB Result Zone</a> and the <a href="https://result.bteb.gov.bd/result-search" target="_blank" rel="noopener">Official BTEB</a> portal. If a roll is not in the gazette yet, the checker says so instead of showing anything wrong.</p>
+<h2 class="panel-h2" data-bn="আপনার রেজাল্ট যেভাবে পাওয়া যায়">How your result is found</h2>
+<p data-bn-html="উপরে আপনার ৬-সংখ্যার বোর্ড রোল বসান — DiplomaMate <strong>BTEB Official Gazette</strong> (bteb.gov.bd)-এ খুঁজবে, অর্থাৎ বোর্ডের নিজের প্রকাশিত রেজাল্ট ফাইলে। প্রতিটি সেমিস্টারের GPA ও অবস্থা (পাস, রেফার্ড বা ড্রপআউট) গেজেটে যেমন আছে ঠিক তেমনই দেখবেন। DiplomaMate নিজে কোনো রেজাল্ট প্রকাশ করে না এবং কখনো অনুমান করে রেজাল্ট দেখায় না।">Enter your 6-digit Board Roll above and DiplomaMate looks it up in the <strong>BTEB Official Gazette</strong> (bteb.gov.bd) — the board's own published result files. You will see each semester's GPA and status (Passed, Referred, or Dropped out) exactly as the gazette records it. DiplomaMate publishes no results of its own and never guesses a result.</p>
+<p data-bn-html="আরও দুটি অফিসিয়াল জায়গায় একই রেজাল্ট প্রকাশিত হয়, প্রতিটির কৃতিত্ব তার জায়গায় দেওয়া: <a href=&quot;https://btebresultszone.com&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;>BTEB Result Zone</a> এবং <a href=&quot;https://result.bteb.gov.bd/result-search&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;>Official BTEB</a> পোর্টাল। কোনো রোল গেজেটে এখনো না থাকলে চেকার সেটাই জানায় — ভুল কিছু দেখায় না।">Two other official places publish the same results, each credited where it appears: <a href="https://btebresultszone.com" target="_blank" rel="noopener">BTEB Result Zone</a> and the <a href="https://result.bteb.gov.bd/result-search" target="_blank" rel="noopener">Official BTEB</a> portal. If a roll is not in the gazette yet, the checker says so instead of showing anything wrong.</p>
 </div>
 <div class="panel cgpa-info">
-<h2 class="panel-h2">Result questions</h2>
-<p><strong>What does Referred mean?</strong> You did not pass one or more subjects of that semester and must sit them again in the next examination of that semester. The checker lists the referred subject codes from the gazette.</p>
-<p><strong>When does a new result appear?</strong> After BTEB publishes the gazette. DiplomaMate indexes new gazette publications, including re-scrutiny (board challenge) results, so a corrected result replaces the old one.</p>
-<p><strong>How is CGPA calculated from semester GPAs?</strong> With the regulation's semester weights — <a href="/cgpa/">use the CGPA calculator</a> to work yours out.</p>
+<h2 class="panel-h2" data-bn="রেজাল্ট নিয়ে প্রশ্ন">Result questions</h2>
+<p data-bn-html="<strong>রেফার্ড মানে কী?</strong> সেই সেমিস্টারের এক বা একাধিক বিষয়ে পাস হয়নি — সেগুলোতে সেই সেমিস্টারের পরের পরীক্ষায় আবার বসতে হবে। চেকার গেজেট থেকে রেফার্ড বিষয়ের কোডগুলো দেখায়।"><strong>What does Referred mean?</strong> You did not pass one or more subjects of that semester and must sit them again in the next examination of that semester. The checker lists the referred subject codes from the gazette.</p>
+<p data-bn-html="<strong>নতুন রেজাল্ট কখন আসে?</strong> BTEB গেজেট প্রকাশের পর। DiplomaMate নতুন গেজেট প্রকাশনা ইনডেক্স করে, পুনঃনিরীক্ষণের (বোর্ড চ্যালেঞ্জ) রেজাল্টসহ — তাই সংশোধিত রেজাল্ট পুরনোটির জায়গা নেয়।"><strong>When does a new result appear?</strong> After BTEB publishes the gazette. DiplomaMate indexes new gazette publications, including re-scrutiny (board challenge) results, so a corrected result replaces the old one.</p>
+<p data-bn-html="<strong>সেমিস্টার GPA থেকে CGPA কীভাবে হিসাব হয়?</strong> রেগুলেশনের সেমিস্টার ওয়েট দিয়ে — আপনারটা হিসাব করতে <a href=&quot;/cgpa/&quot;>CGPA ক্যালকুলেটর ব্যবহার করুন</a>।"><strong>How is CGPA calculated from semester GPAs?</strong> With the regulation's semester weights — <a href="/cgpa/">use the CGPA calculator</a> to work yours out.</p>
 </div>
 </div></section>"""
     results_ld = {"@context": "https://schema.org", "@graph": [
